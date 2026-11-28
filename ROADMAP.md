@@ -42,11 +42,13 @@ still open) · **✅** landed.
 > grouped here by theme. All of it is **planned**, none of it shipped.
 
 **Collection method** (#241, after FM 2-0 Chapter 1; coverage
-assessment, passive cueing, finding quality and the exposure report
-have landed from it):
+assessment, passive cueing, finding quality, the exposure report and
+site questions have landed from it — site questions as `#244`,
+thirteen commits from `0018ee67` to `3c54b88b`: seven default
+questions, the `--questions` file, the `question_status` record in
+JSONL 2.17.0 and `sloth.db` v22, the `[!] Questions` view and
+`--notify-priority`):
 
-- ◆ `#244` Site questions: a requirements file that ties each question
-  to its indicator rules, with a status per question.
 - ◆ `#245` Finding lifecycle: a preliminary state, confirm or withdraw,
   and a value time limit with expiry.
 - ◆ `#249` Sweep session: a time-limited sweep of a room or site, with
