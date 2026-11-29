@@ -34,7 +34,10 @@ appends in `jsonl_emit_sensor_health()`), `src/db.c` (`write_aprs()`),
 `--aprs-silent-hours`); slothweb
 `web/src/web_aprs.c`, `web/src/web_aprshist.c`, `web/src/web_slothdb.c`,
 `web/ui/aprs.js`; tests `tests/test_aprs.c`, `tests/test_db.c`,
-`tests/fuzz/fuzz_aprs_line.c`, `web/tests/test_aprs.c`. Format
+`tests/fuzz/fuzz_aprs_line.c`, `web/tests/test_aprs.c`; the frame
+decoders `src/aprs_ax25.h`, `src/aprs_ax25.c`, `tests/test_aprs_ax25.c`,
+`tests/fuzz/fuzz_aprs_ax25.c` (AX.25 2.2, the AGWPE socket interface,
+APRS101 ch. 3, 12, 14 and 17). Format
 references: the Dire Wolf User Guide ("Logging") and `src/log.c`
 (wb2osz/direwolf, release 1.7); the APRS Protocol Reference 1.0.1
 (APRS101.pdf) for the data type indicators (ch. 5), objects and items
@@ -44,7 +47,10 @@ sensor B readings from its 2026-11-26 field report) — no file in this
 repo runs, configures or describes `rx_fm`, so that section cites the
 issue and the hosts' own `aprs.service`, not the tree.
 
-**Last updated**: 2026-11-28 (#210: sensor B's `-m 2000000 -s 24000` chain
+**Last updated**: 2026-11-28 (#254 slice 1: § The frame decoders, new —
+pure AX.25 UI, AGW framing and APRS information-field decoders that
+nothing calls yet; `--aprs` is still file-only and item 6 below still
+holds); 2026-11-28 (#210: sensor B's `-m 2000000 -s 24000` chain
 confirmed the sample-rate trap's fix — `/proc/<pid>/io` measured 23,756
 samples/s against a declared 24,000 on 2026-11-26, and `rx_fm`'s own log
 shows the LO offset and the resample agreeing. But the fix is not the
@@ -551,10 +557,66 @@ it hears. The records go to the operator's own sinks only. Tests and
 documentation use invented calls (`N0TEST-n`, `N0CALL-n`) and invented
 positions, never a station heard on the air.
 
+## The frame decoders (#254 slice 1)
+
+Dire Wolf's log has no destination (the "tocall"), no digipeater path
+past one hop, and nothing of a weather report or a message. Those are in
+the AX.25 frame, which Dire Wolf gives a client of its AGW socket. The
+first slice of #254 is the decoding alone: `src/aprs_ax25.c` and
+`src/aprs_ax25.h`, pure functions over bytes the caller already holds.
+**Nothing calls them.** There is no socket, no reader, no `--aprs`
+scheme, no record and no column; `--aprs` reads the file and only the
+file, and item 6 of the seven questions above is unchanged.
+
+| Function | Reads | Source |
+|---|---|---|
+| `aprs_ax25_ui_decode()` | one AX.25 UI frame: destination, source, 0 to 8 digipeaters each with its has-been-repeated bit, the information field | AX.25 2.2 §3.12; APRS101 ch. 3 |
+| `aprs_agw_frame_parse()` | one frame off an AGW byte stream: the 36-byte header, `DataLen` little-endian and capped at 4096, the AX.25 offset of a `K` frame | AGWPE socket interface; Dire Wolf 1.7 `server.c` |
+| `aprs_agw_build_raw_monitor()` | writes the one frame sloth would ever send: kind `k`, 35 zero bytes | the same |
+| `aprs_info_message_decode()` | `:ADDRESSEE:text{id`, ack, rej, bulletin, announcement | APRS101 ch. 14 |
+| `aprs_info_weather_decode()` | the positionless `_` weather report, in the units sent | APRS101 ch. 12 |
+| `aprs_info_third_party()` | the `}` third-party header: who was carried and by what path | APRS101 ch. 17 |
+
+What they refuse: a frame under 16 bytes or ending before its PID, no
+end-of-address bit (or one on the destination), more than eight
+digipeaters, a control other than 0x03 or a PID other than 0xf0, an
+address that is not a callsign; an AGW `DataLen` over the cap, decided
+from the header before any data is waited for. A field that is present
+but malformed is absent, never clamped, as in the log parser.
+
+Over the air an igate is a station seen sending a third-party packet;
+the `q` constructs that name one exist on APRS-IS only.
+
+**AGW rather than KISS is an agent's choice, flagged for the owner, not
+a ruling.** AGW has a distinct registration for received raw frames and
+keeps transmit in other frame kinds, for which this tree has no
+builder: `tests/test_aprs_ax25.c` walks `src/` and fails if a second
+`aprs_agw_build_*` symbol appears. KISS is one pipe to the TNC, where
+any data frame written is a transmit request. An AGW `K` frame says a
+frame passed through the TNC, not that it was heard: on a host whose
+Dire Wolf can transmit, its own frames are reported too.
+
+Not decoded here: positions (Mic-E, compressed, objects and items),
+weather that follows a position, APRS 1.1 reply-acks, telemetry. A raw
+frame carries none of what the log's `level`, `error` and `system`
+columns do.
+
+Tests: `tests/test_aprs_ax25.c`, hand-built frames with invented
+callsigns, each refusal seen red under a mutation of its guard;
+`tests/fuzz/fuzz_aprs_ax25.c`. No captured session.
+
+Open for the owner (#254) before anything is wired: whether the socket replaces
+the log or supplements it; whether an `agw://` source needs
+`--allow-active` and is refused under `--strict`; whether a message's
+text is stored at all or only its addressee and a count; loopback only;
+and enabling Dire Wolf's AGW port on a sensor, which is host
+configuration.
+
 ## Pending
 
 A TUI view; objects and items as rows of their own; a `--aprs` source
-other than Dire Wolf's log.
+other than Dire Wolf's log (#254: the decoders are in, § The frame
+decoders; the reader is not).
 
 ## Related pages
 
