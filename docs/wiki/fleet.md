@@ -88,7 +88,7 @@ authentication); for the identity findings `research/mitre/T1595.md`,
 `docs/wiki/alert-assessments/MY_NETWORK_RECON.md` and
 [[mac-randomisation]].
 
-**Last updated**: 2026-11-15 (#216, the cutover: the RF tables are sloth-rf.db's alone from here on, so `--rf-db` is the normal case; the rule, the allow-list and the tests are unchanged), 2026-11-15 (#214: with slothweb's `--rf-db` the export reads the GNSS incidents, the receiver's coverage and the aircraft from sloth-rf's database and everything else from `sloth.db`; one header, the same writers and allow-list; rtl_433 and Victron still withheld); 2026-11-13 (the Radar draws each area as a traced polygon with the device mark at its most probable point); 2026-11-12 (ADR 0009 revised to the owner's provenance rule, `share_rule` `"monitor_only/2"`: everything heard in monitor mode travels, the joined network's APs and stations, its probes, the both-ways device with its radio members only; `own_net` again under `ident=1`; `own_macs` the monitor radios only, by `/sys/class/net/<if>/type`; `MY_NETWORK_RECON` and `UNKNOWN_DEVICE` allow-listed, 66 types, 34 withheld; the local-network set and its fail-closed cut gone; the importer keeps `own_net` and an attested peer's `own_macs`; meta `fleet.rule.monitor_only.v2` resets each peer's clock and backfill once; a peer that names no own networks answers `no_own_networks_shared`); 2026-11-12 (owner hard rule, ADR 0009: monitor data only. Devices read in the Monitor scope; the local network withheld whole, `web_fleet_local_build()`; alerts and verdicts by an allow-list of 64 types, 36 withheld; `own_net` and `own_macs` never sent; the header's `hostname` and `share_rule`; the importer's refusals, `refused_by_rule`; the one-time purge; I2 and I3 with a peer as the owner `no_own_networks_shared`; meta `fleet.host.<peer>`); 2026-11-12 (#196 known limits: a backfill cut at every pull pages the new gap first and resumes the older segment from its own cursor; the GNSS reference's re-anchoring recorded and shown, `reference_moved_at`, `reference_moved_m`; the skew measured at the request's middle with its round trip, `skew_moved` judged against 2 s plus half of it; the own-radio list re-read every 10 min with no 64-entry cap; a peer's own networks expired a day after its last ident answer, `own_expired`; aircraft still have no backfill, and why); 2026-11-12 (the Radar tab draws `/api/fleet/locate` as translucent areas: band overlap, fix disc or nearer-side wash); 2026-11-12 (the merged views reach the ADS-B tab: `/api/adsb` and `/api/adsb/seen` carry the peers' `aircraft` rows, `/api/adsb/aircraft` names the hosts); 2026-11-11 (#192 I2, I3, I4, I8 review: `EVIL_TWIN` only for the impostor half the stream attributed, `TWIN_UNATTRIBUTED` for either half otherwise and not counted by I4; I2 not applicable at co-located sites; I2 and I4 leads (`lead`); 16 own networks of each kind, as sloth); 2026-11-11 (#192 I2, I3, I4, I8: identity across the sites, the export's `ident=1` (`own_net` lines; `ie_fp`, `vie_fp`, `wps_manuf`, `wps_model`, `wps_num`, `attacks`, `attack_first`, `attack_last` on ap lines), peer_sightings kind `own_net`, meta `fleet.ident.<peer>`, slothweb's `--my-ssid` and `--my-bssid`, `/api/fleet/findings`, the overview's `findings`, the Fleet tab's identity panel);
+**Last updated**: 2026-11-28 (sloth-mesh #19: the one-sensor answer of `/api/fleet/locate`, and the siting check, `/api/fleet/siting`), 2026-11-15 (#216, the cutover: the RF tables are sloth-rf.db's alone from here on, so `--rf-db` is the normal case; the rule, the allow-list and the tests are unchanged), 2026-11-15 (#214: with slothweb's `--rf-db` the export reads the GNSS incidents, the receiver's coverage and the aircraft from sloth-rf's database and everything else from `sloth.db`; one header, the same writers and allow-list; rtl_433 and Victron still withheld); 2026-11-13 (the Radar draws each area as a traced polygon with the device mark at its most probable point); 2026-11-12 (ADR 0009 revised to the owner's provenance rule, `share_rule` `"monitor_only/2"`: everything heard in monitor mode travels, the joined network's APs and stations, its probes, the both-ways device with its radio members only; `own_net` again under `ident=1`; `own_macs` the monitor radios only, by `/sys/class/net/<if>/type`; `MY_NETWORK_RECON` and `UNKNOWN_DEVICE` allow-listed, 66 types, 34 withheld; the local-network set and its fail-closed cut gone; the importer keeps `own_net` and an attested peer's `own_macs`; meta `fleet.rule.monitor_only.v2` resets each peer's clock and backfill once; a peer that names no own networks answers `no_own_networks_shared`); 2026-11-12 (owner hard rule, ADR 0009: monitor data only. Devices read in the Monitor scope; the local network withheld whole, `web_fleet_local_build()`; alerts and verdicts by an allow-list of 64 types, 36 withheld; `own_net` and `own_macs` never sent; the header's `hostname` and `share_rule`; the importer's refusals, `refused_by_rule`; the one-time purge; I2 and I3 with a peer as the owner `no_own_networks_shared`; meta `fleet.host.<peer>`); 2026-11-12 (#196 known limits: a backfill cut at every pull pages the new gap first and resumes the older segment from its own cursor; the GNSS reference's re-anchoring recorded and shown, `reference_moved_at`, `reference_moved_m`; the skew measured at the request's middle with its round trip, `skew_moved` judged against 2 s plus half of it; the own-radio list re-read every 10 min with no 64-entry cap; a peer's own networks expired a day after its last ident answer, `own_expired`; aircraft still have no backfill, and why); 2026-11-12 (the Radar tab draws `/api/fleet/locate` as translucent areas: band overlap, fix disc or nearer-side wash); 2026-11-12 (the merged views reach the ADS-B tab: `/api/adsb` and `/api/adsb/seen` carry the peers' `aircraft` rows, `/api/adsb/aircraft` names the hosts); 2026-11-11 (#192 I2, I3, I4, I8 review: `EVIL_TWIN` only for the impostor half the stream attributed, `TWIN_UNATTRIBUTED` for either half otherwise and not counted by I4; I2 not applicable at co-located sites; I2 and I4 leads (`lead`); 16 own networks of each kind, as sloth); 2026-11-11 (#192 I2, I3, I4, I8: identity across the sites, the export's `ident=1` (`own_net` lines; `ie_fp`, `vie_fp`, `wps_manuf`, `wps_model`, `wps_num`, `attacks`, `attack_first`, `attack_last` on ap lines), peer_sightings kind `own_net`, meta `fleet.ident.<peer>`, slothweb's `--my-ssid` and `--my-bssid`, `/api/fleet/findings`, the overview's `findings`, the Fleet tab's identity panel);
 ## What travels, and what never does
 
 ADR 0008 amends ADR 0006 for one case: between sensors the same
@@ -660,6 +660,85 @@ probable point (a Wi-Fi mark and its polygon in one hue from the MAC);
 a device no peer heard is hollow at an arbitrary angle at its distance
 (a BLE one on its own ring). The mark and its area are linked on hover. `web/README.md`
 "Radar" has the rules and the live counts.
+
+### With one sensor (sloth-mesh #19)
+
+An estimate needs two sites that can be paired: each with a position,
+and another within 2 km. When there are fewer, `/api/fleet/locate`
+lists no row and says why (item 4 of sloth-mesh #19, "with one sensor
+... say why"): `reason` is the first that holds of `one_site` (no peer
+configured or stored), `no_peer_position` (peers, none with a
+position), `no_own_position` (this site has none and at most one peer
+has) and `too_far` (positions, no two within 2 km), and `nearest_only`
+is `"self"`: what one sensor hears is nearest to that sensor as far as
+it can tell, with no position. Both are `null` when two or more sites
+can be paired. The Fleet tab's note then reads the reason in words in
+place of the count. Source: sloth-mesh `src/web_locate.h`
+(`web_loc_reason()`).
+
+## The siting check (sloth-mesh #19)
+
+FM 2-0 (2004) 8-16 places collectors to "optimize overlapping areas of
+intercept coverage". The siting check asks that of the owner's own
+sensors: for each designated access point, the signal level at each
+site, how many sites hear it, and where the gaps are.
+`GET /api/fleet/siting` (no parameter; GET only) and a table on the
+Fleet tab under the located emitters. Source: sloth-mesh
+`src/web_siting.h`.
+
+**Ruled (owner, 2026-11-25).** The designated access points are this
+site's `--my-bssid` and each peer's `own_net` BSSIDs (the `ident=1`
+export, "Identity across the sites" below).
+"Heard well" is -75 dBm or stronger.
+
+**Chosen in the build, and stated in every answer (`basis`).**
+
+- An own network named by SSID alone (`--my-ssid`, an `own_net` line
+  with no BSSID) designates nothing: the ruling says BSSIDs.
+- A peer's own networks are dropped a day after its last `ident=1`
+  answer (`own_expired`), as the identity findings drop them.
+- The figure is the signal level of the last beacon a site stored for
+  the BSSID: `beacon_aps.signal_dbm` in `sloth.db` here, and the same
+  column as each peer's export sent it (`peer_sightings`, kind `ap`).
+  One reading a site. It is a level, not a survey and not an average.
+- A site hears an access point when that reading was last seen within
+  `window_s` of now, a peer's time less its measured clock skew. The
+  window is 86,400 s. It is not the 120 s of
+  "Locating emitters" above: that one asks whether two
+  readings are of the same moment, this one whether a site hears the
+  access point at all.
+
+**The answer.** `sites`: this site and each peer, stored or configured,
+with `own_bssids`, `own_expired`, `last_ok_age_s` and `fresh` (a peer
+that answered inside the window; this site when its `sloth.db` was
+read). `designated`, `heard`, `heard_two`, and `share_two`: the share
+of designated access points that two or more sites hear (`null` with
+none designated). `gaps`: the count of each gap. `aps`, one per
+designated access point: `bssid`, `designated_by`, `sites` (every
+reading held, each with `rssi`, `age_s`, `heard` and `well`),
+`sites_hearing`, `best_site`, `best_dbm`, and the two gaps:
+
+| Gap | Meaning |
+|---|---|
+| `one_site` | exactly one site hears it: no overlap there |
+| `none_well` | no site hears it at -75 dBm or stronger; an access point no site hears at all is one of these |
+
+`partial` is true when a read stopped short, or when this site's
+`sloth.db` could not be read: its readings are then missing, not none.
+
+**What it cannot say.** A peer that has not answered inside the window
+has no reading inside it. Its row says `fresh` false and the tab's note
+names it, because that silence is a pull that failed, not proof that
+the site cannot hear the access point. With one sensor every designated
+access point is heard by one site at most, and the note says so. The
+check is read on request; nothing runs it weekly and nothing is stored.
+Nothing is added to the fleet's export or import, so
+"What travels, and what never does" is unchanged.
+
+**Not built.** The installation record (item 1 of sloth-mesh #19) waits
+on owner answers. The self-interference check, the "moved" finding and
+the handoff record are sloth-mesh #22, #28 and #30, and wait on the
+bench captures of #199.
 
 ## The store: slothweb.db v8
 
@@ -1399,4 +1478,4 @@ page.
 - [[mac-randomisation]] — why I2 leaves a randomised probe address out.
 - [[data-socket-exposure]] — the other network surface and its rules.
 - [[threat-model]]
-- [[collection-cycle]] — open work: siting check and handoff records across more than one sensor, sloth-mesh #19.
+- [[collection-cycle]] — where the siting check (built, sloth-mesh #19) sits in the weekly cycle; open work: the installation record (sloth-mesh #19) and handoff records across more than one sensor (sloth-mesh #30).

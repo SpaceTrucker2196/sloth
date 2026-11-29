@@ -79,7 +79,7 @@ Rule: a quiet site and a blind sensor must never look the same. Each "no finding
 | Alert pcap age sweep | today (§2d of [[retention]]) |
 | Planner statistics: `PRAGMA optimize` | today (#239: `PRAGMA analysis_limit=400; PRAGMA optimize` in `db_maintain`) |
 | Integrity chain: close the block, record the chain head; optional signature | #251 |
-| Location estimates refreshed for open findings, when two or more sensors hear them | sloth-mesh #19 |
+| Location estimates refreshed for open findings, when two or more sensors hear them | the estimate is today ([[fleet]], `/api/fleet/locate`; with one sensor it says why there is none, sloth-mesh #19); a refresh per open finding is not built |
 
 ### 2.5 Per day
 
@@ -97,7 +97,7 @@ Rule: a quiet site and a blind sensor must never look the same. Each "no finding
 |---|---|
 | Registry refresh on the comint host (FAA, FCC) by the data-fill agent | planned in the comint design, not built |
 | Reader feedback figures for each alert type (30 and 90 days) | sloth-mesh #17 |
-| Siting check: which designated access points only one sensor hears, or none hears well | sloth-mesh #19 |
+| Siting check: which designated access points only one sensor hears, or none hears well | today (sloth-mesh #19, 2026-11-28: slothweb's `/api/fleet/siting` and the Fleet tab's table, [[fleet]]; read on request, no weekly timer runs it) |
 | Review of rules with a high withdrawal or false share | #245, sloth-mesh #17 |
 
 ### 2.7 Per session, sweep and handoff

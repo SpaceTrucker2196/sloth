@@ -236,4 +236,4 @@ Not in
 - [[rf-distance]] — distance from one radio's level, the same caution
 - [[jsonl-schema]] — `df_radio`, `wifi_df`
 - [[cli-reference]] — `--df-iface`, `--df-origin`
-- [[collection-cycle]] — open work: location estimates and the siting check refreshed per hour/week across more than one sensor, sloth-mesh #19.
+- [[collection-cycle]] — across more than one sensor: the location estimate and the siting check are [[fleet]]'s (built, sloth-mesh #19); refreshing them per hour and per week is open work.
