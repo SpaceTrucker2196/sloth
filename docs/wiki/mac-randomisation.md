@@ -10,7 +10,7 @@ type: reference
 
 **Sources**: `docs/views/seqnum.md`, `docs/views/pnl.md`, `docs/views/probe.md`, `include/seqnum_track.h`, `src/seqnum_track.c`, `tests/test_seqnum_track.c`, issue #94.
 
-**Last updated**: 2026-10-19 (sequence-number randomisation on current iOS/Android recorded; #129 — client MLDs now resolved).
+**Last updated**: 2026-11-28 (pointer to [[probe-features]], #229 slice A1); 2026-10-19 (sequence-number randomisation on current iOS/Android recorded; #129 — client MLDs now resolved).
 
 ---
 
@@ -188,6 +188,17 @@ purpose. See [[retention]].
   rotating probe address correlated with an associated real one means
   the device is on the network, not reconnoitring it (see [[alerts]]).
 
+## Beyond the sequence number
+
+The counter says nothing on a phone that randomises it. #229 plans a
+second kind of evidence, the shape of the probe request itself, and its
+first slice is in the tree: a per-burst feature record with distances
+and three cannot-link rules ([[probe-features]]). It is wired to
+nothing. No switch reaches it, nothing is logged or stored, and it
+links no address to another. The limits at the top of this page bind
+it as they bind the sequence-number pairs: a result is a possible same
+radio and nothing more.
+
 ## Reference
 
 "Why MAC Address Randomization is not Enough" — Vanhoef et al. The
@@ -196,6 +207,8 @@ paper that originally exposed the seqnum leak.
 ## Related pages
 
 - [[wifi-sigint]]
+- [[probe-features]] — the per-burst probe feature record (#229 slice
+  A1; called by nothing).
 - [[attack-map]] — "MAC-randomisation deanonymisation" entry.
 - [[alerts]] — severity vs confidence, and the corroboration doctrine
   this primitive now follows.

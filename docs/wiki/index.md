@@ -115,6 +115,7 @@ below):
 - [[location]] — where the sensor is: `--location` for a fixed sensor, `--gps` for an NMEA serial receiver or loopback gpsd; the stamp on alerts and on captures' manifests, device position samples, GeoJSON / GPX export (2026-10-27).
 - [[ubertooth]] — the over-the-air Bluetooth source: `--bt-capture` reading an Ubertooth's pcap file or FIFO, the allowed and forbidden tools and flags, jam mode and DISABLE_TX firmware (#144 slice 3).
 - [[mac-randomisation]] — the 802.11 seqnum deanonymisation primitive.
+- [[probe-features]] — the per-burst probe-request feature record (#229 slice A1): element extractor with its cited mask list, burst aggregator, directed SSIDs as keyed digests, pair distances in one band only, the three cannot-link rules; tested and fuzzed, called by nothing, no switch and no log (2026-11-28).
 - [[evil-twin-reproducer]] — scapy snippets for live-testing each
   evil-twin detection layer (Phases 1-4).
 - [[btm-abuse]] — 802.11v BSS-Transition forcing + `BTM_ABUSE` alert
