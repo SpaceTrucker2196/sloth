@@ -13,6 +13,7 @@
 #include "views/deauth.h"
 #include "tune.h"
 #include "sensor_health.h"
+#include "ownership.h"
 
 /*
  * Frames here are built byte by byte from IEEE 802.11-2020, never from
@@ -740,6 +741,64 @@ static void test_victim_of_frame_to_ap_is_sender(void) {
     sloth_clock_test_set(NULL, NULL);
 }
 
+/* #262: a transmitter address (Address 2) is always individual
+ * (IEEE 802.11-2020 9.2.4.5.2). A "to the AP" frame (dst == bssid)
+ * whose claimed source has the group bit set cannot name a real
+ * station, so it must not become a (BSSID, victim) impact aggregate —
+ * the stream row stays, the flood does not. */
+static void test_group_src_to_ap_has_no_victim(void) {
+    clock_reset(); deauth_clear(); alerts_clear();
+    static const uint8_t MCAST[6] = {0x01,0x00,0x5e,0x00,0x00,0x01};
+    for (int i = 0; i < DEAUTH_FLOOD_THRESH; i++)
+        rec(BCAST, BSSID_A, BSSID_A, 7, 12);     /* src=bcast, dst=bssid */
+    for (int i = 0; i < DEAUTH_FLOOD_THRESH; i++)
+        rec(MCAST, BSSID_B, BSSID_B, 7, 12);     /* src=01:00:5e, dst=bssid */
+    sloth_state_t s; snap(&s);
+    ASSERT_EQ(s.deauth_count, 2);                /* both streams observed */
+    ASSERT_EQ(s.deauth_events[0].count, DEAUTH_FLOOD_THRESH);
+    ASSERT_EQ(s.deauth_events[1].count, DEAUTH_FLOOD_THRESH);
+    ASSERT_EQ(s.deauth_victim_count, 0);         /* no victim: group TA */
+    ASSERT_EQ(s.deauth_flood_active, 0);
+    ASSERT(find_victim(&s, BSSID_A, BCAST) == NULL);
+    ASSERT(find_victim(&s, BSSID_B, MCAST) == NULL);
+    alerts_update(&s);
+    ASSERT_EQ(find_alert_t(&s, ALERT_TYPE_DEAUTH_FLOOD), -1);
+    sloth_clock_test_set(NULL, NULL);
+}
+
+/* The same group-source-to-AP burst on the operator's own designated
+ * BSSID must not escalate to CRIT — it must not fire at all, because
+ * there is no victim aggregate for rule_deauth_flood to read. */
+static void test_group_src_to_ap_on_own_bssid_no_crit(void) {
+    clock_reset(); deauth_clear(); alerts_clear(); ownership_clear();
+    ownership_add_bssid("00:11:22:33:44:55");    /* == BSSID_A */
+    for (int i = 0; i < DEAUTH_FLOOD_THRESH; i++)
+        rec(BCAST, BSSID_A, BSSID_A, 7, 12);
+    sloth_state_t s; snap(&s);
+    ASSERT_EQ(s.deauth_victim_count, 0);
+    alerts_update(&s);
+    ASSERT_EQ(find_alert_t(&s, ALERT_TYPE_DEAUTH_FLOOD), -1);
+    ownership_clear();
+    sloth_clock_test_set(NULL, NULL);
+}
+
+/* Regression guard for the other direction named in #262: a broadcast
+ * deauth *from* the AP (dst == bssid is false; dst is the group
+ * address) must keep flooding exactly as before — the fix narrows only
+ * the dst == bssid, group-source case. */
+static void test_group_dst_from_ap_still_floods(void) {
+    clock_reset(); deauth_clear(); alerts_clear();
+    for (int i = 0; i < DEAUTH_FLOOD_THRESH; i++)
+        rec(BSSID_A, BCAST, BSSID_A, 7, 12);     /* src=bssid, dst=bcast */
+    sloth_state_t s; snap(&s);
+    ASSERT_EQ(s.deauth_victim_count, 1);
+    ASSERT(find_victim(&s, BSSID_A, BCAST) != NULL);
+    ASSERT_EQ(s.deauth_flood_active, 1);
+    alerts_update(&s);
+    ASSERT(find_alert_t(&s, ALERT_TYPE_DEAUTH_FLOOD) >= 0);
+    sloth_clock_test_set(NULL, NULL);
+}
+
 static void test_flood_active_with_multiple_entries(void) {
     clock_reset(); deauth_clear();
     rec(SRC_B, DST_STA, BSSID_A, 1, 12);            /* benign */
@@ -1439,6 +1498,9 @@ void run_deauth_snoop_tests(void) {
     RUN_TEST(test_protected_deauth_recorded_without_reason);
     RUN_TEST(test_header_only_counts_truncated);
     RUN_TEST(test_victim_of_frame_to_ap_is_sender);
+    RUN_TEST(test_group_src_to_ap_has_no_victim);
+    RUN_TEST(test_group_src_to_ap_on_own_bssid_no_crit);
+    RUN_TEST(test_group_dst_from_ap_still_floods);
     RUN_TEST(test_no_flood_below_threshold);
     RUN_TEST(test_flood_active_with_multiple_entries);
     RUN_TEST(test_clear_empties_table);

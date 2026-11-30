@@ -180,10 +180,19 @@ int deauth_parse_frame(const dot11_frame_t *f, deauth_frame_t *out)
 /* The station a frame acts on. A frame to the AP (Address 1 = BSSID)
  * acts on its transmitter — "the station is leaving", possibly spoofed;
  * otherwise on its receiver, which for a group address means every
- * station of the BSS. */
+ * station of the BSS.
+ *
+ * A transmitter address (Address 2) is always an individual address
+ * (IEEE 802.11-2020 9.2.4.5.2); a group address there cannot be a real
+ * station, so a frame "to the AP" claiming one has no victim — return
+ * NULL rather than naming a broadcast/multicast address as the station
+ * that left (#262). The frame itself is still observed and visible via
+ * the (BSSID, TA, RA, subtype) stream row; only the impact aggregate
+ * and the alert it feeds are skipped. */
 static const uint8_t *victim_of(const uint8_t src[6], const uint8_t dst[6],
                                 const uint8_t bssid[6]) {
-    return memcmp(dst, bssid, 6) == 0 ? src : dst;
+    if (memcmp(dst, bssid, 6) != 0) return dst;
+    return (src[0] & 0x01) ? NULL : src;
 }
 
 /* stab_get() zeroes a new row and stamps `stamp`; the key fields and
@@ -258,32 +267,38 @@ void deauth_record(const deauth_frame_t *f)
         e->flood_last = wall;
 
     const uint8_t *victim = victim_of(f->src, f->dst, f->bssid);
-    /* A distinct frame, past the duplicate bail above, to the harvest
-     * tracker (#172), which keeps only those claimed from the AP. Its
-     * lock is a leaf. */
-    harvest_note_deauth(f->bssid, f->src, victim, f->event_id);
-    vic_t *v = vic_get(f->bssid, victim, now_ms, wall);
-    v->v.frames++;
-    if (f->protected_) v->v.protected_count++;
-    /* A protected or truncated frame says nothing about the reason; it
-     * must not overwrite one that a cleartext frame did state. */
-    if (f->reason_valid) { v->v.reason = f->reason; v->v.reason_valid = 1; }
-    v->v.last_seen = wall;
-    v->last_ms     = now_ms;
-    v->stamp       = stamp_of(now_ms);
-    if (flood_window_note(&v->win, now_ms, THRESH, WIN_MS))
-        v->v.flood_last = wall;
-    int in_win = flood_window_count(&v->win, now_ms, WIN_MS);
-    if (in_win > v->v.peak_win) v->v.peak_win = in_win;
-    /* Inside the lock and after the duplicate bail above, so a
-     * retransmission cites nothing: it is the same MPDU and already has
-     * an ID in here. 0 means the capture path retained no bytes for
-     * this frame (ring down), and 0 is not a valid event ID — storing
-     * it would hand the alert a citation that can never resolve. */
-    if (f->event_id != 0) {
-        v->ids[v->id_head] = f->event_id;
-        v->id_head = (v->id_head + 1) % DEAUTH_EVIDENCE_IDS;
-        if (v->id_count < DEAUTH_EVIDENCE_IDS) v->id_count++;
+    /* NULL (#262): a group transmitter address claiming to leave the AP
+     * can't name a real station. The frame stays visible in the stream
+     * row above; it just contributes no impact aggregate or harvest
+     * note. */
+    if (victim) {
+        /* A distinct frame, past the duplicate bail above, to the harvest
+         * tracker (#172), which keeps only those claimed from the AP. Its
+         * lock is a leaf. */
+        harvest_note_deauth(f->bssid, f->src, victim, f->event_id);
+        vic_t *v = vic_get(f->bssid, victim, now_ms, wall);
+        v->v.frames++;
+        if (f->protected_) v->v.protected_count++;
+        /* A protected or truncated frame says nothing about the reason; it
+         * must not overwrite one that a cleartext frame did state. */
+        if (f->reason_valid) { v->v.reason = f->reason; v->v.reason_valid = 1; }
+        v->v.last_seen = wall;
+        v->last_ms     = now_ms;
+        v->stamp       = stamp_of(now_ms);
+        if (flood_window_note(&v->win, now_ms, THRESH, WIN_MS))
+            v->v.flood_last = wall;
+        int in_win = flood_window_count(&v->win, now_ms, WIN_MS);
+        if (in_win > v->v.peak_win) v->v.peak_win = in_win;
+        /* Inside the lock and after the duplicate bail above, so a
+         * retransmission cites nothing: it is the same MPDU and already has
+         * an ID in here. 0 means the capture path retained no bytes for
+         * this frame (ring down), and 0 is not a valid event ID — storing
+         * it would hand the alert a citation that can never resolve. */
+        if (f->event_id != 0) {
+            v->ids[v->id_head] = f->event_id;
+            v->id_head = (v->id_head + 1) % DEAUTH_EVIDENCE_IDS;
+            if (v->id_count < DEAUTH_EVIDENCE_IDS) v->id_count++;
+        }
     }
 
     pthread_mutex_unlock(&g_mu);
@@ -355,8 +370,9 @@ void deauth_snapshot(sloth_state_t *s)
         v->v.streams   = 0;
         for (int k = 0; k < n; k++) {
             const deauth_event_t *e = &((obs_t *)stab_at(&g_obs, k))->ev;
-            if (memcmp(e->bssid, v->v.bssid, 6) == 0 &&
-                memcmp(victim_of(e->src, e->dst, e->bssid), v->v.victim, 6) == 0)
+            const uint8_t *ev_victim = victim_of(e->src, e->dst, e->bssid);
+            if (ev_victim && memcmp(e->bssid, v->v.bssid, 6) == 0 &&
+                memcmp(ev_victim, v->v.victim, 6) == 0)
                 v->v.streams++;
         }
         if (v->v.flood) flood = 1;
