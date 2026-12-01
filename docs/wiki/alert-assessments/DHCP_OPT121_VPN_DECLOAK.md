@@ -125,17 +125,17 @@ treating it as hostile.
 ## Bibliography
 
 1. research/cve/2024-3661.md — repo corpus document citing
-   `ALERT_TYPE_DHCP_OPT121_VPN_DECLOAK` (not independently fetched this
-   session; reproduces issue #263's own citation trail).
+   `ALERT_TYPE_DHCP_OPT121_VPN_DECLOAK` (not read for this page; as cited
+   on issue #263).
 2. RFC 3442, "The Classless Static Route Option for DHCPv4" —
    https://datatracker.ietf.org/doc/html/rfc3442 (format cross-checked
    against the existing RFC 2131/2132 citations in `src/dhcp_snoop.c`;
-   not independently re-fetched this session).
+   not read for this page).
 3. RFC 2132 §3.5 (Router option) — same source document as above.
 4. MITRE ATT&CK, Adversary-in-the-Middle (T1557) —
    https://attack.mitre.org/techniques/T1557/ (the repo's existing
    citation for `ROGUE_DHCP`, `research/mitre/T1557.md`).
 5. Issue #263 filing, 2026-11-30 (CVE-2024-3661 NVD entry, Leviathan
    Security Group's TunnelVision disclosure, Sophos SA-20240610,
-   Fortinet FG-IR-24-170, Red Hat's CVE page — none independently
-   re-fetched this session; see research/cve/2024-3661.md for why).
+   Fortinet FG-IR-24-170, Red Hat's CVE page — as cited there;
+   none read).
