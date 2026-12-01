@@ -308,6 +308,108 @@ static void test_field_past_header_end_not_read(void) {
     ASSERT_EQ(rt.has_signal, 0);
 }
 
+/* ── dBm Antenna Noise (bit 6, sloth-mesh#22) ───────────── */
+
+#define P_SIG   (1u << RT_BIT_DBM_ANTSIGNAL)
+#define P_NOISE (1u << RT_BIT_DBM_ANTNOISE)
+
+static void test_noise_after_signal(void) {
+    uint8_t body[2] = { 0xd6, 0x9f };              /* -42, -97 */
+    uint8_t buf[64];
+    radiotap_info_t rt;
+    int len = rt_build(buf, P_SIG | P_NOISE, body, 2);
+    ASSERT_EQ(radiotap_parse(buf, len, &rt), 1);
+    ASSERT_EQ((int)rt.signal_dbm, -42);
+    ASSERT_EQ(rt.has_noise, 1);
+    ASSERT_EQ((int)rt.noise_dbm, -97);
+}
+
+static void test_noise_without_signal(void) {
+    uint8_t body[1] = { 0x9f };
+    uint8_t buf[64];
+    radiotap_info_t rt;
+    int len = rt_build(buf, P_NOISE, body, 1);
+    ASSERT_EQ(radiotap_parse(buf, len, &rt), 1);
+    ASSERT_EQ(rt.has_signal, 0);
+    ASSERT_EQ((int)rt.signal_dbm, -100);
+    ASSERT_EQ(rt.has_noise, 1);
+    ASSERT_EQ((int)rt.noise_dbm, -97);
+}
+
+/* Bit clear: the octet after the signal (RX flags, say) is not noise. */
+static void test_noise_bit_clear(void) {
+    uint8_t body[2] = { 0xd6, 0x9f };
+    uint8_t buf[64];
+    radiotap_info_t rt;
+    int len = rt_build(buf, P_SIG, body, 2);
+    ASSERT_EQ(radiotap_parse(buf, len, &rt), 1);
+    ASSERT_EQ(rt.has_signal, 1);
+    ASSERT_EQ(rt.has_noise, 0);
+    ASSERT_EQ((int)rt.noise_dbm, 0);
+}
+
+/* TSFT at 8..15, FLAGS 16, RATE 17, CHANNEL 18..21 (2-aligned), FHSS
+ * 22..23, signal 24, noise 25. */
+static void test_noise_after_every_earlier_field(void) {
+    uint8_t body[18] = { 1,0,0,0,0,0,0,0,  0x00, 0x02,
+                         0x85,0x09, 0xa0,0x00,  0x11,0x22,  0xd6, 0x9f };
+    uint8_t buf[64];
+    radiotap_info_t rt;
+    int len = rt_build(buf, 0x7f, body, 18);
+    ASSERT_EQ(radiotap_parse(buf, len, &rt), 1);
+    ASSERT_EQ(rt.freq_mhz, 2437);
+    ASSERT_EQ((int)rt.signal_dbm, -42);
+    ASSERT_EQ(rt.has_noise, 1);
+    ASSERT_EQ((int)rt.noise_dbm, -97);
+}
+
+/* CHANNEL's 2-alignment: FLAGS at 8, pad 9, CHANNEL 10..13, signal 14,
+ * noise 15. */
+static void test_noise_after_alignment_pad(void) {
+    uint8_t body[8] = { 0x00, 0xee, 0x85,0x09, 0xa0,0x00, 0xd6, 0x9f };
+    uint8_t buf[64];
+    radiotap_info_t rt;
+    int len = rt_build(buf, (1u << RT_BIT_FLAGS) | (1u << RT_BIT_CHANNEL) |
+                            P_SIG | P_NOISE, body, 8);
+    ASSERT_EQ(radiotap_parse(buf, len, &rt), 1);
+    ASSERT_EQ((int)rt.signal_dbm, -42);
+    ASSERT_EQ((int)rt.noise_dbm, -97);
+}
+
+/* A second present word is stepped over; a noise bit in it is not the
+ * first word's and is not read. */
+static void test_noise_extended_present(void) {
+    uint8_t body[6] = { 0x60,0,0,0, 0xd6, 0x9f };
+    uint8_t buf[64];
+    radiotap_info_t rt;
+    int len = rt_build(buf, P_SIG | P_NOISE | (1u << RT_BIT_EXT), body, 6);
+    ASSERT_EQ(radiotap_parse(buf, len, &rt), 1);
+    ASSERT_EQ((int)rt.signal_dbm, -42);
+    ASSERT_EQ((int)rt.noise_dbm, -97);
+    len = rt_build(buf, P_SIG | (1u << RT_BIT_EXT), body, 6);
+    ASSERT_EQ(radiotap_parse(buf, len, &rt), 1);
+    ASSERT_EQ((int)rt.signal_dbm, -42);
+    ASSERT_EQ(rt.has_noise, 0);
+}
+
+/* it_len ends before the noise octet, though the buffer goes on: not
+ * read, not a refusal. */
+static void test_noise_truncated(void) {
+    uint8_t body[2] = { 0xd6, 0x9f };
+    uint8_t buf[64];
+    radiotap_info_t rt;
+    int len = rt_build(buf, P_SIG | P_NOISE, body, 2);
+    buf[2] = (uint8_t)(len - 1);
+    ASSERT_EQ(radiotap_parse(buf, len, &rt), 1);
+    ASSERT_EQ((int)rt.signal_dbm, -42);
+    ASSERT_EQ(rt.has_noise, 0);
+    ASSERT_EQ((int)rt.noise_dbm, 0);
+    buf[2] = (uint8_t)(len - 2);                   /* signal cut as well */
+    ASSERT_EQ(radiotap_parse(buf, len, &rt), 1);
+    ASSERT_EQ(rt.has_signal, 0);
+    ASSERT_EQ(rt.has_noise, 0);
+}
+
 /* ── frequency mapping ───────────────────────────────────── */
 
 /* These cover the monitor path's entry point only.
@@ -387,6 +489,13 @@ void run_radiotap_tests(void) {
     RUN_TEST(test_malformed_headers_rejected);
     RUN_TEST(test_failed_parse_leaves_defaults);
     RUN_TEST(test_field_past_header_end_not_read);
+    RUN_TEST(test_noise_after_signal);
+    RUN_TEST(test_noise_without_signal);
+    RUN_TEST(test_noise_bit_clear);
+    RUN_TEST(test_noise_after_every_earlier_field);
+    RUN_TEST(test_noise_after_alignment_pad);
+    RUN_TEST(test_noise_extended_present);
+    RUN_TEST(test_noise_truncated);
 
     TEST_SUITE("radiotap: frequency mapping");
     RUN_TEST(test_freq_to_channel_all_bands);

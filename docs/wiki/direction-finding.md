@@ -29,7 +29,7 @@ No alert rule reads either: this is a data point for an analyst.
 `tests/test_df.c`. Owner's request, 2026-11-16, for the sensor B row
 of Alfa adapters; 2026-11-17 for the same three in a triangle.
 
-**Last updated**: 2026-11-19 (the slothweb card inside the access points panel), 2026-11-17 (radios off the line: `NAME@X,Y` and the bearing, JSONL 2.4.0), 2026-11-17 (slothweb's card and `/api/df`), 2026-11-16 (several sensor radios: what this table holds then, [[multi-radio-sensing]]), 2026-11-16 (new).
+**Last updated**: 2026-12-01 (`df_radio`'s `noise_dbm`, JSONL 2.20.0, sloth-mesh#22 part A), 2026-11-19 (the slothweb card inside the access points panel), 2026-11-17 (radios off the line: `NAME@X,Y` and the bearing, JSONL 2.4.0), 2026-11-17 (slothweb's card and `/api/df`), 2026-11-16 (several sensor radios: what this table holds then, [[multi-radio-sensing]]), 2026-11-16 (new).
 
 ## What it can say, and what it cannot
 
@@ -205,9 +205,17 @@ radio is registered. Field tables: [[jsonl-schema]].
   given, `open`,
   `running`, `noted` (frames that reached the table), and for a `df`
   radio `bias_db` once measured (how much louder than radio 0 it reads),
-  `frames`, `rejects`, `retune_failures`. Signed on open, running,
-  whether anything was noted, whether a retune was refused and the bias
-  in 3 dB bands, never on a count.
+  `frames`, `rejects`, `retune_failures`; `noise_dbm` while a noise
+  floor is held for the radio (`src/radio_noise.h`, JSONL 2.20.0). Signed
+  on open, running, whether anything was noted, whether a retune was
+  refused, the bias in 3 dB bands and whether a noise floor is held with
+  its 3 dB band, never on a count.
+
+  `noise_dbm` is a mean of radiotap dBm Antenna Noise. mac80211 drivers,
+  rtw88 and so every Wi-Fi radio on Beta-Site among them, do not report
+  the field, and it is then absent. An out-of-tree driver that does
+  report it may give a constant. Only the header's first present word is
+  read. No level is compared, corrected or weighted by it.
 - **`wifi_df`**, one per transmitter two or more radios hold a fresh
   level for: `mac`, `channel`, `heard_by`, `quality`, `best_radio`,
   `best_iface`, `margin_db`, `along_m` when positions allow,

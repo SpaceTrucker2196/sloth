@@ -74,6 +74,7 @@
 #include "capture/probe.h"
 #include "queue_evict.h"
 #include "quic_log.h"
+#include "radio_noise.h"
 #include "rdp_snoop.h"
 #include "rtsp_snoop.h"
 #include "rf_distance.h"

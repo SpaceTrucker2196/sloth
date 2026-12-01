@@ -102,6 +102,7 @@
     X(probe_pnl_clear) \
     X(queue_evict_clear) \
     X(quic_log_clear) \
+    X(radio_noise_reset) \
     X(rdp_snoop_clear) \
     X(rf_calibration_reset) \
     X(rf_quality_clear) \

@@ -30,6 +30,7 @@
 #define RT_BIT_CHANNEL        3
 #define RT_BIT_FHSS           4
 #define RT_BIT_DBM_ANTSIGNAL  5
+#define RT_BIT_DBM_ANTNOISE   6
 #define RT_BIT_EXT           31   /* another present word follows */
 
 /* FLAGS field bits (radiotap "Flags"). */
@@ -54,6 +55,11 @@ typedef struct {
     int    hdr_len;      /* radiotap header length, for skipping to 802.11 */
     int      has_tsft;   /* 1 iff the TSFT field was present and whole */
     uint64_t tsft_us;    /* receiver TSF at the MPDU's first bit, µs; 0 when absent */
+    /* dBm Antenna Noise, the first present word's only: a driver that
+     * reports it per antenna, in a later word or a vendor namespace, is
+     * not read. mac80211 drivers do not set the bit. */
+    int8_t   noise_dbm;  /* meaningful only with has_noise */
+    int      has_noise;
 } radiotap_info_t;
 
 /* Decode `buf` (at least `len` bytes). Returns 1 on a well-formed

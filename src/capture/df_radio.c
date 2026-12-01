@@ -15,6 +15,7 @@
 #include "sloth.h"
 #include "df.h"
 #include "ble_hci.h"
+#include "radio_noise.h"
 #include "radiotap.h"
 #include "capture/frame_edge.h"
 #include "run_flag.h"
@@ -96,6 +97,7 @@ static void on_frame(u_char *user, const struct pcap_pkthdr *hdr, const u_char *
     /* The host's clock, as radio 0's note: the table compares ages
      * across radios, and two capture clocks need not agree. */
     if (noted) df_note(r->radio, ta, rt.signal_dbm, rt.channel, sloth_wall());
+    if (ok) radio_noise_frame(RADIO_NOISE_DF, r->radio, &rt, sloth_mono_ms());
     pthread_mutex_lock(&r->mu);
     if (ok) r->frames++; else r->rejects++;
     if (noted) r->noted++;

@@ -150,6 +150,7 @@ CORE_BASE_SRCS = \
        src/df.c              \
        src/capture/df_radio.c \
        src/mon_radios.c      \
+       src/radio_noise.c     \
        src/capture/mon_radio.c \
        src/auth_track.c      \
        src/action_snoop.c    \

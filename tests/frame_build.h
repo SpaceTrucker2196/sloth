@@ -312,6 +312,7 @@ typedef struct {
     /* Bit 0, 8 octets, align 8 (radiotap.org TSFT). Last in the struct so
      * the members above keep their places; first on the wire. */
     int     has_tsft;    uint64_t tsft_us;
+    int     has_noise;   int8_t   noise;     /* bit 6, 1 octet            */
 } fb_rt_t;
 
 /* An 8-octet radiotap header plus the present fields in bit order with
@@ -325,6 +326,7 @@ static inline int fb_radiotap(fb_t *b, const fb_rt_t *rt) {
     if (rt && rt->has_flags)   present |= 1u << 1;
     if (rt && rt->has_channel) present |= 1u << 3;
     if (rt && rt->has_signal)  present |= 1u << 5;
+    if (rt && rt->has_noise)   present |= 1u << 6;
     fb_u8(b, 0);                 /* it_version */
     fb_u8(b, 0);                 /* it_pad     */
     fb_le16(b, 0);               /* it_len, patched below */
@@ -341,6 +343,7 @@ static inline int fb_radiotap(fb_t *b, const fb_rt_t *rt) {
         fb_le16(b, 0);           /* channel flags: none claimed */
     }
     if (rt && rt->has_signal) fb_u8(b, (uint8_t)rt->dbm);
+    if (rt && rt->has_noise) fb_u8(b, (uint8_t)rt->noise);
     int hlen = b->len - start;
     if (start + 3 < b->cap && !b->overflow) {
         b->buf[start + 2] = (uint8_t)(hlen & 0xff);

@@ -100,6 +100,14 @@ int radiotap_parse(const uint8_t *buf, int len, radiotap_info_t *out) {
             out->signal_dbm = (int8_t)buf[off];
             out->has_signal = 1;
         }
+        off += 1;
+    }
+    if (pres & (1u << RT_BIT_DBM_ANTNOISE)) {
+        /* Cut before its octet: not a refusal, as for TSFT above. */
+        if (off < (int)rt_len) {
+            out->noise_dbm = (int8_t)buf[off];
+            out->has_noise = 1;
+        }
     }
     return 1;
 }

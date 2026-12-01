@@ -19,6 +19,7 @@
 #include "radiotap.h"
 #include "df.h"                  /* radio 0 of the direction-finding table */
 #include "mon_radios.h"          /* several sensor radios: de-duplication */
+#include "radio_noise.h"
 #include "capture/probe_internal.h"
 #include "rf_quality.h"
 #include "rf_distance.h"
@@ -517,6 +518,12 @@ static void on_radio_frame(int radio, const struct pcap_pkthdr *hdr,
     const int     full = dot11_frame_decode(dot11, dot11_len, &hints, &fr);
     const uint8_t type = fr.type;
     const uint8_t sub  = fr.subtype;
+
+    /* The noise floor this radio reports, if its driver does
+     * (radio_noise.h). Ahead of the de-duplication below: it is this
+     * radio's figure whichever radio's copy is delivered. --replay comes
+     * this way too and feeds radio 0. */
+    radio_noise_frame(RADIO_NOISE_SENSOR, radio, &rt, sloth_mono_ms());
 
     /* Direction finding (df.h): with a --df-iface radio beside this one,
      * the level this radio heard the transmitter at is radio 0's

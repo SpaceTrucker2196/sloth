@@ -17,6 +17,7 @@
 #include "tune.h"
 #include "capture/probe.h"
 #include "capture/df_radio.h"
+#include "radio_noise.h"
 #include "mon_radios.h"
 #include "df.h"
 #include "alerts.h"
@@ -1593,7 +1594,8 @@ void jsonl_emit_wifi_merged(const sloth_state_t *s) {
 
 /* Direction finding (src/df.h, --df-iface). `df_radio`: one line per
  * radio, change-only on whether it is open, running, hearing anything
- * and has refused a retune - never the frame count, which moves every
+ * and has refused a retune, and on its noise floor (held or not, in
+ * 3 dB bands; src/radio_noise.h) - never the frame count, which moves every
  * tick. `wifi_df`: one line per transmitter two or more radios hold a
  * fresh level for, change-only on which radio is loudest, the quality
  * word, the margin in 3 dB bands, the baseline point in 0.25 m bands
@@ -1614,10 +1616,13 @@ void jsonl_emit_wifi_df(const sloth_state_t *s) {
          * df_radio.c's, one place down in its table. */
         int aux = i > 0 && df_radio_health(i - 1, &h);
         uint64_t sig = FNV64_OFFSET;
-        int st[5] = { i == 0 || h.open, i == 0 || h.running,
+        int noise = 0;
+        int has_noise = radio_noise_df(i, sloth_mono_ms(), &noise);
+        int st[7] = { i == 0 || h.open, i == 0 || h.running,
                       radios[i].frames > 0, h.retune_failures > 0,
                       radios[i].calibrated ? (int)floor(radios[i].bias_db / 3.0 + 0.5)
-                                           : 1 << 30 };
+                                           : 1 << 30,
+                      has_noise, has_noise ? (int)floor(noise / 3.0) : 0 };
         sig = fnv1a(st, sizeof(st), sig);
         uint8_t key[2] = { (uint8_t)i, 0 };
         if (!jsonl_changed(JD_DF_RADIO, key, sizeof(key), sig, now)) continue;
@@ -1641,6 +1646,7 @@ void jsonl_emit_wifi_df(const sloth_state_t *s) {
             kv_int(buf, LINEBUF, &off, "rejects", (long long)h.rejects);
             kv_int(buf, LINEBUF, &off, "retune_failures", (long long)h.retune_failures);
         }
+        if (has_noise) kv_int(buf, LINEBUF, &off, "noise_dbm", noise);
         end_obj(buf, LINEBUF, &off);
         emit_line(buf);
     }
@@ -1771,6 +1777,12 @@ static int decade_band(unsigned long long n) {
     int b = 0;
     while (n > 0 && b < 7) { b++; n /= 10; }
     return b;
+}
+
+static void kv_noise(char *buf, int *off, const char *key, int radio) {
+    int dbm;
+    if (radio_noise_get(RADIO_NOISE_SENSOR, radio, sloth_mono_ms(), &dbm))
+        kv_int(buf, LINEBUF, off, key, dbm);
 }
 
 void jsonl_emit_sensor_health(const sloth_state_t *s) {
@@ -2097,6 +2109,10 @@ void jsonl_emit_sensor_health(const sloth_state_t *s) {
     }
     health_kv(buf, &off, "capture", &s->cap_health);
     health_kv(buf, &off, "monitor", &s->mon_health);
+    /* The noise floor (JSONL 2.20.0, src/radio_noise.h), here and in the
+     * mon_rK_* blocks: written only while a level is held, and never
+     * signed. */
+    kv_noise(buf, &off, "monitor_noise_dbm", 0);
     /* Several sensor radios (JSONL 2.3.0, src/mon_radios.h).
      * mon_extra_radios is how many --monitor-iface radios were named
      * beside the first; 0 is the one-radio run and the mon_rK_* members
@@ -2130,6 +2146,7 @@ void jsonl_emit_sensor_health(const sloth_state_t *s) {
                (long long)r->dup_dropped);
         kv_int(buf, LINEBUF, &off, MON_KEY("retune_failures"),
                k == 0 ? s->chan_retune_failures : r->retune_failures);
+        kv_noise(buf, &off, MON_KEY("noise_dbm"), k);
 #undef MON_KEY
     }
     jsonl_sh_evictions(buf, &off, evict_total, storage_fail);
