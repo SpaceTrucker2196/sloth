@@ -223,6 +223,7 @@ CORE_BASE_SRCS = \
        src/host_cache.c      \
        src/probe_pnl.c       \
        src/probe_feature.c   \
+       src/ssid_pattern.c    \
        src/probe_hist.c      \
        src/views/pnl.c       \
        src/eapol_log.c       \
