@@ -40,8 +40,7 @@ whole frame and leaves the output zeroed. Units are integers (degrees x
 
 ## Sources of the layouts
 
-ASTM F3411 and EN 4709-002 are paywalled and were not used. Fetched
-2026-12-01:
+ASTM F3411 and EN 4709-002 were not read. Fetched 2026-12-01:
 
 - **FMT**: [remoteid docs/format.md](https://github.com/Mattbusel/remoteid/blob/2179b2f0e6874e6c9065f131445f14d48835959a/docs/format.md),
   the layout document of an open implementation.
@@ -60,7 +59,7 @@ ASTM F3411 and EN 4709-002 are paywalled and were not used. Fetched
 | Little-endian numbers | all | FMT, MSG 3.1 |
 | Basic ID: ID type, UA type, ID | 1, 2-21 | FMT, ODID, MSG 3.3 |
 | Location: status, height type, E/W, multiplier | 1 | FMT, ODID |
-| Location: direction, ground speed | 2, 3 | FMT (layout and scale), ODID (limits) |
+| Location: direction, ground speed | 2, 3 | FMT (layout and scale). Speed limit: ODID `MAX_SPEED_H`. Direction: 361 is unknown (FMT, ODID `INV_DIR`); 360 is refused, from the ODID `ODID_Location_data.Direction` comment ("0 <= x < 360") and MAV `OPEN_DRONE_ID_LOCATION.direction` ("0 - 35999 centi-degrees"), although ODID `MAX_DIR` is 360 |
 | Location: vertical speed | 4 | FMT, ODID, MSG 3.4; up positive: MAV |
 | Location: latitude, longitude | 5-12 | FMT, ODID, MSG 3.4 |
 | Location: pressure and geodetic altitude, height | 13-18 | FMT, ODID, MSG 3.4 |
@@ -76,8 +75,9 @@ ASTM F3411 and EN 4709-002 are paywalled and were not used. Fetched
 | Beacon: FA-0B-BC, type 0x0D, counter | 0-4 | IEEE (the assignment, to CEN), FMT |
 
 FMT is one project's document and the only source used here for the
-direction and ground-speed scales and the beacon framing. None of it
-has been checked against a drone on the air.
+direction and ground-speed scales, the BLE app code 0x0D and counter,
+and the beacon framing. None of it has been checked against a drone on
+the air.
 
 ## Not decoded
 

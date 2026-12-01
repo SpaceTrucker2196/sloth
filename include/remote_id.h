@@ -10,7 +10,7 @@
  * table, record, flag or file, and nothing in either daemon calls them.
  * Where a decoded position may be kept is the owner's decision (#265).
  *
- * ASTM F3411 and EN 4709-002 are paywalled and were not read. Each
+ * ASTM F3411 and EN 4709-002 were not read. Each
  * layout below is from these public documents, fetched 2026-12-01:
  *   [FMT]  github.com/Mattbusel/remoteid docs/format.md at 2179b2f,
  *          "Remote ID byte layouts": the message table, "Encodings"

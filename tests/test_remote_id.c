@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "runner.h"
 #include "ble_snoop.h"
@@ -165,7 +166,8 @@ static void test_velocity_edges(void) {
     ASSERT_EQ(l->have_speed, 0);
     ASSERT_EQ(l->have_vspeed, 0);
     ASSERT_EQ(l->track_deg | l->speed_cms | l->vspeed_cms, 0);
-    vel(0x02, 180, 1, 125);               /* 360 and 62.5: undefined */
+    vel(0x02, 180, 1, 125);               /* 360: [ODID], [MAV] stop below
+                                           * it; 62.5: past MAX_SPEED_V */
     ASSERT_EQ(l->have_track, 0);
     ASSERT_EQ(l->speed_cms, 25);
     ASSERT_EQ(l->have_vspeed, 0);
@@ -454,7 +456,7 @@ static void test_nothing_is_read_past_the_length(void) {
 
 static int file_names(const char *path, const char *needle) {
     FILE *f = fopen(path, "rb");
-    if (!f) return 0;
+    if (!f) return 1;
     char line[4096];
     int hit = 0;
     while (!hit && fgets(line, sizeof(line), f))
@@ -463,37 +465,47 @@ static int file_names(const char *path, const char *needle) {
     return hit;
 }
 
+typedef struct { int own, files, hits; } walk_t;
+
+/* Every file below dir, at any depth: a list of directories would miss
+ * the next program's. What cannot be listed, opened or classified
+ * counts as a hit, not as clean. */
+static void walk(const char *dir, walk_t *w) {
+    DIR *d = opendir(dir);
+    if (!d) { w->hits++; return; }
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        char path[512];
+        struct stat st;
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+        int n = snprintf(path, sizeof(path), "%s/%s", dir, de->d_name);
+        if (n < 0 || (size_t)n >= sizeof(path) || lstat(path, &st) != 0) {
+            w->hits++;
+            continue;
+        }
+        if (S_ISDIR(st.st_mode)) { walk(path, w); continue; }
+        w->files++;
+        if (!strcmp(path, "src/remote_id.c") ||
+            !strcmp(path, "include/remote_id.h"))
+            w->own++;
+        else if (!S_ISREG(st.st_mode) || file_names(path, "remote_id_") ||
+                 file_names(path, "remote_id.h"))
+            w->hits++;
+    }
+    closedir(d);
+}
+
 /* Slice 1 is the module alone: no other file under src/ or include/
  * names it, so no daemon decodes or keeps an operator's position. The
  * slice that wires it removes this test on purpose, after the owner
  * has ruled on what is stored. */
 static void test_nothing_calls_the_module(void) {
-    static const char *const dirs[] = {
-        "include", "src", "src/capture", "src/rf", "src/platform",
-        "src/alerts", "src/views", "src/ble_scan"
-    };
-    int own = 0, files = 0, hits = 0;
-    for (size_t d = 0; d < sizeof(dirs) / sizeof(dirs[0]); d++) {
-        DIR *dir = opendir(dirs[d]);
-        ASSERT(dir != NULL);
-        if (!dir) continue;
-        struct dirent *de;
-        while ((de = readdir(dir)) != NULL) {
-            char path[512];
-            if (!strchr(de->d_name, '.') || de->d_name[0] == '.') continue;
-            snprintf(path, sizeof(path), "%s/%s", dirs[d], de->d_name);
-            files++;
-            if (strcmp(path, "src/remote_id.c") == 0 ||
-                strcmp(path, "include/remote_id.h") == 0)
-                own++;
-            else if (file_names(path, "remote_id_") || file_names(path, "remote_id.h"))
-                hits++;
-        }
-        closedir(dir);
-    }
-    ASSERT_EQ(own, 2);
-    ASSERT_GT(files, 300);
-    ASSERT_EQ(hits, 0);
+    walk_t w = { 0, 0, 0 };
+    walk("include", &w);
+    walk("src", &w);
+    ASSERT_EQ(w.own, 2);
+    ASSERT_GT(w.files, 300);
+    ASSERT_EQ(w.hits, 0);
 }
 
 void run_remote_id_tests(void) {

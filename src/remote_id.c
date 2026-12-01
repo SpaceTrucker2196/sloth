@@ -47,9 +47,13 @@ static void rid_basic(const uint8_t *p, remote_id_basic_t *b) {
     memcpy(b->text, b->raw, n);
 }
 
-/* [FMT] byte 1: E/W is bit 1, the speed multiplier bit 0. Values past
- * [ODID]'s MAX_DIR, MAX_SPEED_H and MAX_SPEED_V are the "unknown"
- * codes (361, 255, 63) or undefined, and are not reported. */
+/* [FMT] byte 1: E/W is bit 1, the speed multiplier bit 0.
+ * Direction: 361 is "unknown" ([FMT], [ODID] INV_DIR). 360 is refused
+ * too: [ODID]'s ODID_Location_data.Direction comment says 0 <= x < 360,
+ * [MAV]'s OPEN_DRONE_ID_LOCATION direction 0 - 35999 centi-degrees.
+ * ([ODID] MAX_DIR is 360 and would admit it.)
+ * Speeds past [ODID]'s MAX_SPEED_H and MAX_SPEED_V are the "unknown"
+ * codes (255, 63) or undefined, and are not reported. */
 static void rid_velocity(const uint8_t *p, remote_id_location_t *l) {
     unsigned track = p[2] + ((p[1] & 0x02) ? 180u : 0u);
     if (track < 360) {
