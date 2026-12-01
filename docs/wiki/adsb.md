@@ -66,7 +66,7 @@ and Mode S surveillance, whose example messages are the known-answer
 tests. ICAO Annex 10 Vol. IV and RTCA DO-260B were **not** read; what
 is said here of them comes through those two.
 
-**Last updated**: 2026-11-15 (#216, the cutover: `--adsb` is `sloth-rf`'s alone; `sloth-wifi` refuses it; the `[^]` terminal view and the interface strip's `adsb` token are gone); 2026-11-14 (the positions panel as an ATC-style radar scope centred on the sensor, shared with APRS through `web/ui/ppi.js`); 2026-11-12 (other sloth hosts' aircraft in the tab, grey, with the host named; [[fleet]] "The merged views"); 2026-11-11 (#192 I7: the owner's fleet compares its ADS-B receivers, `/api/fleet/aircraft`, [[fleet]]); 2026-11-09 (#186: `--adsb beast://`, the decoder's Beast output, decoded in sloth: CRC, ghost suppression, CPR, the TC 28 emergency word); 2026-11-09 (#186: `--adsb sbs://`, the decoder's SBS output, loopback, read-only; the `AF_INET` drop-in note); 2026-11-08 (#186: `ADSB_EMERGENCY`, flag only; slothweb's ADS-B tab marks an aircraft with an open one; the `packaging/` note on `/run/readsb`); 2026-11-07 (the `[^]` TUI aircraft view, the `adsb` health-strip token, and `gps_bearing_deg()` beside `gps_distance_m()`); 2026-11-05 (`--db`: schema v12, `adsb_aircraft` and `adsb_sightings`; slothweb's "aircraft seen" history and each aircraft's recorded track and altitude profile); 2026-11-05 (slothweb: the ADS-B tab and `/api/adsb`, `web/src/web_adsb.c`, `web/ui/adsb.js`); 2026-11-05 (review: a file already stale when first read is `stale` and takes no rows; the help names `beast://`); 2026-11-05 (slice 1 shipped: feed, state, JSONL).
+**Last updated**: 2026-11-30 (sloth-mesh #15: slothweb's registry card shows every column sloth-comintd answers, on one route, stored nowhere; § slothweb); 2026-11-15 (#216, the cutover: `--adsb` is `sloth-rf`'s alone; `sloth-wifi` refuses it; the `[^]` terminal view and the interface strip's `adsb` token are gone); 2026-11-14 (the positions panel as an ATC-style radar scope centred on the sensor, shared with APRS through `web/ui/ppi.js`); 2026-11-12 (other sloth hosts' aircraft in the tab, grey, with the host named; [[fleet]] "The merged views"); 2026-11-11 (#192 I7: the owner's fleet compares its ADS-B receivers, `/api/fleet/aircraft`, [[fleet]]); 2026-11-09 (#186: `--adsb beast://`, the decoder's Beast output, decoded in sloth: CRC, ghost suppression, CPR, the TC 28 emergency word); 2026-11-09 (#186: `--adsb sbs://`, the decoder's SBS output, loopback, read-only; the `AF_INET` drop-in note); 2026-11-08 (#186: `ADSB_EMERGENCY`, flag only; slothweb's ADS-B tab marks an aircraft with an open one; the `packaging/` note on `/run/readsb`); 2026-11-07 (the `[^]` TUI aircraft view, the `adsb` health-strip token, and `gps_bearing_deg()` beside `gps_distance_m()`); 2026-11-05 (`--db`: schema v12, `adsb_aircraft` and `adsb_sightings`; slothweb's "aircraft seen" history and each aircraft's recorded track and altitude profile); 2026-11-05 (slothweb: the ADS-B tab and `/api/adsb`, `web/src/web_adsb.c`, `web/ui/adsb.js`); 2026-11-05 (review: a file already stale when first read is `stale` and takes no rows; the help names `beast://`); 2026-11-05 (slice 1 shipped: feed, state, JSONL).
 
 **Which daemon (since the cutover, #216).** The ADS-B decoder source is **`sloth-rf`'s**:
 `--adsb` is its flag, and the reader, the table, the `adsb_aircraft` record,
@@ -528,6 +528,30 @@ within its band and cell, not the decoder's latest second. The SDR is a
 passive radio, so the records are Monitor's, as BLE's are; under Local
 the tab shows its scope note. Full description in
 sloth-mesh's `README.md`.
+
+**The registry card (sloth-mesh #5, #15).** For the selected aircraft
+the detail panel asks slothweb's `/api/adsb/faa?hex=`, which asks a
+sloth-comintd on the same host (`--comintd`, loopback only) what the
+FAA's Releasable Aircraft Database says of the address. Nothing of it
+comes from sloth: no daemon here reads a registry, and no record,
+`sloth.db` table or JSONL field carries one. Since the owner's rulings
+of 2026-11-20 on sloth-mesh #15 ("show everything", "store in comint")
+the card shows every column sloth-comintd answers, in sections
+(registration, owner, aircraft, engine, and for a deregistered address
+its history): the MASTER row, or the newest DEREG row with the count
+of DEREG rows, the ACFTREF model row and the ENGINE row, the
+registrant's street address, ZIP code and other names included. That
+supersedes #5's display limit of name, city, state and country. The
+answer is shown on that one route and card and kept nowhere by
+slothweb but a 10-minute in-memory cache: it is in no aircraft list,
+no bundle, no fleet export, no `slothweb.db` row and no log line of
+slothweb's (sloth-comintd logs the address of each lookup in its own
+query log). A coded column is shown with its raw code, and in words
+only where a table transcribed from the FAA's record layout exists,
+which as built is the MASTER status code alone; the other codes are
+shown bare. A deregistered address's earlier DEREG rows wait for
+sloth-comint #9. The route's shape and the tests that hold "here
+only" are in sloth-mesh's `README.md`, "FAA registry".
 
 Across the owner's sensors (#192 I7, [[fleet]] "Aircraft across the
 sites"), each slothweb exports its receiver's summary, its demonstrated
