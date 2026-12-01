@@ -5595,7 +5595,8 @@ static void add_dhcp_route_event(sloth_state_t *s, const char *mac,
     e->msg_type = 5;   /* ACK */
     e->router   = router;
     e->route_count = (uint8_t)(n > MAX_DHCP_ROUTES ? MAX_DHCP_ROUTES : n);
-    memcpy(e->routes, routes, sizeof(*routes) * (size_t)e->route_count);
+    if (e->route_count > 0)
+        memcpy(e->routes, routes, sizeof(*routes) * (size_t)e->route_count);
     e->last_seen = time(NULL);
 }
 
