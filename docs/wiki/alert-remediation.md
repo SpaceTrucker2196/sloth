@@ -10,7 +10,7 @@ by `web/tools/alertkb.c`, never copied by hand).
 step's basis; each section names its own), `docs/wiki/alerts.md` and
 `docs/views/alerts.md` (what each rule fires on).
 
-**Last updated**: 2026-11-24 (SENSOR_SUPPRESSED cites pages the sloth contract ships, `alerts.md` and `jsonl-schema.md`, so sloth-mesh's knowledge base can hold it to them; [[coverage-assessment]] stays the reference). 2026-11-23 (#242 item 4 review: SENSOR_SUPPRESSED on the own-state list). 2026-11-23 (#242 item 4: SENSOR_SUPPRESSED). 2026-11-11 (SENSOR_UNDERVOLT, SENSOR_SOURCE_DOWN). 2026-11-11 (#172: PMKID_HARVEST, HANDSHAKE_HARVEST). 2026-11-11 (#187 S2: KARMA_PROBE_FORGE). 2026-11-08 (#186: ADSB_EMERGENCY). 2026-11-03 (#173: FRAG_PLAINTEXT reads the station pair from the view; PM_FORGE's 900 s report window). 2026-11-03 (the four GNSS types). 2026-10-26 (the last two unconditioned "locate and
+**Last updated**: 2026-12-01 (#263: DHCP_OPT121_VPN_DECLOAK, the TunnelVision DHCP option 121 route shapes, CVE-2024-3661). 2026-11-24 (SENSOR_SUPPRESSED cites pages the sloth contract ships, `alerts.md` and `jsonl-schema.md`, so sloth-mesh's knowledge base can hold it to them; [[coverage-assessment]] stays the reference). 2026-11-23 (#242 item 4 review: SENSOR_SUPPRESSED on the own-state list). 2026-11-23 (#242 item 4: SENSOR_SUPPRESSED). 2026-11-11 (SENSOR_UNDERVOLT, SENSOR_SOURCE_DOWN). 2026-11-11 (#172: PMKID_HARVEST, HANDSHAKE_HARVEST). 2026-11-11 (#187 S2: KARMA_PROBE_FORGE). 2026-11-08 (#186: ADSB_EMERGENCY). 2026-11-03 (#173: FRAG_PLAINTEXT reads the station pair from the view; PM_FORGE's 900 s report window). 2026-11-03 (the four GNSS types). 2026-10-26 (the last two unconditioned "locate and
 remove" steps made conditional on the premises, as the rest are;
 review: WEAK_TLS aimed at the client
 that offered the old version; every on-device step conditional on the
@@ -254,6 +254,33 @@ Sources: `research/mitre/T1557-002.md`
 Mitigate by removing the unintended server.
 
 Sources: `research/mitre/T1557.md`
+
+## `DHCP_OPT121_VPN_DECLOAK`
+
+**Investigate**
+
+1. Read the detail: it names the DHCP server and every dangerous route
+   it pushed (`prefix/prefix_len->next_hop`).
+2. Check whether the server is one the site's own VPN or network team
+   deployed — an enterprise split-tunnel gateway routing its own block
+   back to itself does not fire this rule at all, so a firing RFC 1918
+   route already points at *some* other gateway than the one the same
+   message assigned.
+3. A `/0` or a public `/32` route has no known legitimate split-tunnel
+   use; treat it as the DHCP side of an active decloak attempt.
+
+**Fix**
+
+1. If the server is not the site's, move affected clients off the
+   network and report the server to whoever runs the segment; if it is
+   the site's own gateway pushing an unfamiliar route, confirm the
+   change with them before treating it as hostile.
+
+**Vendor fix:** patch or disable split-tunneling in the VPN client so a
+DHCP-pushed route cannot outrank the tunnel's own; TunnelVision's
+disclosure names no DHCP-side control.
+
+Sources: `research/cve/2024-3661.md`
 
 ## `ROGUE_RA`
 
