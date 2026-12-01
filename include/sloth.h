@@ -53,7 +53,7 @@
  * stream's history — the records predate the field by many releases. A
  * `sensor_health` line with no `jsonl_version` is from a stream written
  * before this version and says nothing more than that. */
-#define SLOTH_JSONL_VERSION "2.20.0"
+#define SLOTH_JSONL_VERSION "2.21.0"
 
 #define MAX_IFACES   32
 #define MAX_CONNS    1024
@@ -1245,8 +1245,8 @@ typedef struct {
      * accumulate, and the latency is taken once, as the incident opens. */
     alert_quality_t quality;
     /* The finding lifecycle (#245, src/alert_lifecycle.h). `state` is
-     * an alert_state_t: NONE while the lifecycle is off
-     * (--no-preliminary), and the exports then carry none of these.
+     * an alert_state_t, set as the incident opens, --no-preliminary or
+     * not; the exports carry none of these for NONE.
      * prelim_at / prelim_ms are when a preliminary incident opened (0
      * for one that opened confirmed), confirmed_at when such an
      * incident was confirmed; last_obs_ms is the monotonic time of the

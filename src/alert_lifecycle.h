@@ -31,15 +31,18 @@
  *                2026-11-25: a separate state, not the resolve reason
  *                "expired", which keeps its meaning.
  *
- * On by default (owner ruling 2026-11-25); `--no-preliminary` turns the
- * whole lifecycle off, and the stream is then the pre-#245 stream: no
- * `state`, no `value_period_s`, no preliminary, no lapse. */
+ * Preliminaries are on by default (owner ruling 2026-11-25);
+ * `--no-preliminary` turns them off and nothing else (owner ruling
+ * 2026-11-27): no `alert.preliminary` and no `alert_lifecycle` record.
+ * Every incident still has a state and a value period, and still
+ * lapses. */
 
 #include <stdint.h>
 #include "sloth.h"
 
 typedef enum {
-    ALERT_STATE_NONE = 0,     /* lifecycle off: nothing is emitted */
+    ALERT_STATE_NONE = 0,     /* not an incident's state: the engine sets
+                               * one as it opens */
     ALERT_STATE_PRELIMINARY,
     ALERT_STATE_CONFIRMED,
     ALERT_STATE_WITHDRAWN,
@@ -63,8 +66,10 @@ const char *alert_withdraw_name(int why);
 /* The longest --value-period: 30 days. */
 #define ALERT_VALUE_PERIOD_MAX_S (30L * 24 * 3600)
 
-void alert_lifecycle_set_enabled(int on);
-int  alert_lifecycle_enabled(void);
+/* Whether fire_prelim() opens preliminaries (--no-preliminary: 0). The
+ * state and the lapse do not depend on it. */
+void alert_prelim_set_enabled(int on);
+int  alert_prelim_enabled(void);
 
 /* 1 when `t` is a standing condition (sloth's own state, or an 802.11
  * kind of SHAPE STATE): it never lapses. alert_lifecycle.c says why. */
@@ -85,7 +90,7 @@ const char *alert_lifecycle_basis(alert_type_t t);
  * `err` filled for an unknown kind, a SECS that is not a whole number,
  * 0, or more than ALERT_VALUE_PERIOD_MAX_S. */
 int alert_value_period_set(const char *arg, char *err, int errsz);
-/* Drop every override and re-enable the lifecycle (tests, alerts_clear
+/* Drop every override and re-enable preliminaries (tests, alerts_clear
  * leaves them alone: they are configuration). */
 void alert_lifecycle_reset(void);
 

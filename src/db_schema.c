@@ -793,7 +793,8 @@ static const char SCHEMA_SQL[] =
     "  src_state     TEXT,"
     /* Schema v21 (#245, src/alert_lifecycle.h): the finding lifecycle.
      * `state` 'preliminary', 'confirmed', 'withdrawn' or 'lapsed' (NULL
-     * under --no-preliminary and on every row an earlier build wrote);
+     * on every row an earlier build wrote, and on one a build before
+     * JSONL 2.21.0 wrote under --no-preliminary);
      * `prelim_at` / `confirmed_at` only on an incident that began
      * preliminary; `withdraw_why` beside 'withdrawn'. Last and in
      * MIGRATE_V20_SQL's order, as the v19 columns are. */

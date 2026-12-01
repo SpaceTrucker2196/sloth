@@ -519,29 +519,100 @@ static void test_value_period_override_moves_the_lapse(void) {
     al_end();
 }
 
-/* ── Off ───────────────────────────────────────────────────── */
+/* ── --no-preliminary ──────────────────────────────────────── */
 
-/* --no-preliminary: no preliminary, no lapse, and none of the fields;
- * the records are the pre-#245 records. */
-static void test_off_emits_nothing_new(void) {
+/* The flag turns off preliminaries only (owner ruling 2026-11-27); the
+ * tests below set it and expect the rest of the lifecycle unchanged. */
+static void al_begin_no_prelim(void) {
     al_begin();
-    alert_lifecycle_set_enabled(0);
+    alert_prelim_set_enabled(0);
+}
+
+/* `secs` later, the kind's normal fire and a tick. */
+static void al_again(alert_type_t t, const char *key, const char *detail,
+                     long secs) {
+    al_advance(secs);
+    alerts_fire_for_test(t, ALERT_SEV_WARN, key, detail, NULL, 0);
+    al_tick();
+}
+
+/* First evidence emits nothing, and leaves nothing for the confirming
+ * fire to find: the finding opens confirmed, with no prelim_at. Seen
+ * red with the alert_prelim_enabled() test removed from fire_prelim(). */
+static void test_no_prelim_drops_first_evidence(void) {
+    al_begin_no_prelim();
     alerts_fire_prelim_for_test(K, ALERT_SEV_LOW, KEY, "one");
     al_tick();
     ASSERT_EQ(al_count("\"type\":\"alert"), 0);
-    alerts_fire_for_test(K, ALERT_SEV_WARN, KEY, "three", NULL, 0);
-    al_tick();
-    for (int t = 0; t < 4; t++) {
-        al_advance(100);
-        alerts_fire_for_test(K, ALERT_SEV_WARN, KEY, "three", NULL, 0);
-        al_tick();
-    }
+    al_again(K, KEY, "three", 10);
     ASSERT_EQ(al_count("{\"type\":\"alert.create\","), 1);
+    const char *c = al_line("alert.create", 0);
+    ASSERT(strstr(c, "\"state\":\"confirmed\"") != NULL);
+    ASSERT(strstr(c, "\"value_period_s\":300") != NULL);
+    ASSERT(strstr(c, "prelim_at") == NULL);
+    c = al_line("alert", 0);
+    ASSERT(strstr(c, "\"state\":\"confirmed\",\"value_period_s\":300") != NULL);
+    ASSERT_EQ(al_count("alert.preliminary"), 0);
+    ASSERT_EQ(al_count("alert_lifecycle"), 0);
+    alert_lc_counts_t n;
+    alert_lc_counts(K, &n);
+    ASSERT_EQ(n.preliminary, 0u);
+    al_end();
+}
+
+/* The lapse, both sides of its edge, once; then new evidence confirms
+ * the finding again with one record. */
+static void test_no_prelim_keeps_the_lapse(void) {
+    al_begin_no_prelim();
+    al_again(K, KEY, "three", 0);
+    al_again(K, KEY, "three", 150);
+    al_again(K, KEY, "three", 149);               /* 299 s */
     ASSERT_EQ(al_count("{\"type\":\"alert.update\","), 0);
-    ASSERT_EQ(al_count("\"state\":"), 0);
-    ASSERT_EQ(al_count("value_period_s"), 0);
+    al_again(K, KEY, "three", 1);                 /* 300 s */
+    al_again(K, KEY, "three", 100);
+    ASSERT_EQ(al_count("{\"type\":\"alert.update\","), 1);
+    const char *u = al_line("alert.update", 0);
+    ASSERT(strstr(u, "\"reason\":\"lapsed\"") != NULL);
+    ASSERT(strstr(u, "\"state\":\"lapsed\"") != NULL);
+    al_again(K, KEY, "four", 1);
+    ASSERT_EQ(al_count("{\"type\":\"alert.update\","), 2);
+    u = al_line("alert.update", 1);
+    ASSERT(strstr(u, "\"state\":\"confirmed\"") != NULL);
+    ASSERT(strstr(u, "\"reason\"") == NULL);
+    ASSERT_EQ(al_count("alert.preliminary"), 0);
     ASSERT_EQ(al_count("alert_lifecycle"), 0);
     al_end();
+}
+
+static void test_no_prelim_keeps_the_value_period_flag(void) {
+    al_begin_no_prelim();
+    char err[160];
+    ASSERT_EQ(alert_value_period_set("PMKID_HARVEST=60", err, sizeof err), 0);
+    al_again(K, KEY, "three", 0);
+    ASSERT(strstr(al_line("alert.create", 0), "\"value_period_s\":60") != NULL);
+    al_again(K, KEY, "three", 59);
+    ASSERT_EQ(al_count("\"reason\":\"lapsed\""), 0);
+    al_again(K, KEY, "three", 1);
+    ASSERT_EQ(al_count("\"reason\":\"lapsed\""), 1);
+    al_end();
+}
+
+static void test_no_prelim_standing_kind_never_lapses(void) {
+    al_begin_no_prelim();
+    for (int t = 0; t < 12; t++)
+        al_again(ALERT_TYPE_SENSOR_SOURCE_DOWN, "src:gps", "old", 100);
+    ASSERT(strstr(al_line("alert.create", 0),
+                  "\"state\":\"confirmed\",\"value_period_s\":0") != NULL);
+    ASSERT_EQ(al_count("{\"type\":\"alert.update\","), 0);
+    al_end();
+}
+
+/* The reset puts preliminaries back on. */
+static void test_reset_re_enables_preliminaries(void) {
+    alert_prelim_set_enabled(0);
+    ASSERT_EQ(alert_prelim_enabled(), 0);
+    alert_lifecycle_reset();
+    ASSERT_EQ(alert_prelim_enabled(), 1);
 }
 
 void run_alert_lifecycle_tests(void) {
@@ -560,5 +631,9 @@ void run_alert_lifecycle_tests(void) {
     RUN_TEST(test_lapse_and_renewal);
     RUN_TEST(test_standing_condition_never_lapses);
     RUN_TEST(test_value_period_override_moves_the_lapse);
-    RUN_TEST(test_off_emits_nothing_new);
+    RUN_TEST(test_no_prelim_drops_first_evidence);
+    RUN_TEST(test_no_prelim_keeps_the_lapse);
+    RUN_TEST(test_no_prelim_keeps_the_value_period_flag);
+    RUN_TEST(test_no_prelim_standing_kind_never_lapses);
+    RUN_TEST(test_reset_re_enables_preliminaries);
 }

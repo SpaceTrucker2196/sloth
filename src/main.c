@@ -552,10 +552,10 @@ static void print_usage(const char *argv0) {
             "                     --db-interval-secs, --db-retain-days,\n"
             "                     --db-max-mb and --wps-* are aliases for\n"
             "                     knobs and are validated the same way.\n"
-            "  --no-preliminary   turn the finding lifecycle off (#245): no\n"
-            "                     preliminary findings, no lapse, and no\n"
-            "                     state or value_period_s on alert records.\n"
-            "                     The stream is then the one before #245.\n"
+            "  --no-preliminary   no preliminary findings (#245): no\n"
+            "                     alert.preliminary or alert_lifecycle\n"
+            "                     record. Findings keep their state and\n"
+            "                     value period, and still lapse.\n"
             "  --value-period KIND=SECS\n"
             "                     seconds after a finding's last observation\n"
             "                     at which it lapses (1..2592000; default 300\n"
@@ -1217,7 +1217,7 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--cue")) {
             g_cue_asked = 1;
         } else if (!strcmp(argv[i], "--no-preliminary")) {
-            alert_lifecycle_set_enabled(0);
+            alert_prelim_set_enabled(0);
         } else if (!strcmp(argv[i], "--value-period")) {
             if (daemon_flag_value_period(i + 1 < argc ? argv[i + 1] : NULL) != 0)
                 return 2;

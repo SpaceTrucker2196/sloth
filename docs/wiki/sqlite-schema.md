@@ -959,8 +959,9 @@ row.
 
 **The finding lifecycle (#245, v21).** Every incident carries its
 `state` ([[alerts]] § Finding lifecycle): `preliminary`, `confirmed`,
-`withdrawn` or `lapsed`, NULL under `--no-preliminary` and on rows an
-earlier build wrote, with `prelim_at` and `confirmed_at` on an incident
+`withdrawn` or `lapsed`, NULL on rows an earlier
+build wrote and on those a build before JSONL 2.21.0 wrote under
+`--no-preliminary`, with `prelim_at` and `confirmed_at` on an incident
 that began preliminary and `withdraw_why` beside `withdrawn`. A
 preliminary incident is an `alert_incidents` row from its first record
 (the hook sees it open) but **not** an `alerts` row: that table holds

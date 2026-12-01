@@ -1279,10 +1279,10 @@ replay-check: replay-run $(RF_TARGET)
 	@grep -v '^{"type":"chain",' $(REPLAY_RUN)/chain.jsonl | sh tests/replay/normalise.sh > $(REPLAY_RUN)/chain_norm.jsonl
 	@diff -u $(REPLAY_RUN)/norm.jsonl $(REPLAY_RUN)/chain_norm.jsonl || \
 	  { echo "replay-check: --jsonl-chain changed a record other than its own" >&2; exit 1; }
-	@# #245: with --no-preliminary the stream is the one before the
-	@# finding lifecycle: the golden with `state` and `value_period_s`
-	@# taken out (and no alert.preliminary or alert_lifecycle record),
-	@# line for line. question_status (#244) is left out of both sides:
+	@# #245: --no-preliminary turns off preliminaries only (owner ruling
+	@# 2026-11-27): the golden without its alert.preliminary and
+	@# alert_lifecycle records, line for line, `state` and
+	@# `value_period_s` kept. question_status (#244) is left out of both sides:
 	@# it came after #245, and a preliminary finding is an open finding
 	@# of its question, so the record differs under the flag by design.
 	@rm -f $(REPLAY_RUN)/off.jsonl $(REPLAY_RUN)/off.db
@@ -1294,10 +1294,9 @@ replay-check: replay-run $(RF_TARGET)
 	@sh tests/replay/normalise.sh < $(REPLAY_RUN)/off.jsonl | \
 	  grep -v '^{"type":"question_status",' > $(REPLAY_RUN)/off_norm.jsonl
 	@grep -v -e '^{"type":"alert\.preliminary",' -e '^{"type":"alert_lifecycle",' \
-	    -e '^{"type":"question_status",' $(REPLAY_GOLDEN) | \
-	  LC_ALL=C sed -E 's/,"state":"[a-z]+","value_period_s":[0-9]+//' > $(REPLAY_RUN)/off_want.jsonl
+	    -e '^{"type":"question_status",' $(REPLAY_GOLDEN) > $(REPLAY_RUN)/off_want.jsonl
 	@diff -u $(REPLAY_RUN)/off_want.jsonl $(REPLAY_RUN)/off_norm.jsonl || \
-	  { echo "replay-check: --no-preliminary is not the stream before #245" >&2; exit 1; }
+	  { echo "replay-check: --no-preliminary changed more than the preliminary records" >&2; exit 1; }
 	@./$(TARGET) --headless --ticks 1 --jsonl-chain 7 >/dev/null 2>&1; \
 	  rc=$$?; if [ $$rc -ne 2 ]; then \
 	    echo "replay-check: --jsonl-chain without -o exited $$rc, want 2 (refused)" >&2; exit 1; fi

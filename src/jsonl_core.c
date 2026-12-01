@@ -495,8 +495,8 @@ static void emit_quality(char *buf, int *off, const alert_t *a) {
 }
 
 /* The finding lifecycle (#245, src/alert_lifecycle.h), on `alert` and
- * every `alert.*` record. Absent entirely while the lifecycle is off
- * (--no-preliminary), so that stream is the pre-#245 one byte for byte.
+ * every `alert.*` record, --no-preliminary or not (owner ruling
+ * 2026-11-27: that flag drops the preliminary records alone).
  * prelim_at and confirmed_at only on an incident that began preliminary;
  * withdraw_why only beside withdrawn. */
 static void emit_lifecycle(char *buf, int *off, const alert_t *a) {

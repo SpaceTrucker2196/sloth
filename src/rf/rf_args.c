@@ -124,10 +124,10 @@ void rf_usage(FILE *fp, const char *argv0) {
             "                     allow-remote flags say).\n"
             "  --tune NAME=VALUE  move one threshold. Repeatable. An unknown\n"
             "                     name or an out-of-range value exits 2.\n"
-            "  --no-preliminary   turn the finding lifecycle off (#245): no\n"
-            "                     preliminary findings, no lapse, and no\n"
-            "                     state or value_period_s on alert records.\n"
-            "                     The stream is then the one before #245.\n"
+            "  --no-preliminary   no preliminary findings (#245): no\n"
+            "                     alert.preliminary or alert_lifecycle\n"
+            "                     record. Findings keep their state and\n"
+            "                     value period, and still lapse.\n"
             "  --value-period KIND=SECS\n"
             "                     seconds after a finding's last observation\n"
             "                     at which it lapses (1..2592000; default 300\n"
@@ -228,7 +228,7 @@ int rf_args_parse(int argc, char **argv, rf_args_t *a) {
             if (rf_flag_aprs_silent_hours(argv[++i], &a->rf.aprs_silent_h) != 0)
                 return 2;
         } else if (!strcmp(argv[i], "--no-preliminary")) {
-            alert_lifecycle_set_enabled(0);
+            alert_prelim_set_enabled(0);
         } else if (!strcmp(argv[i], "--value-period")) {
             if (daemon_flag_value_period(has ? argv[i + 1] : NULL) != 0)
                 return 2;

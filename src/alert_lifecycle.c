@@ -24,7 +24,7 @@ static const lc_row_t lc_table[] = {
 SLOTH_STATIC_ASSERT(sizeof(lc_table) / sizeof(*lc_table) == ALERT_TYPE_COUNT,
                     lc_table_covers_every_type);
 
-static int      g_on = 1;
+static int      g_prelim_on = 1;
 static uint32_t g_override[ALERT_TYPE_COUNT];   /* 0 = the .def's */
 
 static int in_range(alert_type_t t) {
@@ -49,8 +49,8 @@ const char *alert_withdraw_name(int why) {
     }
 }
 
-void alert_lifecycle_set_enabled(int on) { g_on = on ? 1 : 0; }
-int  alert_lifecycle_enabled(void)       { return g_on; }
+void alert_prelim_set_enabled(int on) { g_prelim_on = on ? 1 : 0; }
+int  alert_prelim_enabled(void)       { return g_prelim_on; }
 
 uint32_t alert_value_period_default_s(alert_type_t t) {
     return in_range(t) ? lc_table[t].value_s : 0;
@@ -149,7 +149,7 @@ typedef struct {
 static lc_count_row_t g_counts[ALERT_TYPE_COUNT];
 
 void alert_lifecycle_reset(void) {
-    g_on = 1;
+    g_prelim_on = 1;
     memset(g_override, 0, sizeof(g_override));
 }
 

@@ -602,7 +602,6 @@ void fire_inv(alert_type_t type, alert_sev_t sev, int confidence,
     key = kbuf;
     uint64_t kh   = key_hash(key);
     int idx = find_by_key(key, kh);
-    const int lc_on = alert_lifecycle_enabled();
     if (g_prelim_fire) {
         /* First evidence on a key that is already a finding adds
          * nothing to it: a confirmed or lapsed incident is left exactly
@@ -623,7 +622,7 @@ void fire_inv(alert_type_t type, alert_sev_t sev, int confidence,
     if (idx >= 0 && !engine[idx].resolved) {
         alert_t    *a    = &engine[idx];
         alert_sev_t prev = a->sev;
-        const int confirming = lc_on && !g_prelim_fire &&
+        const int confirming = !g_prelim_fire &&
                                a->state == ALERT_STATE_PRELIMINARY;
 
         a->evaluations++;
@@ -745,15 +744,13 @@ void fire_inv(alert_type_t type, alert_sev_t sev, int confidence,
     a->last_event_ms  = mono;
     a->last_obs_ms    = mono;
     a->detail_sig     = sig;
-    if (lc_on) {
-        a->value_period_s = alert_value_period_s(type);
-        if (g_prelim_fire) {
-            a->state     = ALERT_STATE_PRELIMINARY;
-            a->prelim_at = now;
-            a->prelim_ms = mono;
-        } else {
-            a->state = ALERT_STATE_CONFIRMED;
-        }
+    a->value_period_s = alert_value_period_s(type);
+    if (g_prelim_fire) {
+        a->state     = ALERT_STATE_PRELIMINARY;
+        a->prelim_at = now;
+        a->prelim_ms = mono;
+    } else {
+        a->state = ALERT_STATE_CONFIRMED;
     }
     snprintf(a->title,  sizeof(a->title),  "%s", title);
     snprintf(a->detail, sizeof(a->detail), "%s", detail);
@@ -891,14 +888,14 @@ void fire(alert_type_t type, alert_sev_t sev,
 /* First qualifying evidence for a kind on the preliminary list (#245,
  * src/alert_lifecycle.h). The rule calls it below today's threshold,
  * under the key its normal fire uses, so the normal fire confirms the
- * same incident. Nothing happens with the lifecycle off, for a kind
+ * same incident. Nothing happens under --no-preliminary, for a kind
  * with no window, on a key that is already a finding, or on a key whose
  * last preliminary was withdrawn less than a window ago. */
 void fire_prelim(alert_type_t type, alert_sev_t sev,
                  const uint64_t *ev_ids, int ev_n,
                  const char *title, const char *detail,
                  const char *key, time_t now) {
-    if (!alert_lifecycle_enabled() || alert_prelim_window_s(type) == 0) {
+    if (!alert_prelim_enabled() || alert_prelim_window_s(type) == 0) {
         stages_drop();
         return;
     }
