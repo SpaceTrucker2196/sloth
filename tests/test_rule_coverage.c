@@ -84,7 +84,7 @@ static void test_input_census(void) {
      * figures are counted from the rule files, by the state each rule
      * function reads. */
     ASSERT_EQ(count_input(COV_IN_DOT11), 58);
-    ASSERT_EQ(count_input(COV_IN_IP), 26);
+    ASSERT_EQ(count_input(COV_IN_IP), 27);
     ASSERT_EQ(count_input(COV_IN_HOST), 5);
     ASSERT_EQ(count_input(COV_IN_BLE_ADV), 3);
     ASSERT_EQ(count_input(COV_IN_BLE_HCI), 1);
@@ -158,7 +158,7 @@ static void test_rf_daemon_kinds(void) {
 }
 
 static void test_daemon_split(void) {
-    /* The counts docs-counts prints from the two rule tables: 96 kinds
+    /* The counts docs-counts prints from the two rule tables: 97 kinds
      * in sloth-wifi's, 6 in sloth-rf's, SENSOR_SOURCE_DOWN in both. */
     int wifi = 0, rf = 0, both = 0;
     for (int t = 0; t < ALERT_TYPE_COUNT; t++) {
@@ -168,7 +168,7 @@ static void test_daemon_split(void) {
         wifi += w; rf += r;
         if (w && r) { both++; ASSERT_EQ(t, (int)ALERT_TYPE_SENSOR_SOURCE_DOWN); }
     }
-    ASSERT_EQ(wifi, 96);
+    ASSERT_EQ(wifi, 97);
     ASSERT_EQ(rf, 6);
     ASSERT_EQ(both, 1);
     /* The host has one supply; the daemon with the capture reports it. */

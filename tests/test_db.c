@@ -4929,7 +4929,7 @@ static void test_question_status_rows(void) {
                     " AND source='defaults' AND status='not_assessed'"
                     " AND observable IS NULL AND partly IS NULL AND blind IS NULL"
                     " AND last_seen=1700000000"), Q_DEFAULT_COUNT);
-    ASSERT_EQ(q_int("SELECT kinds FROM question_status WHERE qid='Q1'"), 16);
+    ASSERT_EQ(q_int("SELECT kinds FROM question_status WHERE qid='Q1'"), 17);
     ASSERT_EQ(q_int("SELECT priority FROM question_status WHERE qid='Q5'"), 3);
     db_tick(&g_qs, 1700000001);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM question_status"), Q_DEFAULT_COUNT);

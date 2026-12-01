@@ -5582,6 +5582,110 @@ static void test_rogue_dhcp_match_port_is_server_port(void) {
     ASSERT_STR(s.alerts[idx].match_ip, "10.0.0.1");
 }
 
+/* ── DHCP option 121 VPN decloak, TunnelVision CVE-2024-3661 (#263) ── */
+
+static void add_dhcp_route_event(sloth_state_t *s, const char *mac,
+                                  const char *server_ip, uint32_t router,
+                                  const dhcp_route_t *routes, int n) {
+    if (s->dhcp_event_count >= MAX_DHCP_EVENTS) return;
+    dhcp_event_t *e = &s->dhcp_events[s->dhcp_event_count++];
+    memset(e, 0, sizeof(*e));
+    snprintf(e->mac,       sizeof(e->mac),       "%s", mac);
+    snprintf(e->server_ip, sizeof(e->server_ip), "%s", server_ip);
+    e->msg_type = 5;   /* ACK */
+    e->router   = router;
+    e->route_count = (uint8_t)(n > MAX_DHCP_ROUTES ? MAX_DHCP_ROUTES : n);
+    memcpy(e->routes, routes, sizeof(*routes) * (size_t)e->route_count);
+    e->last_seen = time(NULL);
+}
+
+static void test_dhcp_opt121_default_route_fires(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    dhcp_route_t r = { 0, 0, 0x0A0A0A01u };  /* 0.0.0.0/0 -> 10.10.10.1 */
+    add_dhcp_route_event(&s, "aa:bb:cc:dd:ee:01", "192.168.1.200",
+                          0x0A0A0A02u, &r, 1);
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_DHCP_OPT121_VPN_DECLOAK);
+    ASSERT(idx >= 0);
+    if (idx >= 0) ASSERT_EQ((int)s.alerts[idx].sev, (int)ALERT_SEV_WARN);
+}
+
+static void test_dhcp_opt121_public_host_32_fires(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    dhcp_route_t r = { 32, 0x08080808u, 0x0A0A0A02u };  /* 8.8.8.8/32 */
+    add_dhcp_route_event(&s, "aa:bb:cc:dd:ee:01", "192.168.1.200",
+                          0x0A0A0A01u, &r, 1);
+    alerts_update(&s);
+    ASSERT(find_alert(&s, ALERT_TYPE_DHCP_OPT121_VPN_DECLOAK) >= 0);
+}
+
+/* The issue's negative fixture: a corporate split-tunnel gateway that
+ * advertises option 121 for its own /16, routed back to the gateway
+ * this same message assigned — not a decloak. */
+static void test_dhcp_opt121_private_to_own_gateway_no_fire(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    uint32_t gw = 0x0A0A0A01u;
+    dhcp_route_t r = { 16, 0xAC100000u, gw };  /* 172.16.0.0/16 -> own gw */
+    add_dhcp_route_event(&s, "aa:bb:cc:dd:ee:01", "192.168.1.200", gw, &r, 1);
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_DHCP_OPT121_VPN_DECLOAK), -1);
+}
+
+static void test_dhcp_opt121_private_to_other_gateway_fires(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    dhcp_route_t r = { 16, 0xAC100000u, 0x0A0A0A99u };  /* not the own gw */
+    add_dhcp_route_event(&s, "aa:bb:cc:dd:ee:01", "192.168.1.200",
+                          0x0A0A0A01u, &r, 1);
+    alerts_update(&s);
+    ASSERT(find_alert(&s, ALERT_TYPE_DHCP_OPT121_VPN_DECLOAK) >= 0);
+}
+
+static void test_dhcp_opt121_no_routes_no_fire(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    add_dhcp_route_event(&s, "aa:bb:cc:dd:ee:01", "192.168.1.200",
+                          0x0A0A0A01u, NULL, 0);
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_DHCP_OPT121_VPN_DECLOAK), -1);
+}
+
+/* Same server, same dangerous shape, observed again (e.g. on renewal):
+ * one incident, not a second. */
+static void test_dhcp_opt121_same_shape_one_incident(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    dhcp_route_t r = { 0, 0, 0x0A0A0A01u };
+    add_dhcp_route_event(&s, "aa:bb:cc:dd:ee:01", "192.168.1.200",
+                          0x0A0A0A02u, &r, 1);
+    add_dhcp_route_event(&s, "aa:bb:cc:dd:ee:02", "192.168.1.200",
+                          0x0A0A0A02u, &r, 1);
+    alerts_update(&s);
+    int n = 0;
+    for (int i = 0; i < s.alert_count; i++)
+        if (s.alerts[i].type == ALERT_TYPE_DHCP_OPT121_VPN_DECLOAK) n++;
+    ASSERT_EQ(n, 1);
+}
+
+static void test_dhcp_opt121_match_ip_and_port(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    dhcp_route_t r = { 0, 0, 0x0A0A0A01u };
+    add_dhcp_route_event(&s, "aa:bb:cc:dd:ee:01", "192.168.1.200",
+                          0x0A0A0A02u, &r, 1);
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_DHCP_OPT121_VPN_DECLOAK);
+    ASSERT(idx >= 0);
+    if (idx < 0) return;
+    ASSERT_STR(s.alerts[idx].match_ip, "192.168.1.200");
+    ASSERT_EQ((int)s.alerts[idx].match_port, 67);
+    ASSERT(strstr(s.alerts[idx].detail, "192.168.1.200") != NULL);
+    ASSERT(strstr(s.alerts[idx].detail, "0.0.0.0/0->10.10.10.1") != NULL);
+}
+
 /* ── Rogue RA (IPv6) — mirrors the rogue-DHCP rule set ──── */
 
 static void seed_ndp_ra(sloth_state_t *s, const char *src_ip,
@@ -14023,6 +14127,13 @@ void run_alerts_tests(void) {
     RUN_TEST(test_rogue_dhcp_client_requests_dont_count);
     RUN_TEST(test_rogue_dhcp_detail_lists_servers_sorted);
     RUN_TEST(test_rogue_dhcp_match_port_is_server_port);
+    RUN_TEST(test_dhcp_opt121_default_route_fires);
+    RUN_TEST(test_dhcp_opt121_public_host_32_fires);
+    RUN_TEST(test_dhcp_opt121_private_to_own_gateway_no_fire);
+    RUN_TEST(test_dhcp_opt121_private_to_other_gateway_fires);
+    RUN_TEST(test_dhcp_opt121_no_routes_no_fire);
+    RUN_TEST(test_dhcp_opt121_same_shape_one_incident);
+    RUN_TEST(test_dhcp_opt121_match_ip_and_port);
     RUN_TEST(test_rogue_ra_single_router_no_fire);
     RUN_TEST(test_rogue_ra_two_routers_fires);
     RUN_TEST(test_rogue_ra_zero_lifetime_dont_count);

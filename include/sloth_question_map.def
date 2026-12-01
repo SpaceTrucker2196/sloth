@@ -124,6 +124,7 @@ X(HANDSHAKE_HARVEST,                QM(Q3),           "")
 X(SENSOR_UNDERVOLT,                 QM(Q7),           "")
 X(SENSOR_SOURCE_DOWN,               QM(Q7),           "")
 X(SENSOR_SUPPRESSED,                QM(Q7),           "")
+X(DHCP_OPT121_VPN_DECLOAK,          QM(Q1),           "")
 #undef Q_LAN_HOST
 #undef Q_LAN_SVC
 #undef Q_HYGIENE

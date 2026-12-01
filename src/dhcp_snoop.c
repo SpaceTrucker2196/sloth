@@ -33,9 +33,11 @@ STAB_DECL(g_events, dhcp_event_t, MAX_DHCP_EVENTS, last_seen, STAB_OLDEST,
 /* DHCP options we care about */
 #define OPT_MSGTYPE   53
 #define OPT_HOSTNAME  12
+#define OPT_ROUTER    3    /* Router, RFC 2132 §3.5                   */
 #define OPT_SERVER_ID 54
 #define OPT_PRL       55   /* Parameter Request List, RFC 2132 §9.8   */
 #define OPT_VCI       60   /* Vendor Class Identifier, RFC 2132 §9.13 */
+#define OPT_CLASSLESS_ROUTES 121  /* Classless Static Route, RFC 3442 */
 
 /* RFC 2131 §4.1: servers send from, and clients to, UDP 67. */
 #define DHCP_SERVER_PORT 67
@@ -90,6 +92,35 @@ static void fmt_prl(const uint8_t *p, int n, char *out, size_t outsz) {
     }
 }
 
+/* Option 121 (RFC 3442 §3): a run of routes, each prefix_len (0-32), the
+ * ceil(prefix_len/8) significant octets of the prefix, then the next hop
+ * as a full 4 bytes regardless of prefix_len. Stops at the first route
+ * whose encoded length does not fit what is left of the option — a
+ * truncated or malformed tail is dropped rather than read out of bounds,
+ * and whatever routes were already decoded in this option are kept. */
+static int parse_opt121(const uint8_t *p, int olen, dhcp_route_t *routes,
+                         int max) {
+    int n = 0, i = 0;
+    while (i < olen && n < max) {
+        uint8_t plen = p[i++];
+        if (plen > 32) break;
+        int sig = (plen + 7) / 8;              /* significant octets, 0-4 */
+        if (i + sig + 4 > olen) break;
+        uint32_t prefix = 0;
+        for (int b = 0; b < sig; b++) prefix = (prefix << 8) | p[i + b];
+        if (sig > 0) prefix <<= (unsigned)(4 - sig) * 8;
+        i += sig;
+        uint32_t next_hop = ((uint32_t)p[i] << 24) | ((uint32_t)p[i + 1] << 16) |
+                            ((uint32_t)p[i + 2] << 8) |  (uint32_t)p[i + 3];
+        i += 4;
+        routes[n].prefix_len = plen;
+        routes[n].prefix     = prefix;
+        routes[n].next_hop   = next_hop;
+        n++;
+    }
+    return n;
+}
+
 int dhcp_snoop(const char *src_ip, uint16_t src_port,
                const uint8_t *data, int len, char *info, int infosz) {
     /* DHCP header through magic cookie is 240 bytes minimum */
@@ -121,6 +152,9 @@ int dhcp_snoop(const char *src_ip, uint16_t src_port,
     char     prl[sizeof(((dhcp_event_t *)0)->prl)] = "";
     char     vci[sizeof(((dhcp_event_t *)0)->vci)] = "";
     int      have_prl = 0, have_vci = 0;
+    uint32_t router = 0;
+    dhcp_route_t routes[MAX_DHCP_ROUTES];
+    int          route_count = 0;
 
     const uint8_t *p   = data + 240;
     const uint8_t *end = data + len;
@@ -147,6 +181,13 @@ int dhcp_snoop(const char *src_ip, uint16_t src_port,
         else if (tag == OPT_VCI && olen > 0) {
             netstr_copy(vci, sizeof(vci), p, olen);              /* #138 */
             have_vci = 1;
+        }
+        else if (tag == OPT_ROUTER && olen >= 4) {
+            router = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+                     ((uint32_t)p[2] <<  8) |  (uint32_t)p[3];
+        }
+        else if (tag == OPT_CLASSLESS_ROUTES && olen > 0) {
+            route_count = parse_opt121(p, olen, routes, MAX_DHCP_ROUTES);
         }
         p += olen;
     }
@@ -176,6 +217,15 @@ int dhcp_snoop(const char *src_ip, uint16_t src_port,
         snprintf(e->prl, sizeof(e->prl), "%s", prl);
     if (op == 1 && have_vci)
         snprintf(e->vci, sizeof(e->vci), "%s", vci);
+    /* Option 3 / option 121 are server-assigned (RFC 2132 §3.5, RFC 3442):
+     * kept from BOOTREPLYs only, so a client cannot assert its own route
+     * table (#263). */
+    if (op == 2 && router)
+        e->router = router;
+    if (op == 2 && route_count > 0) {
+        memcpy(e->routes, routes, sizeof(routes[0]) * (size_t)route_count);
+        e->route_count = (uint8_t)route_count;
+    }
     /* Feed DNS cache on ACK when we have both hostname and IP */
     if (msg_type == 5 && e->ip[0] && e->hostname[0])
         dns_set_resolved(e->ip, e->hostname);

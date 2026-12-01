@@ -37,6 +37,9 @@ typedef struct {
     uint32_t ciaddr;   /* client IP, host order; 0 = unset */
     uint8_t  msg_type; /* DHCP option 53 */
     const char *hostname; /* option 12, or NULL */
+    uint32_t router;       /* option 3, host order; 0 = omit (#263) */
+    const uint8_t *opt121; /* option 121 raw bytes, or NULL to omit */
+    int      opt121_len;
 } dhcp_args_t;
 
 static int build_dhcp(dhcp_args_t *a, uint8_t *buf, int bufsz) {
@@ -73,12 +76,43 @@ static int build_dhcp(dhcp_args_t *a, uint8_t *buf, int bufsz) {
         memcpy(buf + off, a->hostname, (size_t)hlen);
         off += hlen;
     }
+    /* option 3: router (RFC 2132 §3.5) */
+    if (a->router) {
+        buf[off++] = 3; buf[off++] = 4;
+        buf[off++] = (a->router >> 24) & 0xFF;
+        buf[off++] = (a->router >> 16) & 0xFF;
+        buf[off++] = (a->router >>  8) & 0xFF;
+        buf[off++] =  a->router        & 0xFF;
+    }
+    /* option 121: classless static routes (RFC 3442 §3), caller-built */
+    if (a->opt121 && a->opt121_len > 0) {
+        buf[off++] = 121; buf[off++] = (uint8_t)a->opt121_len;
+        memcpy(buf + off, a->opt121, (size_t)a->opt121_len);
+        off += a->opt121_len;
+    }
     buf[off++] = 255; /* end */
     return off;
 }
 
 static uint8_t mac_a[6] = {0xAA, 0xBB, 0xCC, 0x11, 0x22, 0x33};
 static uint8_t mac_b[6] = {0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x01};
+
+/* One RFC 3442 §3 route sub-encoding: prefix_len, its ceil(/8) significant
+ * octets of prefix (most significant first), then the full 4-byte next
+ * hop. Returns the number of bytes written, for concatenating routes. */
+static int enc_route(uint8_t *out, uint8_t plen, uint32_t prefix,
+                      uint32_t next_hop) {
+    int n = 0;
+    out[n++] = plen;
+    int sig = (plen + 7) / 8;
+    for (int b = 0; b < sig; b++)
+        out[n++] = (uint8_t)(prefix >> (24 - 8 * b));
+    out[n++] = (uint8_t)(next_hop >> 24);
+    out[n++] = (uint8_t)(next_hop >> 16);
+    out[n++] = (uint8_t)(next_hop >>  8);
+    out[n++] = (uint8_t) next_hop;
+    return n;
+}
 
 static void reset(void) {
     dhcp_snoop_clear();
@@ -448,6 +482,168 @@ static void test_table_full_evicts_oldest_and_tallies(void) {
     reset();
 }
 
+/* ── Option 3 / 121 parsing (#263) ─────────────────────────── */
+
+static void test_opt121_default_route_parsed(void) {
+    reset();
+    uint8_t route[16];
+    int rn = enc_route(route, 0, 0, 0x0A0A0A01u);  /* 0.0.0.0/0 -> 10.10.10.1 */
+    dhcp_args_t a = {
+        .op = 2, .mac = {0xAA,0xBB,0xCC,0x11,0x22,0x33},
+        .yiaddr = (192u<<24)|(168u<<16)|(1u<<8)|50u, .msg_type = 5,
+        .opt121 = route, .opt121_len = rn
+    };
+    uint8_t buf[300]; char info[64] = "";
+    int len = build_dhcp(&a, buf, sizeof(buf));
+    ASSERT_EQ(1, dhcp_snoop(NULL, 0, buf, len, info, sizeof(info)));
+    TEST_STATE(s); memset(&s, 0, sizeof(s));
+    dhcp_snoop_snapshot(&s);
+    ASSERT_EQ(1, s.dhcp_events[0].route_count);
+    ASSERT_EQ(0, (int)s.dhcp_events[0].routes[0].prefix_len);
+    ASSERT_EQ(0, (int)s.dhcp_events[0].routes[0].prefix);
+    ASSERT_EQ(0x0A0A0A01u, s.dhcp_events[0].routes[0].next_hop);
+}
+
+static void test_opt121_full_prefix_parsed(void) {
+    reset();
+    uint8_t route[16];
+    int rn = enc_route(route, 32, 0xC0A80101u, 0x0A000001u);
+    dhcp_args_t a = {
+        .op = 2, .mac = {0xAA,0xBB,0xCC,0x11,0x22,0x34},
+        .yiaddr = (192u<<24)|(168u<<16)|(1u<<8)|51u, .msg_type = 5,
+        .opt121 = route, .opt121_len = rn
+    };
+    uint8_t buf[300]; char info[64] = "";
+    int len = build_dhcp(&a, buf, sizeof(buf));
+    ASSERT_EQ(1, dhcp_snoop(NULL, 0, buf, len, info, sizeof(info)));
+    TEST_STATE(s); memset(&s, 0, sizeof(s));
+    dhcp_snoop_snapshot(&s);
+    ASSERT_EQ(1, s.dhcp_events[0].route_count);
+    ASSERT_EQ(32, (int)s.dhcp_events[0].routes[0].prefix_len);
+    ASSERT_EQ(0xC0A80101u, s.dhcp_events[0].routes[0].prefix);
+    ASSERT_EQ(0x0A000001u, s.dhcp_events[0].routes[0].next_hop);
+}
+
+/* A /12 route carries 2 significant octets (RFC 3442 §3); the decoded
+ * prefix must come back left-aligned into the full 32 bits, zero-padded
+ * past the 12 bits the wire actually sent — the shape rule_dhcp_opt121's
+ * RFC 1918 check (172.16.0.0/12) depends on. */
+static void test_opt121_partial_prefix_left_aligned(void) {
+    reset();
+    uint8_t route[16];
+    int rn = enc_route(route, 12, 0xAC100000u, 0x0A000001u);
+    ASSERT_EQ(7, rn);  /* 1 (plen) + 2 (sig octets) + 4 (next hop) */
+    dhcp_args_t a = {
+        .op = 2, .mac = {0xAA,0xBB,0xCC,0x11,0x22,0x35},
+        .yiaddr = (192u<<24)|(168u<<16)|(1u<<8)|52u, .msg_type = 5,
+        .opt121 = route, .opt121_len = rn
+    };
+    uint8_t buf[300]; char info[64] = "";
+    int len = build_dhcp(&a, buf, sizeof(buf));
+    ASSERT_EQ(1, dhcp_snoop(NULL, 0, buf, len, info, sizeof(info)));
+    TEST_STATE(s); memset(&s, 0, sizeof(s));
+    dhcp_snoop_snapshot(&s);
+    ASSERT_EQ(1, s.dhcp_events[0].route_count);
+    ASSERT_EQ(12, (int)s.dhcp_events[0].routes[0].prefix_len);
+    ASSERT_EQ(0xAC100000u, s.dhcp_events[0].routes[0].prefix);
+}
+
+static void test_opt121_multiple_routes_parsed(void) {
+    reset();
+    uint8_t opt[32];
+    int n1 = enc_route(opt,     0,  0,          0x0A0A0A01u);
+    int n2 = enc_route(opt+n1, 32, 0x08080808u, 0x0A0A0A02u);
+    dhcp_args_t a = {
+        .op = 2, .mac = {0xAA,0xBB,0xCC,0x11,0x22,0x36},
+        .yiaddr = (192u<<24)|(168u<<16)|(1u<<8)|53u, .msg_type = 5,
+        .opt121 = opt, .opt121_len = n1 + n2
+    };
+    uint8_t buf[300]; char info[64] = "";
+    int len = build_dhcp(&a, buf, sizeof(buf));
+    ASSERT_EQ(1, dhcp_snoop(NULL, 0, buf, len, info, sizeof(info)));
+    TEST_STATE(s); memset(&s, 0, sizeof(s));
+    dhcp_snoop_snapshot(&s);
+    ASSERT_EQ(2, s.dhcp_events[0].route_count);
+    ASSERT_EQ(0,  (int)s.dhcp_events[0].routes[0].prefix_len);
+    ASSERT_EQ(32, (int)s.dhcp_events[0].routes[1].prefix_len);
+    ASSERT_EQ(0x08080808u, s.dhcp_events[0].routes[1].prefix);
+}
+
+/* The option is cut mid-second-route: a full first route (9 bytes) plus
+ * 3 trailing bytes too few for another. The parser must stop there, not
+ * read past what olen says this option holds. */
+static void test_opt121_truncated_second_route_stops_safely(void) {
+    reset();
+    uint8_t opt[32];
+    int n1 = enc_route(opt, 32, 0x08080808u, 0x0A0A0A02u);  /* 9 bytes */
+    opt[n1]     = 24;    /* a second route's prefix_len... */
+    opt[n1 + 1] = 0xC0;  /* ...and one significant octet, then nothing  */
+    opt[n1 + 2] = 0xA8;
+    dhcp_args_t a = {
+        .op = 2, .mac = {0xAA,0xBB,0xCC,0x11,0x22,0x37},
+        .yiaddr = (192u<<24)|(168u<<16)|(1u<<8)|54u, .msg_type = 5,
+        .opt121 = opt, .opt121_len = n1 + 3
+    };
+    uint8_t buf[300]; char info[64] = "";
+    int len = build_dhcp(&a, buf, sizeof(buf));
+    ASSERT_EQ(1, dhcp_snoop(NULL, 0, buf, len, info, sizeof(info)));
+    TEST_STATE(s); memset(&s, 0, sizeof(s));
+    dhcp_snoop_snapshot(&s);
+    ASSERT_EQ(1, s.dhcp_events[0].route_count);
+}
+
+static void test_opt121_prefix_len_over_32_rejected(void) {
+    reset();
+    uint8_t opt[8] = { 33, 1, 2, 3, 4, 5 };  /* invalid plen, rest is junk */
+    dhcp_args_t a = {
+        .op = 2, .mac = {0xAA,0xBB,0xCC,0x11,0x22,0x38},
+        .yiaddr = (192u<<24)|(168u<<16)|(1u<<8)|55u, .msg_type = 5,
+        .opt121 = opt, .opt121_len = sizeof(opt)
+    };
+    uint8_t buf[300]; char info[64] = "";
+    int len = build_dhcp(&a, buf, sizeof(buf));
+    ASSERT_EQ(1, dhcp_snoop(NULL, 0, buf, len, info, sizeof(info)));
+    TEST_STATE(s); memset(&s, 0, sizeof(s));
+    dhcp_snoop_snapshot(&s);
+    ASSERT_EQ(0, s.dhcp_events[0].route_count);
+}
+
+static void test_router_option_parsed(void) {
+    reset();
+    dhcp_args_t a = {
+        .op = 2, .mac = {0xAA,0xBB,0xCC,0x11,0x22,0x39},
+        .yiaddr = (192u<<24)|(168u<<16)|(1u<<8)|56u, .msg_type = 5,
+        .router = 0x0A0A0A01u
+    };
+    uint8_t buf[300]; char info[64] = "";
+    int len = build_dhcp(&a, buf, sizeof(buf));
+    ASSERT_EQ(1, dhcp_snoop(NULL, 0, buf, len, info, sizeof(info)));
+    TEST_STATE(s); memset(&s, 0, sizeof(s));
+    dhcp_snoop_snapshot(&s);
+    ASSERT_EQ(0x0A0A0A01u, s.dhcp_events[0].router);
+}
+
+/* Option 3 / 121 are server-assigned (RFC 2132 §3.5, RFC 3442): a
+ * BOOTREQUEST carrying them (a client never legitimately would) must not
+ * be believed, the same care already given prl/vci (#155). */
+static void test_router_and_routes_ignored_on_request(void) {
+    reset();
+    uint8_t route[16];
+    int rn = enc_route(route, 0, 0, 0x0A0A0A01u);
+    dhcp_args_t a = {
+        .op = 1, .mac = {0xAA,0xBB,0xCC,0x11,0x22,0x3A},
+        .ciaddr = (192u<<24)|(168u<<16)|(1u<<8)|57u, .msg_type = 3,
+        .router = 0x0A0A0A02u, .opt121 = route, .opt121_len = rn
+    };
+    uint8_t buf[300]; char info[64] = "";
+    int len = build_dhcp(&a, buf, sizeof(buf));
+    ASSERT_EQ(1, dhcp_snoop(NULL, 0, buf, len, info, sizeof(info)));
+    TEST_STATE(s); memset(&s, 0, sizeof(s));
+    dhcp_snoop_snapshot(&s);
+    ASSERT_EQ(0u, s.dhcp_events[0].router);
+    ASSERT_EQ(0, s.dhcp_events[0].route_count);
+}
+
 void run_dhcp_snoop_tests(void) {
     TEST_SUITE("dhcp_snoop protocol");
     RUN_TEST(test_ack_fills_ip_and_hostname);
@@ -474,4 +670,14 @@ void run_dhcp_snoop_tests(void) {
     RUN_TEST(test_clear_key_resets_state);
     RUN_TEST(test_hostname_control_octets_marked);
     RUN_TEST(test_table_full_evicts_oldest_and_tallies);
+
+    TEST_SUITE("dhcp_snoop option 3 / 121 (#263)");
+    RUN_TEST(test_opt121_default_route_parsed);
+    RUN_TEST(test_opt121_full_prefix_parsed);
+    RUN_TEST(test_opt121_partial_prefix_left_aligned);
+    RUN_TEST(test_opt121_multiple_routes_parsed);
+    RUN_TEST(test_opt121_truncated_second_route_stops_safely);
+    RUN_TEST(test_opt121_prefix_len_over_32_rejected);
+    RUN_TEST(test_router_option_parsed);
+    RUN_TEST(test_router_and_routes_ignored_on_request);
 }

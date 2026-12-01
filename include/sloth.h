@@ -291,6 +291,16 @@ typedef struct {
 
 /* ── Live DHCP snoop events ─────────────────────────────── */
 #define MAX_DHCP_EVENTS 128
+#define MAX_DHCP_ROUTES 8   /* option 121 routes kept per client row, #263 */
+
+/* One option 121 (RFC 3442) classless static route, host byte order,
+ * zero-padded past prefix_len. next_hop is always the full 4 bytes the
+ * option carries, regardless of prefix_len. */
+typedef struct {
+    uint8_t  prefix_len;   /* 0-32 */
+    uint32_t prefix;
+    uint32_t next_hop;
+} dhcp_route_t;
 
 typedef struct {
     char    mac[18];       /* "aa:bb:cc:dd:ee:ff"              */
@@ -310,6 +320,15 @@ typedef struct {
      * vci is netstr-filtered (#138), the client chose every byte. */
     char    prl[96];
     char    vci[64];
+    /* Option 3 (Router) and option 121 (Classless Static Route), from
+     * the last BOOTREPLY that carried each (#263). router 0 = unknown.
+     * TunnelVision (CVE-2024-3661) uses option 121 to install a route
+     * with a higher priority than the VPN client's own, pulling traffic
+     * out of the tunnel; rule_dhcp_opt121_vpn_decloak reads both to tell
+     * a route back to this message's own gateway from one that is not. */
+    uint32_t     router;
+    dhcp_route_t routes[MAX_DHCP_ROUTES];
+    uint8_t      route_count;
     time_t  last_seen;
 } dhcp_event_t;
 

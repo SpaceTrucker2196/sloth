@@ -512,10 +512,10 @@ static int dc_table_rows(const char *path, const char *only_missing_from) {
 
 static void test_counts_say_which_binary(void) {
     ASSERT_EQ((int)VIEW_COUNT, 38);
-    ASSERT_EQ((int)ALERT_TYPE_COUNT, 101);
-    ASSERT_EQ(dc_wifi_kinds(), 96);
+    ASSERT_EQ((int)ALERT_TYPE_COUNT, 102);
+    ASSERT_EQ(dc_wifi_kinds(), 97);
     ASSERT_EQ(dc_rf_kinds(), 6);
-    /* The one kind both raise is why 96 + 6 is not 101. */
+    /* The one kind both raise is why 97 + 6 is not 102. */
     ASSERT_EQ(dc_wifi_kinds() + dc_rf_kinds(), (int)ALERT_TYPE_COUNT + 1);
 
     /* Every sloth-rf row is one kind, by name. */

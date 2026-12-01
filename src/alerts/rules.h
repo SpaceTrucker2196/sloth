@@ -108,6 +108,7 @@ void rule_surv_cloud_sni(const sloth_state_t *s, time_t now);
 void rule_surv_dns(const sloth_state_t *s, time_t now);
 void rule_cam_rtsp_unauth(const sloth_state_t *s, time_t now);
 void rule_rogue_dhcp(const sloth_state_t *s, time_t now);
+void rule_dhcp_opt121_vpn_decloak(const sloth_state_t *s, time_t now);
 void rule_rogue_ra(const sloth_state_t *s, time_t now);
 void rule_smb1_use(const sloth_state_t *s, time_t now);
 void rule_kerb_preauth_burst(const sloth_state_t *s, time_t now);

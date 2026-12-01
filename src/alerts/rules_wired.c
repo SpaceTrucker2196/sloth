@@ -902,6 +902,104 @@ void rule_rogue_dhcp(const sloth_state_t *s, time_t now) {
          "ROGUE_DHCP", detail, key, servers[0], 67, now);
 }
 
+/* RFC 1918 private blocks, for opt121_route_is_dangerous below. */
+static int in_block(uint32_t ip, uint32_t base, int bits) {
+    uint32_t mask = bits == 0 ? 0u : (uint32_t)0xFFFFFFFFu << (32 - bits);
+    return (ip & mask) == (base & mask);
+}
+
+static int is_rfc1918(uint32_t ip) {
+    return in_block(ip, 0x0A000000u, 8)  ||   /* 10.0.0.0/8     */
+           in_block(ip, 0xAC100000u, 12) ||   /* 172.16.0.0/12  */
+           in_block(ip, 0xC0A80000u, 16);     /* 192.168.0.0/16 */
+}
+
+/* Not the full IANA special-purpose registry — enough to tell a route to
+ * a public host from one to private, CGNAT, loopback or multicast space. */
+static int is_public_unicast(uint32_t ip) {
+    if (is_rfc1918(ip))                return 0;
+    if (in_block(ip, 0x7F000000u, 8))  return 0;  /* 127.0.0.0/8 loopback   */
+    if (in_block(ip, 0xA9FE0000u, 16)) return 0;  /* 169.254.0.0/16 link    */
+    if (in_block(ip, 0x64400000u, 10)) return 0;  /* 100.64.0.0/10 CGNAT    */
+    if (in_block(ip, 0x00000000u, 8))  return 0;  /* 0.0.0.0/8 "this" net   */
+    if (ip >= 0xE0000000u)             return 0;  /* 224.0.0.0/4 and above  */
+    return 1;
+}
+
+static void fmt_ipv4(uint32_t ip, char *out, size_t n) {
+    snprintf(out, n, "%u.%u.%u.%u", (ip >> 24) & 0xFFu, (ip >> 16) & 0xFFu,
+             (ip >> 8) & 0xFFu, ip & 0xFFu);
+}
+
+/* The TunnelVision (CVE-2024-3661) route shapes: a default route, a
+ * single public host, or private-space traffic steered off the gateway
+ * this same DHCP message assigned. router 0 (unknown) only rules out the
+ * third shape — a /0 or a public /32 is dangerous regardless. */
+static int opt121_route_is_dangerous(const dhcp_route_t *r, uint32_t router) {
+    if (r->prefix_len == 0) return 1;
+    if (r->prefix_len == 32 && is_public_unicast(r->prefix)) return 1;
+    if (is_rfc1918(r->prefix) && router && r->next_hop != router) return 1;
+    return 0;
+}
+
+/* DHCP option 121 (Classless Static Route, RFC 3442) pulling VPN-bound
+ * traffic out of the tunnel — Leviathan Security's TunnelVision,
+ * CVE-2024-3661 (#263). A route with higher priority than the VPN
+ * client's own default route is installed by the DHCP server itself, so
+ * every current VPN client that honours system routing is affected
+ * regardless of the tunnel's own encryption.
+ *
+ * Fires once per (server, dangerous route set) — a server that keeps
+ * sending the same shape on renewal stays one incident; a changed route
+ * set, or a different server, is a new one. WARN only: a legitimate
+ * enterprise split-tunnel gateway crosses the RFC 1918 shape too (to its
+ * own gateway, which is excluded above) and the remaining shapes still
+ * need an operator to tell a lab or VPN-vendor appliance from an
+ * attacker's `dnsmasq`. No baseline tracking yet (issue #263 ships
+ * further slices for that, and for the EVIL_TWIN / CAPTIVE_PORTAL
+ * cross-source correlation). */
+void rule_dhcp_opt121_vpn_decloak(const sloth_state_t *s, time_t now) {
+    for (int i = 0; i < s->dhcp_event_count; i++) {
+        const dhcp_event_t *e = &s->dhcp_events[i];
+        if (e->route_count == 0 || !e->server_ip[0]) continue;
+
+        char danger[MAX_DHCP_ROUTES][40];
+        int  nd = 0;
+        for (int r = 0; r < e->route_count && nd < MAX_DHCP_ROUTES; r++) {
+            if (!opt121_route_is_dangerous(&e->routes[r], e->router)) continue;
+            char pfx[16], nh[16];
+            fmt_ipv4(e->routes[r].prefix,   pfx, sizeof(pfx));
+            fmt_ipv4(e->routes[r].next_hop, nh,  sizeof(nh));
+            snprintf(danger[nd], sizeof(danger[nd]), "%s/%u->%s",
+                     pfx, (unsigned)e->routes[r].prefix_len, nh);
+            nd++;
+        }
+        if (nd == 0) continue;
+
+        const char *members[MAX_DHCP_ROUTES];
+        for (int m = 0; m < nd; m++) members[m] = danger[m];
+
+        char key[ALERT_KEY_LEN];
+        akey_t k;
+        akey_begin(&k, key, sizeof(key), "dhcp_opt121");
+        akey_ip(&k, e->server_ip);
+        akey_set(&k, members, nd);
+        if (!akey_end(&k)[0]) continue;
+
+        char detail[ALERT_DETAIL_LEN];
+        int  dpos = snprintf(detail, sizeof(detail),
+                             "DHCP server %s pushed option 121 route%s that "
+                             "pulls traffic out of a VPN tunnel (TunnelVision, "
+                             "CVE-2024-3661): ", e->server_ip, nd > 1 ? "s" : "");
+        for (int m = 0; m < nd && dpos < (int)sizeof(detail) - 1; m++)
+            dpos += snprintf(detail + dpos, sizeof(detail) - (size_t)dpos,
+                              "%s%s", m ? ", " : "", danger[m]);
+
+        fire(ALERT_TYPE_DHCP_OPT121_VPN_DECLOAK, ALERT_SEV_WARN,
+             "DHCP_OPT121_VPN_DECLOAK", detail, key, e->server_ip, 67, now);
+    }
+}
+
 /* Rogue RA: more than one distinct IPv6 source advertising a non-zero
  * router lifetime. The IPv6 analogue of rogue DHCP — frameworks like
  * mitm6, Slaacers, and the Topera toolkit get default-router status

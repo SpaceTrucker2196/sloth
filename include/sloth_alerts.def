@@ -392,3 +392,4 @@ X(SENSOR_SOURCE_DOWN, "") /* own operational state (first exemption form) */
  * tests/test_research_corpus.c :: test_own_state_kinds_are_named. */
 /* a table evicting above suppress.evict_per_min, drops above suppress.drop_pct of received, or a channel silent suppress.silent_intervals intervals while its band is heard */
 X(SENSOR_SUPPRESSED, "") /* own operational state (first exemption form) */
+X(DHCP_OPT121_VPN_DECLOAK, "T1557") /* AiTM via DHCP Option 121 (RFC 3442), CVE-2024-3661 TunnelVision */

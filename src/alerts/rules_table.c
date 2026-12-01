@@ -35,6 +35,7 @@ static const alert_rule_t wifi_rules[] = {
     R(rule_dga_domain),
     R(rule_arp_spoof),
     R(rule_rogue_dhcp),
+    R(rule_dhcp_opt121_vpn_decloak),
     R(rule_rogue_ra),
     R(rule_smb1_use),
     R(rule_kerb_preauth_burst),

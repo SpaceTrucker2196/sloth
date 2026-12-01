@@ -73,9 +73,9 @@ is kept out of the sensor ([ADR 0011](docs/wiki/adr/0011-sloth-va-transmits.md))
 
 ## How it turns signals into intelligence
 
-- **Alert rules.** <!-- count:rules -->101<!-- /count --> alert rules, one per `ALERT_TYPE_*` in
+- **Alert rules.** <!-- count:rules -->102<!-- /count --> alert rules, one per `ALERT_TYPE_*` in
   [`include/sloth_alerts.def`](include/sloth_alerts.def). `sloth-wifi`
-  raises <!-- count:rules-wifi -->96<!-- /count --> of the kinds and `sloth-rf` <!-- count:rules-rf -->6<!-- /count -->
+  raises <!-- count:rules-wifi -->97<!-- /count --> of the kinds and `sloth-rf` <!-- count:rules-rf -->6<!-- /count -->
   (the four GNSS rules, `ADSB_EMERGENCY` and `SENSOR_SOURCE_DOWN`, which
   both raise for their own sources). Each rule has a row in
   [`docs/views/alerts.md`](docs/views/alerts.md), a cited basis in
@@ -382,7 +382,7 @@ build: view and rule counts, flags, links. Mutation testing:
 
 Current release: v1.8.7 (`SLOTH_VERSION` in
 [`include/sloth.h`](include/sloth.h)), with <!-- count:views -->38<!-- /count --> views and
-<!-- count:rules -->101<!-- /count --> alert rules across `sloth-wifi` and `sloth-rf`. Release notes are the
+<!-- count:rules -->102<!-- /count --> alert rules across `sloth-wifi` and `sloth-rf`. Release notes are the
 `RELEASE_v*.md` files. What is planned, by theme:
 [MISSION.md §4](MISSION.md) and [ROADMAP.md](ROADMAP.md). What
 landed recently: [PROGRESS.md](PROGRESS.md). Architecture decisions:
