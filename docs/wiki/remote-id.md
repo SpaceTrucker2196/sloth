@@ -8,9 +8,9 @@ type: reference
 
 **Summary**: Drones broadcast who and where they are, and where the operator stands, over Bluetooth LE and in Wi-Fi beacons. `src/remote_id.c` decodes those bytes. It is the first slice of #265 and **nothing calls it**: no daemon decodes, shows or stores a Remote ID frame.
 
-**Sources**: `include/remote_id.h`, `src/remote_id.c`, `tests/test_remote_id.c`, `tests/fuzz/fuzz_remote_id.c`, issue #265, and the public documents under § Sources of the layouts.
+**Sources**: `include/remote_id.h`, `src/remote_id.c`, `tests/test_remote_id.c`, `tests/fuzz/fuzz_remote_id.c`, issue #265, and the public documents under § Bibliography.
 
-**Last updated**: 2026-12-01 (new page; #265 slice 1).
+**Last updated**: 2026-12-01 (gist and bibliography; owner's ruling on the standard).
 
 ---
 
@@ -38,20 +38,80 @@ whole frame and leaves the output zeroed. Units are integers (degrees x
 1e7, decimetres, cm/s); a value the sender marked unknown has its
 `have_` flag at 0.
 
-## Sources of the layouts
+## Gist of the format
 
-ASTM F3411 and EN 4709-002 were not read. Fetched 2026-12-01:
+In our own words, as `src/remote_id.c` decodes it, so nobody needs the
+standard to work on this page's code. Tags in brackets are in
+§ Bibliography; § Sources by field says which backs each value.
 
-- **FMT**: [remoteid docs/format.md](https://github.com/Mattbusel/remoteid/blob/2179b2f0e6874e6c9065f131445f14d48835959a/docs/format.md),
-  the layout document of an open implementation.
-- **ODID**: [opendroneid.h](https://github.com/opendroneid/opendroneid-core-c/blob/9af94af4f55e90636ddf6499ee20db629622e6f3/libopendroneid/opendroneid.h),
-  byte-position comments, enumerations and limits.
-- **MSG**: [OpenDroneID_Message_0.64.3.pdf](https://github.com/opendroneid/specs/blob/c4c8bb8f2a89bcd760b0bbda1c5840b73125b1fe/OpenDroneID_Message_0.64.3.pdf),
-  a 2019 draft, cited only where FMT agrees.
-- **MLIT**: [Japan's Remote ID requirements](https://www.mlit.go.jp/koku/content/001444589.pdf), figure 2.
-- **SIG**: [Bluetooth SIG sdo_uuids.yaml](https://bitbucket.org/bluetooth-SIG/public/src/main/assigned_numbers/uuids/sdo_uuids.yaml).
-- **IEEE**: [the CID listing](https://standards-oui.ieee.org/cid/cid.txt).
-- **MAV**: [MAVLink common.xml](https://github.com/mavlink/mavlink/blob/c3c725aaabb0e10a363d432ade31a5b56ec7eb35/message_definitions/v1.0/common.xml).
+A message is 25 octets. Octet 0 is the type (high nibble) and protocol
+version (low nibble). Numbers are little-endian.
+
+| Type | Message | Octets 1-24 |
+|---|---|---|
+| 0 | Basic ID | 1: ID type (high nibble), aircraft type (low). 2-21: the ID, text for ID types 1 (serial) and 2 (registration) |
+| 1 | Location | 1: flags. 2: direction. 3: ground speed. 4: vertical speed. 5-12: latitude, longitude. 13-18: pressure altitude, geodetic altitude, height. 19-20, 23: accuracy codes. 21-22: time |
+| 2, 3, 5 | Authentication, Self-ID, Operator ID | not decoded |
+| 4 | System | 1: location type, classification. 2-9: operator latitude, longitude. 10-11: aircraft count. 12: area radius. 13-16: ceiling, floor. 17: EU category, class. 18-19: operator altitude. 20-23: timestamp, version 2 up |
+| 15 | Pack | 1: message size, 25. 2: count, 1 to 9. Then that many messages |
+
+| Value | Decoding | Unknown |
+|---|---|---|
+| Latitude, longitude | signed 32-bit, degrees x 1e7 | 0,0; or off the globe |
+| Altitude, height | unsigned 16-bit x 0.5 m - 1000 m | raw 0 |
+| Direction | raw degrees, + 180 when octet 1 bit 1 is set | 360 and over |
+| Ground speed | raw x 0.25 m/s; with octet 1 bit 0 set, raw x 0.75 + 63.75 m/s | 255 m/s and over |
+| Vertical speed | signed, x 0.5 m/s, up positive | beyond +-62 m/s |
+| Location time | tenths of a second after the UTC hour | over 36000 |
+| Area radius | raw x 10 m | none |
+| System timestamp | seconds since 2019-01-01 UTC | none |
+
+| Carrier | Framing |
+|---|---|
+| Bluetooth LE | service data UUID 0xFFFA, then app code 0x0D, a counter, and one message or pack |
+| Wi-Fi beacon | element 221, FA-0B-BC, type 0x0D, a counter, and one pack |
+
+## Bibliography
+
+The owner ruled on 2026-12-01 that builds do **not** read ASTM F3411,
+including copies a government hosts: this gist and these documents are
+what the decoder rests on. Accessed 2026-12-01.
+
+The owner also ruled that the decoder stays unconnected until the values
+that rest on FMT alone (the direction and speed scales, the BLE app code
+and counter, the beacon type and counter) have a second source. F3411
+cannot be that source; a known drone seen on the air can.
+
+Cited:
+
+- **FMT**: Mattbusel, *Remote ID byte layouts*, `docs/format.md` in
+  remoteid, commit 2179b2f. The layout document of an open
+  implementation; its code was not read. The repository dates from
+  2026-11-17.
+  <https://github.com/Mattbusel/remoteid/blob/2179b2f0e6874e6c9065f131445f14d48835959a/docs/format.md>
+- **ODID**: opendroneid, `libopendroneid/opendroneid.h` in
+  opendroneid-core-c, commit 9af94af. Byte-position comments,
+  enumerations and limits.
+  <https://github.com/opendroneid/opendroneid-core-c/blob/9af94af4f55e90636ddf6499ee20db629622e6f3/libopendroneid/opendroneid.h>
+- **MSG**: opendroneid, *OpenDroneID Message* 0.64.3, 2019 draft, in
+  specs, commit c4c8bb8. Cited only where FMT agrees.
+  <https://github.com/opendroneid/specs/blob/c4c8bb8f2a89bcd760b0bbda1c5840b73125b1fe/OpenDroneID_Message_0.64.3.pdf>
+- **MLIT**: Japan, MLIT Civil Aviation Bureau, Remote ID requirements,
+  figure 2. <https://www.mlit.go.jp/koku/content/001444589.pdf>
+- **SIG**: Bluetooth SIG, assigned numbers, `sdo_uuids.yaml`.
+  <https://bitbucket.org/bluetooth-SIG/public/src/main/assigned_numbers/uuids/sdo_uuids.yaml>
+- **IEEE**: IEEE Registration Authority, CID listing.
+  <https://standards-oui.ieee.org/cid/cid.txt>
+- **MAV**: MAVLink, `common.xml`, commit c3c725a.
+  <https://github.com/mavlink/mavlink/blob/c3c725aaabb0e10a363d432ade31a5b56ec7eb35/message_definitions/v1.0/common.xml>
+
+Seen while building and not cited: opendroneid-core-c `wifi.c` and
+`opendroneid.c` (no code copied); and web search results that quoted
+parts of F3411-19, including how direction is encoded.
+
+Not read: ASTM F3411, EN 4709-002.
+
+## Sources by field
 
 | Field | Octets | Source |
 |---|---|---|
