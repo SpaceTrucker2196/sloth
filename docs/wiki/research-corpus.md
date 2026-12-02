@@ -3,7 +3,7 @@
 **Issue:** [#73](https://github.com/SpaceTrucker2196/sloth/issues/73) ·
 **Built by:** `make research-index` · **Guard:** `tests/test_research_corpus.c`
 
-**Last updated**: 2026-11-25 (#249 follow-up: `research/papers/randomised-address-resolution.md`, the sweep's resolution of randomised addresses, no alert kind); 2026-11-16 (the gate compares `research.db` by content, since its header carries the SQLite version); 2026-11-11 (#192 I7: `research/adsb/multi-receiver-verification.md`, the basis of slothweb's fleet aircraft cross-check, no alert kind); 2026-11-09 (#187 S4: `research/papers/mbssid-per-bss-ie-variation.md` for `KARMA_AP`'s IE-fingerprint collapse — and a worked example of a document whose job is to say what its sources do *not* support); 2026-11-08 (#186: `research/adsb/emergency-squawks.md` for `ADSB_EMERGENCY`); 2026-11-03 (the four GNSS kinds landed: each document's `alert_kinds` uncommented); 2026-11-02 (four GNSS documents, kinds pending; the BLE device-class document, no alert kind); 2026-10-26 (the RSSI distance document, no alert kind); 2026-10-21 (#144 slice 4: three BLE documents); 2026-10-15 (#137: corpus opened as an untrusted database)
+**Last updated**: 2026-12-02 (#220: `research/tools/responder.md`, the note comparing the candidate rules for name-resolution poisoning, with `research/rfc/4795.md`, `1002.md`, `6762.md` and `research/mitre/T1557-001.md`, no alert kind); 2026-11-25 (#249 follow-up: `research/papers/randomised-address-resolution.md`, the sweep's resolution of randomised addresses, no alert kind); 2026-11-16 (the gate compares `research.db` by content, since its header carries the SQLite version); 2026-11-11 (#192 I7: `research/adsb/multi-receiver-verification.md`, the basis of slothweb's fleet aircraft cross-check, no alert kind); 2026-11-09 (#187 S4: `research/papers/mbssid-per-bss-ie-variation.md` for `KARMA_AP`'s IE-fingerprint collapse — and a worked example of a document whose job is to say what its sources do *not* support); 2026-11-08 (#186: `research/adsb/emergency-squawks.md` for `ADSB_EMERGENCY`); 2026-11-03 (the four GNSS kinds landed: each document's `alert_kinds` uncommented); 2026-11-02 (four GNSS documents, kinds pending; the BLE device-class document, no alert kind); 2026-10-26 (the RSSI distance document, no alert kind); 2026-10-21 (#144 slice 4: three BLE documents); 2026-10-15 (#137: corpus opened as an untrusted database)
 
 `agents/AGENTS.md` § Discipline says every detector names its basis. The
 citations exist — in issue bodies, wiki pages and the rule table — but
@@ -431,6 +431,22 @@ Its records and abstracts were checked; the full texts were not
 re-read, and it says which claims are its own reasoning. Its job is
 mostly to say why the techniques that *link* two addresses are not used
 for a baseline's identity. See [[sweep-session]] § 3.
+
+The name-resolution poisoning note (2026-12-02, #220, owner ruling
+2026-11-28: "a cited note goes into `research/` first") is
+`research/tools/responder.md`: what Responder (source read at 3.2.2.0),
+Inveigh (README only) and mitm6 (README and source) send, against what
+RFC 4795, RFC 1001 / 1002 and RFC 6762 let an honest host send
+(`research/rfc/4795.md`, `1002.md`, `6762.md`), ATT&CK T1557.001 with
+detection strategy DET0462 (`research/mitre/T1557-001.md`) and CISA
+AA23-278A and AA23-349A. It compares two separating rules, a count of
+distinct names answered and a mismatch with the responder's own name,
+says which thresholds have a source (the answer windows) and which do
+not (N and T), lists what only a capture can settle, and ends with the
+question for the owner. None of the five has `alert_kinds`: no rule
+exists, and none is built before the owner chooses. Microsoft's
+statements of Windows defaults and Inveigh's source were not read, and
+the note says so.
 
 The BLE Devices view's classes (2026-11-02) cite theirs in
 `research/bluetooth/ble-device-classes.md` — Celosia & Cunche 2020 and
