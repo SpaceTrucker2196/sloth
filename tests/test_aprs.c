@@ -965,7 +965,9 @@ static void test_freq_parse_and_mismatch(void) {
     ASSERT_EQ(aprs_freq_mismatch(144390000u + APRS_FREQ_TOL_HZ + 1, 144390000u), 1);
     ASSERT_EQ(aprs_freq_mismatch(144390000u - APRS_FREQ_TOL_HZ - 1, 144390000u), 1);
     ASSERT_EQ(aprs_freq_mismatch(144800000u, 144390000u), 1);
-    /* rx_fm's hardware tune (fs/4 above) is not what this compares. */
+    /* rx_fm's hardware tune is not what to declare: given here it
+     * reads as a mismatch. 144.894 MHz was the 24k chain's tune
+     * (2,016,000 S/s asked); the 25k recipe's is 144.890 (#210). */
     ASSERT_EQ(aprs_freq_mismatch(144894000u, 144390000u), 1);
 }
 

@@ -1,6 +1,6 @@
 ---
 name: aprs
-description: APRS stations — --aprs tails the packet log a local Dire Wolf decoder already writes, on the APRS channel of the region the GNSS fix is in (144.390 MHz in North America); --aprs-freq and the silent-decoder check; the sample-rate trap that makes an SDRplay front end demodulate hundreds of kHz off the channel while every process reports success (#210), its confirmed fix on sensor B, and the separate decode-collapse fault that fix exposed; the CSV parser, the station table and its one-hour expiry, the aprs sensor, sensor_health's aprs_* fields, the aprs_packet and change-only aprs_station records, sloth.db v13's aprs_stations / aprs_packets, and slothweb's APRS tab
+description: APRS stations — --aprs tails the packet log a local Dire Wolf decoder already writes, on the APRS channel of the region the GNSS fix is in (144.390 MHz in North America); --aprs-freq and the silent-decoder check; the sample-rate trap that makes an SDRplay front end demodulate hundreds of kHz off the channel while every process reports success (#210), the exact-rate recipe for it (rx_fm -s 25000 -m 1990000, -m being a local rx_tools patch), and sensor B's decode collapse, whose leading inferred cause is a lost digipeater path and not the rate; the CSV parser, the station table and its one-hour expiry, the aprs sensor, sensor_health's aprs_* fields, the aprs_packet and change-only aprs_station records, sloth.db v13's aprs_stations / aprs_packets, and slothweb's APRS tab
 type: reference
 ---
 
@@ -43,11 +43,21 @@ references: the Dire Wolf User Guide ("Logging") and `src/log.c`
 (APRS101.pdf) for the data type indicators (ch. 5), objects and items
 (ch. 11) and the symbol tables (ch. 20, appendix 2). § The sample-rate
 trap is from the sensor A and sensor B measurements recorded in #210 (the
-sensor B readings from its 2026-11-26 field report) — no file in this
+sensor B readings from its 2026-11-26 field report, and the
+2026-11-28 measurements and log review on that host) — no file in this
 repo runs, configures or describes `rx_fm`, so that section cites the
 issue and the hosts' own `aprs.service`, not the tree.
 
-**Last updated**: 2026-11-28 (#254 slice 1: § The frame decoders, new —
+**Last updated**: 2026-12-02 (#210, owner rulings 2026-11-28: the recipe
+is `rx_fm -s 25000 -m 1990000 | direwolf -r 25000`, 80 x 25000 = exactly
+2,000,000 S/s, 24,985 S/s measured out on sensor B; the 24k chain is
+kept as "worked, about 1% off" (84 x 24000 = 2,016,000 asked, 2,000,000
+delivered, about 4 kHz off the channel), and the sentence that called
+2,016,000 the device's native rate is withdrawn; `-m` is a local
+rx_tools patch, 2593196, not in upstream `rx_fm`; the gain/AGC
+explanation of sensor B's decode collapse is replaced by the 2026-11-08
+finding as the leading inferred cause; the collapse is tracked in host
+notes only); 2026-11-28 (#254 slice 1: § The frame decoders, new —
 pure AX.25 UI, AGW framing and APRS information-field decoders that
 nothing calls yet; `--aprs` is still file-only and item 6 below still
 holds); 2026-11-28 (#210: sensor B's `-m 2000000 -s 24000` chain
@@ -185,15 +195,17 @@ what `sensor_health`'s `loc_*` already carried.
 Hz. On the reference host that is `APRS_FREQ` in `/etc/default/aprs`
 (read by the host's own `aprs.service`, `rx_fm | direwolf`, which is not
 in this repo): pass the same number, e.g. `--aprs-freq 144390000`. It
-is **not** `rx_fm`'s reported hardware tune: that sits fs/4 above the
-target (2.016 MS/s / 4 = 504 kHz, so about 144.894 MHz for 144.390), so
-comparing it would flag a decoder whose configuration is right. But **an
-offset LO is not by itself evidence that the chain works**: #210 (below,
-§ The sample-rate trap) found `rx_fm` deriving that offset from a rate
-the device never delivered and demodulating 246 kHz off the channel, and
-the 144.894 MHz reading named here is sensor B's, read at the time as a
-benign fs/4 offset on a chain that has decoded nothing since
-2026-11-11. The declared-frequency check is a check of the operator's
+is **not** `rx_fm`'s reported hardware tune: that sits a quarter of the
+capture rate `rx_fm` asked for above the target (144.890 MHz for
+144.390 on the 2,000,000 S/s recipe below; 144.894 MHz on the older
+chain that asked for 2,016,000 S/s), so comparing it would flag a
+decoder whose configuration is right. But **an offset LO is not by
+itself evidence that the chain works**: #210 (below, § The sample-rate
+trap) found `rx_fm` deriving that offset from a rate the device never
+delivered and demodulating 246 kHz off the channel on sensor A, and
+sensor B's 144.894 MHz reading, taken at the time for a benign fs/4
+offset, was the same mismatch in small: about 4 kHz off the channel.
+The declared-frequency check is a check of the operator's
 *configuration*, not of the receive chain. When both are known and more than 6.25 kHz apart (half the
 narrowest 2 m channel spacing) `aprs_freq_mismatch` is 1 and slothweb
 says "frequency mismatch". sloth never changes the decoder's frequency
@@ -205,8 +217,9 @@ A decoder on the right channel can still demodulate the wrong
 frequency, because the front end computed its tuning from a sample rate
 the device never gave it. This is written down here because it is
 invisible from everything sloth can see: it took sensor A's APRS feed with
-no process reporting a fault, and it fits sensor B's silence since
-2026-11-11 as well.
+no process reporting a fault. Sensor B had the same mismatch in a small
+form (about 4 kHz, below); its loss of decodes has another leading
+cause (below).
 
 **Symptom.** `aprs_state` is `live`, the log is readable, and no packet
 ever arrives — then, six hours in, `aprs_silent` goes to 1 (§ Silent).
@@ -262,7 +275,10 @@ rate and compare it with the `-s` value it was given.
 a per cent or so. A rate off by an integer-ish factor is the signature
 of this fault — 43,478 / 22,050 ≈ 1.97, which is
 2,000,000 / 1,014,300 — and means the device kept its own rate and the
-LO offset is wrong by a quarter of the difference. Where a second
+LO offset is wrong by a quarter of the difference. A rate about 1%
+off is the same fault in small, not a pass (the 24k chain, below): the
+exact test is that `rx_fm`'s factor times `-s` is a rate the device
+gives. Where a second
 receiver exists (the NESDR above), the other check is to compare what
 Dire Wolf reports for one known local transmitter on each: a chain
 demodulating the wrong frequency reports no packet at all, not a weak
@@ -285,64 +301,83 @@ again silence rather than an error, and the only thing that would say
 so is `aprs_silent`, six hours later. Re-measure the output rate after
 any change to the SDR stack.
 
-**Sensor B's rate fix, confirmed working.** Sensor B's `aprs.service`
-pins the capture rate instead of trusting `-s` alone:
+**The recipe (sensor B's `aprs.service` since 2026-11-28).** Ask for a
+capture rate the device delivers exactly, so that the rate `rx_fm`
+computes with is the rate it gets:
+
+    rx_fm -d driver=sdrplay -a "Antenna A" -f 144390000 -M fm -s 25000 -m 1990000 -E dc -
+    direwolf -r 25000 -t 0 ...
+
+With `-m M`, the lowest capture rate it may ask for, `rx_fm` takes
+floor(M / s) + 1 as its capture factor.
+`-s 25000 -m 1990000` gives floor(79.6) + 1 = 80, and 80 × 25,000 =
+**2,000,000 S/s exactly**, the RSPdx-R2's own rate: the LO goes to
+144.890 MHz, the rotation is 500 kHz, and the two agree. Measured
+output on sensor B, 2026-11-28: **24,985 samples/s** against a declared
+25,000. `-m` is not the capture rate itself: `-s 25000 -m 2000000`
+gives a factor of 81 and asks for 2,025,000 S/s, which the device does
+not deliver. Pick `-m` just under the multiple wanted, and measure the
+output rate (above) after any change.
+
+**`-m` is a local patch.** It is commit 2593196 of the hosts' own
+rx_tools tree ("rx_fm: SDRplay capture rate (-m), clean shutdown").
+Upstream `rx_fm` has no `-m`. A host without the patch has the other
+front ends listed below, or sensor A's workaround above.
+
+**The 24k chain: worked, about 1% off.** Until 2026-11-28 sensor B ran
 
     rx_fm -d driver=sdrplay -a "Antenna A" -f 144390000 -M fm -s 24000 -m 2000000 -E dc -
     direwolf -r 24000 -t 0 ...
 
-`-m 2000000` asks the SDRplay driver for its native 2 MS/s outright (the
-first proper-fix option above: ask for a rate the device actually gives,
-then resample), so the LO offset it derives and the rate it rotates by
-agree — `rx_fm`'s own log shows `Sampling at 2016000 S/s` (the RSPdx-R2's
-true native rate, close to but not exactly 2 MS/s) and `Output at
-24000 Hz`, matching what Dire Wolf is told. Measured independently at
-Dire Wolf's stdin (`/proc/<pid>/io` `rchar` over 10 s, no second radio
-needed, same method as above): **23,756 samples/s** against a declared
-24,000 — within the rounding this fault's signature is nothing like.
-The #210 rate mismatch is gone on sensor B as of the measurement on
-2026-11-26. This recipe is preferred over sensor A's workaround above:
-it ties the LO offset and the resample to the same rate instead of
-compensating with two different ones, so it does not depend on the
-device continuing to misreport in exactly the way it does today.
+and this page named it the fix. By the rule above its factor is
+floor(83.3) + 1 = 84, so `rx_fm` asked for 84 × 24,000 = 2,016,000 S/s
+and set the LO 504 kHz up, at 144.894 MHz. Its log line `Sampling at
+2016000 S/s` is that request, not what the device did; this page
+called 2,016,000 the RSPdx-R2's native rate, and that was wrong. The
+device delivered 2,000,000 S/s. The output ran at 2,000,000 ÷ 84 =
+23,810 samples/s (**23,756 measured** at Dire Wolf's stdin,
+`/proc/<pid>/io` `rchar` over 10 s, 2026-11-26) against a declared
+24,000, and the rotation was 500 kHz against an LO offset of 504 kHz:
+it demodulated 144.394 MHz, **about 4 kHz above the channel**. That is
+inside what the FM demodulator and Dire Wolf tolerate, and the chain
+decoded thousands of packets a day in its good period. It is kept here
+as "worked, about 1% off", not as the recipe.
 
-**A fixed rate is not a fixed decode, and the two must not be
-conflated.** Sensor B's Dire Wolf decode count, read from its daily `-L`
-log and agreeing with `sloth-rf.db`'s `aprs_packets`, **collapsed** about
-2.5 hours after the rate fix went live and has stayed collapsed:
+**Sensor B's decode collapse is not this fault.** Decodes per day from
+its Dire Wolf `-L` logs: 1,767 / 4,845 / 1,526 on 2026-11-06 to 11-08,
+then 0 to 222 a day, and 0 to 2 a day from 11-20. The field report of
+2026-11-26 saw the last part of that:
 
 | front end | span | packets/day | Dire Wolf level |
 |---|---|---|---|
 | NESDR (`rtl_fm`) | 2026-11-16 to 11-19 | 182 / 222 / 138 | ~26 |
-| RSPdx-R2 (`rx_fm`, rate fixed) | first 2.5 h, 11-19 | 75 (≈30/h) | 73 |
+| RSPdx-R2 (`rx_fm`, 24k chain) | first 2.5 h, 11-19 | 75 (≈30/h) | 73 |
 | same, unchanged config | 11-20 to 11-25 | 2 / 1 / 0 / 2 / 0 / 1 | 66–77 |
 
-The Dire Wolf level on the few packets that do land is *higher* than the
-NESDR ever reported, so when a signal reaches the demodulator it reads
-strong — the fault is upstream of Dire Wolf, and nothing in
-`aprs.service`, `aprs-rx.conf` or the `rx_fm` invocation changed at the
-drop-off. That rules out the sample-rate trap a second time (a wrong LO
-reports nothing at any level, not a strong one). It looks like a
-front-end gain/AGC or antenna problem, not a demodulation one, but
-telling which from a log and `/proc` is past what this repo's own
-reading can do. **Sensor B's packet log is not "checked, decoding" by
-this fault's own standard** (a receive chain is checked against what it
-should hear, not against whether its rate is now correctly computed),
-so this page does not say so.
+A review of the host's logs on 2026-11-28 found:
 
-**The proper fix for the sample-rate trap itself is no longer open, on
-this evidence** (#210's original fault). The options were:
+- **Leading inferred cause, not a confirmed one.** Nearly all of the
+  good-period decodes came by way of one distant digipeater, and it
+  stopped being heard after an unclean power-off and antenna rework at
+  sensor B on 2026-11-08. The inference is from the timing: something
+  in the antenna path changed that day. No test has confirmed it. The
+  later steps in the table line up with the operator's own beacon
+  sessions.
+- **The rate is ruled out.** The same 24k chain, 4 kHz off, produced
+  the good-period decodes.
+- **The sweep time-share is ruled out.** `sloth-sdrsweep` takes the
+  radio from APRS for about a fifth of the time, and did so through the
+  good period as well.
+- **It is not AGC.** This page said the collapse looked like a
+  front-end gain/AGC or antenna problem. `rx_fm` runs the SDRplay with
+  its AGC off.
 
-- Ask for a rate the device provides natively and resample — confirmed
-  above for the RSPdx-R2 (`-m 2000000 -s 24000`, or
-  `rx_fm -s 2000000 -r 22050` with an explicit decimation chain) —
-  checking the actual output rate either way.
-- A different front end on SDRplay hosts: SoapySDR + `csdr`, or
-  GNU Radio.
-
-**What is still open is a second, different fault**: sensor B's gain,
-AGC or antenna path, found only because the rate fix let decode counts
-be compared honestly across the two front ends. Which front end runs on
+**Where this stands.** The sample-rate trap, #210's fault, has its
+recipe above, and the issue is ready to close (owner ruling,
+2026-11-28). The decode collapse is a matter of one host's antenna path
+and is tracked in that host's notes only, not in this repo and not in
+the issue. The other way out of the trap is a different front end on
+SDRplay hosts: SoapySDR + `csdr`, or GNU Radio. Which front end runs on
 a sensor, its gain setting and its unit files are the operator's call
 and not this repo's
 ([`agents/dark-factory.md`](../../agents/dark-factory.md) §4.3, actions

@@ -166,7 +166,9 @@ const char *aprs_region_name(int region);
 /* --aprs-freq HZ: what the decoder is configured for, in the 2 m band
  * (144..148 MHz), or 0. The CONFIGURED value (/etc/default/aprs's
  * APRS_FREQ on the reference host), not rx_fm's hardware tune, which
- * sits fs/4 above it and is normal. */
+ * sits a quarter of the capture rate it asked for above it. That
+ * offset does not show the chain is on the channel: the device may
+ * deliver another rate (#210, docs/wiki/aprs.md). */
 #define APRS_FREQ_MIN_HZ   144000000u
 #define APRS_FREQ_MAX_HZ   148000000u
 /* A declared frequency within this of the region's is the same channel.
