@@ -15,30 +15,30 @@ oui,vendor
 001247,Samsung
 001302,Intel
 001320,Intel
-001329,TP-Link
+001329,VSST
 001451,Apple
 00156D,Ubiquiti
 001599,Samsung
 0016CB,Apple
-001731,Atheros
+001731,ASUSTek
 0017C9,Samsung
 0017F2,Apple
-001A2B,Broadcom
+001A2B,Ayecom
 001A8A,Samsung
-001AEF,Qualcomm
+001AEF,Loopcomm
 001B21,Intel
 001B63,Apple
-001CA0,Netgear
+001CA0,Production Resource Group
 001CB3,Apple
 001CF0,D-Link
 001D25,Samsung
 001D4F,Apple
 001E52,Apple
-001EE5,Broadcom
+001EE5,Cisco-Linksys
 001F5B,Apple
 001FF3,Apple
 0021E9,Apple
-002214,Qualcomm
+002214,Rinnai
 002241,Apple
 002312,Apple
 002332,Apple
@@ -50,12 +50,12 @@ oui,vendor
 0025BC,Apple
 002608,Apple
 00264A,Apple
-0026B9,Apple
+0026B9,Dell
 0026BB,Apple
 002722,Ubiquiti
 003065,Apple
-009049,Netgear
-00904C,Broadcom
+009049,Entridia
+00904C,Epigram
 00C0CA,Alfa Network
 040CCE,Apple
 041552,Apple
@@ -89,7 +89,7 @@ oui,vendor
 840D8E,Espressif
 84F3EB,Espressif
 8CECB4,Intel
-904CE5,Netgear
+904CE5,Hon Hai
 9097D5,Espressif
 A020A6,Espressif
 A4CF12,Espressif
@@ -107,7 +107,7 @@ D8A01D,Espressif
 DC9FDB,Ubiquiti
 DCA632,Raspberry Pi
 E063DA,Ubiquiti
-E0D55E,TP-Link
+E0D55E,GIGA-BYTE
 E45F01,Raspberry Pi
 E8DB84,Espressif
 EC6260,Espressif

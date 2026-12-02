@@ -313,7 +313,7 @@ static void test_oui_alfa_resolves(void) {
      * neighbours: the entries either side of the new one still resolve. */
     uint8_t before[] = { 0x00, 0x90, 0x4c, 0x01, 0x02, 0x03 };
     uint8_t after[]  = { 0x04, 0x0c, 0xce, 0x01, 0x02, 0x03 };
-    ASSERT_STR(oui_lookup(before), "Broadcom");
+    ASSERT_STR(oui_lookup(before), "Epigram");
     ASSERT_STR(oui_lookup(after),  "Apple");
 }
 
