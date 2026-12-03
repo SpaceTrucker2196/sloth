@@ -41,6 +41,10 @@
  * ignored; the back-off not doubled, not capped, and not reset by a
  * frame; the next attempt not held to next_try_ms; close() on a zeroed
  * struct closing descriptor 0.
+ * Seen red again after the review of this file, which found two that
+ * the first form of these tests let through: rd_drain taking the
+ * parser's refusal as "read more" (`used <= 0` ends the loop), and the
+ * move of a partial tail to the front of the buffer taken out.
  * Not isolated: the connect timeout (APRS_AGW_RD_CONNECT_MS) needs a
  * peer that neither answers nor refuses, which loopback does not give;
  * the full-buffer branch in rd_drain cannot be reached; and the
@@ -332,7 +336,11 @@ static void test_reader_hands_on_raw_frames_only(void) {
 
 /* The stream arrives in any pieces: a header cut in two, data cut in
  * two, two frames and the start of a third in one write. A partial
- * frame is held, and nothing is delivered from a header alone. */
+ * frame is held, and nothing is delivered from a header alone. The
+ * third frame is cut past its header and its AX.25 addresses, inside
+ * the text: every frame here starts with the same bytes, so a tail cut
+ * any earlier would match what frame 1 left at the front of the buffer
+ * and would not show whether the tail was moved there. */
 static void test_reader_reassembles_split_frames(void) {
     int lfd, port = 0;
     uint8_t s[3 * 160];
@@ -354,13 +362,13 @@ static void test_reader_reassembles_split_frames(void) {
         ASSERT_EQ(g_got.calls, 0);
         ASSERT_EQ((long)g_r.n, 50);
         ASSERT_EQ(g_r.state, APRS_AGW_RD_CONNECTED);
-        srv_send(cfd, s + 50, a - 50 + b + 10);       /* 1 ends, 2, 3 begins */
+        srv_send(cfd, s + 50, a - 50 + b + 56);       /* 1 ends, 2, 3 begins */
         pump(4, POLLIN);
         ASSERT_EQ(g_got.calls, 2);
         ASSERT_STR(g_got.infos[0], ">first");
         ASSERT_STR(g_got.infos[1], ">second");
-        ASSERT_EQ((long)g_r.n, 10);
-        srv_send(cfd, s + a + b + 10, c - 10);
+        ASSERT_EQ((long)g_r.n, 56);
+        srv_send(cfd, s + a + b + 56, c - 56);
         pump(5, POLLIN);
         ASSERT_EQ(g_got.calls, 3);
         ASSERT_STR(g_got.infos[2], ">third");
@@ -373,7 +381,9 @@ static void test_reader_reassembles_split_frames(void) {
 
 /* A header claiming more than APRS_AGW_DATA_MAX drops the connection
  * from the header alone: the frame before it is delivered, nothing
- * after, and the server sees the close. */
+ * after, and the server sees the close. Only the 36 header bytes are
+ * sent, so the buffer is nowhere near full and the drop can only be
+ * the parser's refusal. */
 static void test_reader_drops_an_oversize_datalen(void) {
     int lfd, port = 0, eof = 0;
     uint8_t f[160], seen[8];
@@ -383,7 +393,8 @@ static void test_reader_drops_an_oversize_datalen(void) {
     ASSERT(cfd >= 0);
     if (cfd >= 0) {
         srv_send(cfd, f, k_frame(f, ">before"));
-        srv_send(cfd, f, agw_frame(f, 'K', NULL, APRS_AGW_DATA_MAX + 1));
+        (void)agw_frame(f, 'K', NULL, APRS_AGW_DATA_MAX + 1);
+        srv_send(cfd, f, APRS_AGW_HDR_LEN);           /* the header, no data */
         srv_send(cfd, f, k_frame(f, ">after"));
         ASSERT_EQ(pump(700, POLLIN), APRS_AGW_RD_DISCONNECTED);
         ASSERT_EQ(g_got.calls, 1);
