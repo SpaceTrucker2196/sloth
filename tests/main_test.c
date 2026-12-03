@@ -255,6 +255,7 @@ void run_probe_pnl_tests(void);
 void run_probe_hist_tests(void);          /* tests/test_probe_hist.c */
 void run_probe_feature_tests(void);       /* tests/test_probe_feature.c (#229) */
 void run_ssid_pattern_tests(void);        /* tests/test_ssid_pattern.c (#264) */
+void run_name_res_tests(void);            /* tests/test_name_res.c (#220) */
 void run_remote_id_tests(void);           /* tests/test_remote_id.c (#265) */
 void run_eapol_log_tests(void);
 void run_seqnum_track_tests(void);
@@ -495,6 +496,7 @@ int main(void) {
     run_probe_hist_tests();
     run_probe_feature_tests();
     run_ssid_pattern_tests();
+    run_name_res_tests();
     run_remote_id_tests();
     run_eapol_log_tests();
     run_seqnum_track_tests();

@@ -224,6 +224,7 @@ CORE_BASE_SRCS = \
        src/host_cache.c      \
        src/probe_pnl.c       \
        src/probe_feature.c   \
+       src/name_res.c        \
        src/ssid_pattern.c    \
        src/remote_id.c       \
        src/probe_hist.c      \
