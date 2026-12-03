@@ -66,7 +66,7 @@ and Mode S surveillance, whose example messages are the known-answer
 tests. ICAO Annex 10 Vol. IV and RTCA DO-260B were **not** read; what
 is said here of them comes through those two.
 
-**Last updated**: 2026-11-30 (sloth-mesh #15: slothweb's registry card shows every column sloth-comintd answers, on one route, stored nowhere; § slothweb); 2026-11-15 (#216, the cutover: `--adsb` is `sloth-rf`'s alone; `sloth-wifi` refuses it; the `[^]` terminal view and the interface strip's `adsb` token are gone); 2026-11-14 (the positions panel as an ATC-style radar scope centred on the sensor, shared with APRS through `web/ui/ppi.js`); 2026-11-12 (other sloth hosts' aircraft in the tab, grey, with the host named; [[fleet]] "The merged views"); 2026-11-11 (#192 I7: the owner's fleet compares its ADS-B receivers, `/api/fleet/aircraft`, [[fleet]]); 2026-11-09 (#186: `--adsb beast://`, the decoder's Beast output, decoded in sloth: CRC, ghost suppression, CPR, the TC 28 emergency word); 2026-11-09 (#186: `--adsb sbs://`, the decoder's SBS output, loopback, read-only; the `AF_INET` drop-in note); 2026-11-08 (#186: `ADSB_EMERGENCY`, flag only; slothweb's ADS-B tab marks an aircraft with an open one; the `packaging/` note on `/run/readsb`); 2026-11-07 (the `[^]` TUI aircraft view, the `adsb` health-strip token, and `gps_bearing_deg()` beside `gps_distance_m()`); 2026-11-05 (`--db`: schema v12, `adsb_aircraft` and `adsb_sightings`; slothweb's "aircraft seen" history and each aircraft's recorded track and altitude profile); 2026-11-05 (slothweb: the ADS-B tab and `/api/adsb`, `web/src/web_adsb.c`, `web/ui/adsb.js`); 2026-11-05 (review: a file already stale when first read is `stale` and takes no rows; the help names `beast://`); 2026-11-05 (slice 1 shipped: feed, state, JSONL).
+**Last updated**: 2026-12-02 (sloth-mesh #15, slice 2: slothweb's `/api/adsb/aircraft` gains `history`, the file's sightings of one address reduced, and the card a "recorded" section; § `--db`); 2026-11-30 (sloth-mesh #15: slothweb's registry card shows every column sloth-comintd answers, on one route, stored nowhere; § slothweb); 2026-11-15 (#216, the cutover: `--adsb` is `sloth-rf`'s alone; `sloth-wifi` refuses it; the `[^]` terminal view and the interface strip's `adsb` token are gone); 2026-11-14 (the positions panel as an ATC-style radar scope centred on the sensor, shared with APRS through `web/ui/ppi.js`); 2026-11-12 (other sloth hosts' aircraft in the tab, grey, with the host named; [[fleet]] "The merged views"); 2026-11-11 (#192 I7: the owner's fleet compares its ADS-B receivers, `/api/fleet/aircraft`, [[fleet]]); 2026-11-09 (#186: `--adsb beast://`, the decoder's Beast output, decoded in sloth: CRC, ghost suppression, CPR, the TC 28 emergency word); 2026-11-09 (#186: `--adsb sbs://`, the decoder's SBS output, loopback, read-only; the `AF_INET` drop-in note); 2026-11-08 (#186: `ADSB_EMERGENCY`, flag only; slothweb's ADS-B tab marks an aircraft with an open one; the `packaging/` note on `/run/readsb`); 2026-11-07 (the `[^]` TUI aircraft view, the `adsb` health-strip token, and `gps_bearing_deg()` beside `gps_distance_m()`); 2026-11-05 (`--db`: schema v12, `adsb_aircraft` and `adsb_sightings`; slothweb's "aircraft seen" history and each aircraft's recorded track and altitude profile); 2026-11-05 (slothweb: the ADS-B tab and `/api/adsb`, `web/src/web_adsb.c`, `web/ui/adsb.js`); 2026-11-05 (review: a file already stale when first read is `stale` and takes no rows; the help names `beast://`); 2026-11-05 (slice 1 shipped: feed, state, JSONL).
 
 **Which daemon (since the cutover, #216).** The ADS-B decoder source is **`sloth-rf`'s**:
 `--adsb` is its flag, and the reader, the table, the `adsb_aircraft` record,
@@ -585,12 +585,23 @@ slothweb reads them (`web/src/web_rfhist.c`, through the allow-list):
 in the window (7 days by default, up to 400; 100 a page; `q` a hex or
 callsign prefix, letters and digits only) and
 `/api/adsb/aircraft?hex=&days=` one aircraft's row and its sightings
-(at most 400, oldest first, compact rows named in `cols`). The ADS-B
+(at most 400, oldest first, compact rows named in `cols`), with a
+`history` member (sloth-mesh #15) that reduces every `adsb_sightings`
+row the file still holds of the address, whatever the window: how many
+(the newest 5000 are read, and `cut` says when there are more), the
+first and the last, the top altitude and ground speed, the RSSI range,
+how many carried a position or an emergency word other than `none`,
+and the newest 16 distinct callsigns and squawks, newest first, each
+with when it was first and last recorded and in how many sightings.
+It is `null` where the file has no `adsb_sightings`. The ADS-B
 tab shows the first as the "aircraft seen" table and the second in the
-detail panel: the inventory figures, every callsign and squawk it used,
-an altitude profile over time (emergencies ringed), and the recorded
+detail panel: the inventory figures, a "recorded" section drawn from
+`history` (only the fields the file has; folded past six rows), an
+altitude profile over time (emergencies ringed), and the recorded
 track dashed on the positions plot, also for an aircraft the decoder no
-longer lists. Monitor's and Hybrid's, as the live panel is.
+longer lists. The section is what the aircraft itself broadcast, as
+`--db` kept it: retention bounds it, and nothing of a registry is in
+it. Monitor's and Hybrid's, as the live panel is.
 
 ## The `[^]` TUI view (retired at the cutover, #216)
 
