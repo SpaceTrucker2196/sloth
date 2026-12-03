@@ -498,6 +498,33 @@ static void test_message_id_and_text_rules(void) {
     ASSERT_STR(g_m.id, "77");
 }
 
+/* The cut is at 67 exactly (APRS101 ch. 14): a 67-byte text is whole, a
+ * 68-byte one loses its last byte and nothing else. The body counts
+ * through the alphabet so a cut one byte early or late shows.
+ * (Seen red with the bound in src/aprs_ax25.c moved to 66 and to 68.) */
+static void test_message_text_boundary(void) {
+    char in[96], want[APRS_MSG_TEXT_MAX + 1];
+    memcpy(in, ":N0TEST   :", 11);
+    for (int i = 0; i < 68; i++) in[11 + i] = (char)('A' + i % 26);
+    memcpy(want, in + 11, APRS_MSG_TEXT_MAX);
+    want[APRS_MSG_TEXT_MAX] = '\0';
+
+    ASSERT_EQ(aprs_info_message_decode((const uint8_t *)in, 11 + 67, &g_m), 0);
+    ASSERT_EQ((int)strlen(g_m.text), 67);
+    ASSERT_STR(g_m.text, want);
+    ASSERT_EQ(aprs_info_message_decode((const uint8_t *)in, 11 + 68, &g_m), 0);
+    ASSERT_EQ((int)strlen(g_m.text), 67);
+    ASSERT_STR(g_m.text, want);
+    ASSERT_EQ(aprs_info_message_decode((const uint8_t *)in, 11 + 66, &g_m), 0);
+    ASSERT_EQ((int)strlen(g_m.text), 66);
+    ASSERT_EQ(strncmp(g_m.text, want, 66), 0);
+    /* The id after a 68-byte text is still read. */
+    memcpy(in + 11 + 68, "{9z", 3);
+    ASSERT_EQ(aprs_info_message_decode((const uint8_t *)in, 11 + 68 + 3, &g_m), 0);
+    ASSERT_STR(g_m.text, want);
+    ASSERT_STR(g_m.id, "9z");
+}
+
 static void test_message_rejects(void) {
     ASSERT_EQ(msg(":N0TEST   :ok"), 0);
     /* Another data type. */
@@ -779,6 +806,7 @@ void run_aprs_ax25_tests(void) {
     RUN_TEST(test_agw_only_builder_is_raw_monitor);
     RUN_TEST(test_message_forms);
     RUN_TEST(test_message_id_and_text_rules);
+    RUN_TEST(test_message_text_boundary);
     RUN_TEST(test_message_rejects);
     RUN_TEST(test_weather_full_report);
     RUN_TEST(test_weather_absent_and_special);

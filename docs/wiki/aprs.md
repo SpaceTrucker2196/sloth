@@ -37,7 +37,9 @@ appends in `jsonl_emit_sensor_health()`), `src/db.c` (`write_aprs()`),
 `tests/fuzz/fuzz_aprs_line.c`, `web/tests/test_aprs.c`; the frame
 decoders `src/aprs_ax25.h`, `src/aprs_ax25.c`, `tests/test_aprs_ax25.c`,
 `tests/fuzz/fuzz_aprs_ax25.c` (AX.25 2.2, the AGWPE socket interface,
-APRS101 ch. 3, 12, 14 and 17). Format
+APRS101 ch. 3, 12, 14 and 17); the AGW reader module
+`src/capture/aprs_agw_reader.h`, `src/capture/aprs_agw_reader.c`,
+`tests/test_aprs_agw_reader.c`. Format
 references: the Dire Wolf User Guide ("Logging") and `src/log.c`
 (wb2osz/direwolf, release 1.7); the APRS Protocol Reference 1.0.1
 (APRS101.pdf) for the data type indicators (ch. 5), objects and items
@@ -48,7 +50,11 @@ sensor B readings from its 2026-11-26 field report, and the
 repo runs, configures or describes `rx_fm`, so that section cites the
 issue and the hosts' own `aprs.service`, not the tree.
 
-**Last updated**: 2026-12-02 (#210, owner rulings 2026-11-28: the recipe
+**Last updated**: 2026-12-02 (#254 slice 2: § The AGW reader, new — a
+receive-only, loopback-only AGW socket client as a module that nothing
+calls; `--aprs` is still file-only and item 6 below still holds; the
+owner's rulings of 2026-11-30 recorded in § The frame decoders);
+2026-12-02 (#210, owner rulings 2026-11-28: the recipe
 is `rx_fm -s 25000 -m 1990000 | direwolf -r 25000`, 80 x 25000 = exactly
 2,000,000 S/s, 24,985 S/s measured out on sensor B; the 24k chain is
 kept as "worked, about 1% off" (84 x 24000 = 2,016,000 asked, 2,000,000
@@ -640,18 +646,50 @@ Tests: `tests/test_aprs_ax25.c`, hand-built frames with invented
 callsigns, each refusal seen red under a mutation of its guard;
 `tests/fuzz/fuzz_aprs_ax25.c`. No captured session.
 
-Open for the owner (#254) before anything is wired: whether the socket replaces
-the log or supplements it; whether an `agw://` source needs
-`--allow-active` and is refused under `--strict`; whether a message's
-text is stored at all or only its addressee and a count; loopback only;
-and enabling Dire Wolf's AGW port on a sensor, which is host
-configuration.
+Ruled by the owner on 2026-11-30 (#254), all before anything is wired:
+the socket supplements the log and does not replace it; an `agw://`
+source needs `--allow-active` and is refused under `--strict`; of a
+message only the addressee and a count are stored, never its text, and
+none goes in fleet output; loopback only; enabling Dire Wolf's AGW port
+on a sensor is host configuration with its own OK at the time. Still
+open: AGW rather than KISS, above.
+
+## The AGW reader (#254 slice 2)
+
+`src/capture/aprs_agw_reader.c` is the socket half: a TCP client of
+Dire Wolf's AGW port that asks for received raw frames and hands each
+`K` frame's AX.25 bytes to a callback. **It is a module and nothing
+calls it.** No flag configures it, no daemon loop steps it and no thread
+runs it; `tests/test_aprs_agw_reader.c` walks `src/` and fails if
+another file names its API. `--aprs` still reads the log and only the
+log, and item 6 of the seven questions is unchanged until the `agw://`
+source (slice 3) exists.
+
+| Property | How it holds |
+|---|---|
+| Receive-only | One 36-byte frame is written per connection, the `k` registration from `aprs_agw_build_raw_monitor()`, once. The file has one call that writes to a descriptor; the test's server sees those 36 bytes and then the close, and a source check fails on a second writer. |
+| Loopback only | The host is a numeric address in 127.0.0.0/8 or `::1`. A name, `0.0.0.0`, `::` and a v4-mapped address are refused at set-up with nothing opened, and the stored address is checked again before every connect. |
+| Non-blocking | The caller owns the clock: `aprs_agw_reader_step(reader, mono_ms)` does at most one connect attempt and eight reads, and never sleeps. |
+| Hostile stream | Frames are cut with `aprs_agw_frame_parse()`. A partial frame waits for the next read; a `DataLen` over 4096 drops the connection from the header alone. |
+| Back-off | A failed connect, a server that closes and a bad stream each wait before the next attempt: 2 s, doubled per failure to 60 s at most, back to 2 s once a whole frame has arrived. |
+
+States: `OFF` (never set up, or closed), `REFUSED` (the host was not
+loopback; no step leaves it), `DISCONNECTED`, `CONNECTING`, `CONNECTED`.
+Counters, plain fields on the reader and in no record yet: connects
+tried, made and failed, disconnects, bad streams, frames, raw frames,
+bytes in and out.
+
+Tests: a listener the test opens on 127.0.0.1 with a kernel-picked port,
+hand-built frames, invented callsigns. No connection to a Dire Wolf and
+no captured session. Each guard was seen red under a mutation, except
+the connect timeout (3 s), which loopback cannot produce.
 
 ## Pending
 
 A TUI view; objects and items as rows of their own; a `--aprs` source
 other than Dire Wolf's log (#254: the decoders are in, § The frame
-decoders; the reader is not).
+decoders, and so is the reader as a module, § The AGW reader; the
+`agw://` source that would use them is not).
 
 ## Related pages
 
