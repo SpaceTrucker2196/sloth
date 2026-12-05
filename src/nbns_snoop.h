@@ -18,6 +18,16 @@ int  nbns_snoop(const uint8_t *msg, int len, char *info, int infosz);
 int  nbns_snoop_at(const uint8_t *msg, int len, char *info, int infosz,
                    time_t now);
 
+/* Same as nbns_snoop() / nbns_snoop_at(), but also given the packet's
+ * source IP (the responder, for a NAME_QUERY response). Each resolved
+ * NB answer feeds (#220) name_res_feed(sender_ip, name, now) in
+ * addition to everything nbns_snoop_at() already does. sender_ip may
+ * be NULL, which behaves exactly like the plain entry points. */
+int  nbns_snoop_from(const char *sender_ip, const uint8_t *msg, int len,
+                     char *info, int infosz);
+int  nbns_snoop_from_at(const char *sender_ip, const uint8_t *msg, int len,
+                        char *info, int infosz, time_t now);
+
 /* Copy the current name table into state under lock. */
 void nbns_snapshot(sloth_state_t *s);
 

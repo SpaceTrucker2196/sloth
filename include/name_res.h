@@ -6,10 +6,15 @@
 
 /* Name-resolution poisoning: rule (a)'s counter (#220).
  *
- * NOTHING CALLS THIS MODULE. No switch, no alert kind, no capture
- * wiring, no call from either daemon — owner ruling 2026-11-28: "a pure
- * module first with no alert kind". It holds the one piece of the
- * detector the owner has since ruled on, 2026-12-02
+ * Fed from the capture path since the sender-IP-plumbing slice:
+ * nbns_snoop, mdns_snoop and llmnr_snoop each call name_res_feed()
+ * (name_res_feed.h, the one process-wide table) on a response that
+ * resolves a name. Still no ALERT_TYPE_*, no schema, no JSONL, no
+ * daemon switch and no view — nothing reads name_res_feed_count() yet,
+ * so data flows in and nowhere out. The owner ruling 2026-11-28 that
+ * started this module as "a pure module first with no alert kind"
+ * still holds for the alert itself; this module remains the one piece
+ * of the detector the owner has ruled on, 2026-12-02
  * (research/tools/responder.md): rule (a) fires, "one responder
  * answers N or more distinct names within T". Rule (b) (the answered
  * name differs from the responder's own known name) is a mark on top

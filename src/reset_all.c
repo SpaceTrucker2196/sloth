@@ -61,6 +61,7 @@
 #include "mdns_snoop.h"
 #include "mle.h"
 #include "mqtt_snoop.h"
+#include "name_res_feed.h"
 #include "nbns_snoop.h"
 #include "ndp_snoop.h"
 #include "lan_role.h"

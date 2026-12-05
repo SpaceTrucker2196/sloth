@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <time.h>
 #include "dns.h"
+#include "name_res_feed.h"
 
 /* Caller-owned result buffer for the dns.h lookups (#95). */
 static char nb_[DNS_NAME_MAX];
@@ -466,6 +467,57 @@ static void test_reserved_label_type_in_answer_name_refused(void) {
     ASSERT_EQ(0, s.nbns_count);
 }
 
+/* ── Feeds name_res (#220) via the _from entry points ───────────── */
+
+static void test_response_from_feeds_the_sender(void) {
+    reset();
+    name_res_feed_clear();
+    const uint8_t ip4[4] = {10, 0, 0, 66};
+    uint8_t       buf[128];
+    int           len = make_response("FILESERVER", 0x20, ip4, buf, sizeof(buf));
+    char          info[64] = "";
+    nbns_snoop_from_at("10.0.0.5", buf, len, info, sizeof(info), 1000);
+    ASSERT_EQ(1, name_res_feed_count("10.0.0.5", 1000));
+}
+
+static void test_response_without_sender_feeds_nothing(void) {
+    reset();
+    name_res_feed_clear();
+    const uint8_t ip4[4] = {10, 0, 0, 66};
+    uint8_t       buf[128];
+    int           len = make_response("FILESERVER", 0x20, ip4, buf, sizeof(buf));
+    char          info[64] = "";
+    /* The plain nbns_snoop() entry point knows no sender, so it must
+     * feed nothing even though the exact same response, through
+     * nbns_snoop_from(), does (the test above). */
+    nbns_snoop(buf, len, info, sizeof(info));
+    ASSERT_EQ(0, name_res_feed_count("10.0.0.5", 1000));
+}
+
+static void test_three_distinct_names_from_one_responder_reach_three(void) {
+    reset();
+    name_res_feed_clear();
+    const uint8_t ip4[4] = {10, 0, 0, 66};
+    const char   *names[] = {"FILESERVER", "PRINTER", "WPAD"};
+    for (int i = 0; i < 3; i++) {
+        uint8_t buf[128];
+        int     len = make_response(names[i], 0x20, ip4, buf, sizeof(buf));
+        char    info[64] = "";
+        nbns_snoop_from_at("10.0.0.5", buf, len, info, sizeof(info), 1000);
+    }
+    ASSERT_EQ(3, name_res_feed_count("10.0.0.5", 1000));
+}
+
+static void test_a_query_from_feeds_nothing(void) {
+    reset();
+    name_res_feed_clear();
+    uint8_t buf[64];
+    int     len = make_query("FILESERVER", 0x00, buf, sizeof(buf));
+    char    info[64] = "";
+    nbns_snoop_from_at("10.0.0.5", buf, len, info, sizeof(info), 1000);
+    ASSERT_EQ(0, name_res_feed_count("10.0.0.5", 1000));
+}
+
 void run_nbns_snoop_tests(void) {
     TEST_SUITE("nbns_snoop protocol");
     RUN_TEST(test_query_adds_entry);
@@ -493,4 +545,10 @@ void run_nbns_snoop_tests(void) {
     RUN_TEST(test_nbns_table_full_reclaims_stale_after_age);
     RUN_TEST(test_query_name_control_octets_marked);
     RUN_TEST(test_reserved_label_type_in_answer_name_refused);
+
+    TEST_SUITE("nbns_snoop feeds name_res (#220)");
+    RUN_TEST(test_response_from_feeds_the_sender);
+    RUN_TEST(test_response_without_sender_feeds_nothing);
+    RUN_TEST(test_three_distinct_names_from_one_responder_reach_three);
+    RUN_TEST(test_a_query_from_feeds_nothing);
 }

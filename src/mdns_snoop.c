@@ -12,6 +12,7 @@
 #include "stab.h"
 #include "dns_wire.h"
 #include "bytes.h"
+#include "name_res_feed.h"
 
 /* ── Internal state ──────────────────────────────────────── */
 
@@ -87,9 +88,11 @@ static mdns_service_t *find_or_create(const char *instance, time_t now) {
     return e;
 }
 
-/* Walk count RRs at msg[*off]; updates *off.  Returns services touched. */
-static int process_rrs(const uint8_t *msg, int len, int *off, int count,
-                       time_t now) {
+/* Walk count RRs at msg[*off]; updates *off.  Returns services touched.
+ * sender_ip, if not NULL, is the packet's source IP; each A/AAAA record
+ * feeds it to name_res_feed (#220) alongside the owner name. */
+static int process_rrs(const char *sender_ip, const uint8_t *msg, int len,
+                       int *off, int count, time_t now) {
     int updated = 0;
     for (int i = 0; i < count; i++) {
         char rname[256];
@@ -135,6 +138,7 @@ static int process_rrs(const uint8_t *msg, int len, int *off, int count,
             char ip[46];
             inet_ntop(AF_INET, &a, ip, sizeof(ip));
             dns_set_resolved(ip, rname);
+            if (sender_ip) name_res_feed(sender_ip, rname, now);
             /* fill ip in any service whose host matches this name */
             int cnt = stab_count(&g_svcs);
             for (int j = 0; j < cnt; j++) {
@@ -152,6 +156,7 @@ static int process_rrs(const uint8_t *msg, int len, int *off, int count,
             char ip[46];
             inet_ntop(AF_INET6, &a6, ip, sizeof(ip));
             dns_set_resolved(ip, rname);
+            if (sender_ip) name_res_feed(sender_ip, rname, now);
             int cnt = stab_count(&g_svcs);
             for (int j = 0; j < cnt; j++) {
                 mdns_service_t *sv = stab_at(&g_svcs, j);
@@ -170,7 +175,11 @@ static int process_rrs(const uint8_t *msg, int len, int *off, int count,
 
 /* ── Public API ──────────────────────────────────────────── */
 
-int mdns_snoop_at(const uint8_t *msg, int len, time_t now) {
+/* Core of mdns_snoop_at() / mdns_snoop_from_at(): sender_ip is the
+ * packet's source IP for the #220 feed, NULL for the plain entry
+ * points that do not know or care about it. */
+static int mdns_core(const char *sender_ip, const uint8_t *msg, int len,
+                     time_t now) {
     if (len < 12) return 0;
 
     int qdcount = (int)be16(msg + 4);
@@ -191,16 +200,29 @@ int mdns_snoop_at(const uint8_t *msg, int len, time_t now) {
 
     pthread_mutex_lock(&g_mu);
     int updated = 0;
-    updated += process_rrs(msg, len, &off, ancount, now);
-    updated += process_rrs(msg, len, &off, nscount, now);
-    updated += process_rrs(msg, len, &off, arcount, now);
+    updated += process_rrs(sender_ip, msg, len, &off, ancount, now);
+    updated += process_rrs(sender_ip, msg, len, &off, nscount, now);
+    updated += process_rrs(sender_ip, msg, len, &off, arcount, now);
     pthread_mutex_unlock(&g_mu);
 
     return updated;
 }
 
+int mdns_snoop_at(const uint8_t *msg, int len, time_t now) {
+    return mdns_core(NULL, msg, len, now);
+}
+
 int mdns_snoop(const uint8_t *msg, int len) {
     return mdns_snoop_at(msg, len, sloth_wall());
+}
+
+int mdns_snoop_from_at(const char *sender_ip, const uint8_t *msg, int len,
+                       time_t now) {
+    return mdns_core(sender_ip, msg, len, now);
+}
+
+int mdns_snoop_from(const char *sender_ip, const uint8_t *msg, int len) {
+    return mdns_snoop_from_at(sender_ip, msg, len, sloth_wall());
 }
 
 void mdns_snapshot(sloth_state_t *s) {

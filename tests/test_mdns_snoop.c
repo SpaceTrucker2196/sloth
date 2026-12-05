@@ -9,6 +9,7 @@
 #include <time.h>
 #include "views/mdns.h"
 #include "dns.h"
+#include "name_res_feed.h"
 
 /* Caller-owned result buffer for the dns.h lookups (#95). */
 static char nb_[DNS_NAME_MAX];
@@ -622,6 +623,82 @@ static void test_instance_control_octets_marked(void) {
     ASSERT_EQ(mdns_has_instance("cam??1"), 1);
 }
 
+/* ── Feeds name_res (#220) via the _from entry points ───────────── */
+
+/* A-record response for an arbitrary "host.local" name, built the same
+ * way build_ptr() above builds a PTR response. */
+static int build_a(uint8_t *out, const char *host, const uint8_t ip4[4]) {
+    int o = 0;
+    char buf[128];
+    snprintf(buf, sizeof(buf), "%s.local", host);
+    int hl = (int)strlen(buf);
+    const uint8_t hdr[12] = { 0x00,0x00, 0x84,0x00, 0x00,0x00, 0x00,0x01,
+                              0x00,0x00, 0x00,0x00 };
+    memcpy(out, hdr, 12); o = 12;
+    /* owner name, as length-prefixed labels, no compression */
+    char  tmp[128]; snprintf(tmp, sizeof(tmp), "%s", buf);
+    char *label = tmp;
+    while (label && *label) {
+        char *dot = strchr(label, '.');
+        if (dot) *dot = '\0';
+        int len = (int)strlen(label);
+        out[o++] = (uint8_t)len;
+        memcpy(out + o, label, (size_t)len); o += len;
+        label = dot ? dot + 1 : NULL;
+    }
+    out[o++] = 0x00;
+    (void)hl;
+    out[o++] = 0x00; out[o++] = 0x01;              /* A */
+    out[o++] = 0x00; out[o++] = 0x01;               /* IN */
+    out[o++] = 0x00; out[o++] = 0x00; out[o++] = 0x00; out[o++] = 0xF0;
+    out[o++] = 0x00; out[o++] = 0x04;               /* RDLENGTH */
+    memcpy(out + o, ip4, 4); o += 4;
+    return o;
+}
+
+static void test_a_from_feeds_the_sender(void) {
+    setup();
+    name_res_feed_clear();
+    const uint8_t ip4[4] = {192, 168, 1, 100};
+    uint8_t       buf[128];
+    int           n = build_a(buf, "mydevice", ip4);
+    mdns_snoop_from_at("10.0.0.5", buf, n, 1000);
+    ASSERT_EQ(1, name_res_feed_count("10.0.0.5", 1000));
+}
+
+static void test_a_without_sender_feeds_nothing(void) {
+    setup();
+    name_res_feed_clear();
+    /* The plain mdns_snoop() entry point knows no sender, so the exact
+     * same A record that feeds through mdns_snoop_from_at() (the test
+     * above) feeds nothing here. */
+    mdns_snoop(pkt_a, sizeof(pkt_a));
+    ASSERT_EQ(0, name_res_feed_count("10.0.0.5", 1000));
+}
+
+static void test_three_distinct_names_from_one_responder_reach_three(void) {
+    setup();
+    name_res_feed_clear();
+    const uint8_t ip4[4] = {192, 168, 1, 100};
+    const char   *hosts[] = {"mydevice", "printer", "fileserver"};
+    for (int i = 0; i < 3; i++) {
+        uint8_t buf[128];
+        int     n = build_a(buf, hosts[i], ip4);
+        mdns_snoop_from_at("10.0.0.5", buf, n, 1000);
+    }
+    ASSERT_EQ(3, name_res_feed_count("10.0.0.5", 1000));
+}
+
+/* PTR/SRV (service names) never reach name_res: only A/AAAA address
+ * answers count toward rule (a) (research/tools/responder.md: "counting
+ * only address answers (A, AAAA, NB)"). */
+static void test_ptr_from_feeds_nothing(void) {
+    setup();
+    name_res_feed_clear();
+    mdns_snoop_from_at("10.0.0.5", pkt_ptr, sizeof(pkt_ptr), 1000);
+    ASSERT_EQ(0, name_res_feed_count("10.0.0.5", 1000));
+}
+
 void run_mdns_snoop_tests(void) {
     printf("\n--- mDNS snoop ---\n");
     RUN_TEST(test_too_short);
@@ -658,4 +735,10 @@ void run_mdns_snoop_tests(void) {
     RUN_TEST(test_mdns_long_instance_name_dedups_to_one_row);
     RUN_TEST(test_mdns_snoop_stamps_wall_clock);
     RUN_TEST(test_instance_control_octets_marked);
+
+    printf("\n--- mDNS snoop feeds name_res (#220) ---\n");
+    RUN_TEST(test_a_from_feeds_the_sender);
+    RUN_TEST(test_a_without_sender_feeds_nothing);
+    RUN_TEST(test_three_distinct_names_from_one_responder_reach_three);
+    RUN_TEST(test_ptr_from_feeds_nothing);
 }

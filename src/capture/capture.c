@@ -493,6 +493,7 @@ const char *capture_scope_reason(capture_scope_t v) {
 #include "sni_snoop.h"
 #include "mdns_snoop.h"
 #include "nbns_snoop.h"
+#include "llmnr_snoop.h"
 #include "dhcp_snoop.h"
 #include "lan_role.h"
 #include "ndp_snoop.h"
@@ -813,11 +814,15 @@ static void decode_udp(const uint8_t *tp, int tlen, packet_info_t *pkt) {
                               dqe.answer, sloth_wall());
         }
     } else if (port_is(pkt, 5353)) {
-        mdns_snoop(pay, pay_len);
+        mdns_snoop_from(pkt->src, pay, pay_len);
         snprintf(pkt->info, sizeof(pkt->info), "mDNS");
     } else if (port_is(pkt, 137)) {
-        if (!nbns_snoop(pay, pay_len, pkt->info, sizeof(pkt->info)))
+        if (!nbns_snoop_from(pkt->src, pay, pay_len, pkt->info, sizeof(pkt->info)))
             snprintf(pkt->info, sizeof(pkt->info), "NBNS");
+    } else if (port_is(pkt, 5355)) {
+        /* RFC 4795 (LLMNR) — #220's third responder-name source. */
+        if (!llmnr_snoop_from(pkt->src, pay, pay_len, pkt->info, sizeof(pkt->info)))
+            snprintf(pkt->info, sizeof(pkt->info), "LLMNR");
     } else if (port_is(pkt, 67) || port_is(pkt, 68)) {
         if (!dhcp_snoop(pkt->src, pkt->src_port, pay, pay_len,
                         pkt->info, sizeof(pkt->info)))

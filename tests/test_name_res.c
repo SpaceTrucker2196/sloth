@@ -1,7 +1,5 @@
-#include <dirent.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include "runner.h"
 #include "name_res.h"
@@ -234,71 +232,6 @@ static void test_a_full_responder_table_evicts_the_oldest_responder(void) {
     ASSERT_EQ(name_res_distinct_count(&t, "10.1.0.2", 0, 0), 1);    /* untouched */
 }
 
-/* ── Wired to nothing ──────────────────────────────────────────── */
-
-static int file_names(const char *path, const char *needle) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return 0;
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    char *b = sz >= 0 ? malloc((size_t)sz + 1) : NULL;
-    int hit = 0;
-    if (b) {
-        size_t got = fread(b, 1, (size_t)sz, f);
-        b[got] = '\0';
-        hit = strstr(b, needle) != NULL;
-        free(b);
-    }
-    fclose(f);
-    return hit;
-}
-
-/* Slice 1 is the counter alone (owner ruling 2026-11-28: "a pure module
- * first with no alert kind"). No file under src/ or include/ other than
- * its own two names a name_res_ symbol or includes its header: no
- * switch, no fire(), no ALERT_TYPE_NR_POISON. The slice that wires it
- * removes this test.
- * (Seen red with a scratch file src/zz_mut.c holding one line,
- * `#include "name_res.h"`, and again with one holding a comment that
- * names name_res_distinct_count.) */
-static void test_nothing_calls_the_module(void) {
-    static const char *const dirs[] = {
-        "include", "src", "src/capture", "src/rf", "src/platform",
-        "src/alerts", "src/views"
-    };
-    int files = 0, hits = 0, own = 0;
-    for (size_t d = 0; d < sizeof(dirs) / sizeof(dirs[0]); d++) {
-        DIR *dir = opendir(dirs[d]);
-        if (!dir) continue;
-        struct dirent *de;
-        while ((de = readdir(dir)) != NULL) {
-            size_t n = strlen(de->d_name);
-            if (n < 3 || (strcmp(de->d_name + n - 2, ".c") != 0 &&
-                          strcmp(de->d_name + n - 2, ".h") != 0 &&
-                          (n < 5 || strcmp(de->d_name + n - 4, ".def") != 0)))
-                continue;
-            char path[512];
-            snprintf(path, sizeof(path), "%s/%s", dirs[d], de->d_name);
-            files++;
-            if (strcmp(path, "src/name_res.c") == 0 ||
-                strcmp(path, "include/name_res.h") == 0) {
-                own++;
-                continue;
-            }
-            if (file_names(path, "name_res_") || file_names(path, "NAME_RES_") ||
-                file_names(path, "name_res.h")) {
-                fprintf(stderr, "    %s names the name_res module\n", path);
-                hits++;
-            }
-        }
-        closedir(dir);
-    }
-    ASSERT_EQ(own, 2);          /* the walk reached the module itself */
-    ASSERT_GT(files, 300);
-    ASSERT_EQ(hits, 0);
-}
-
 void run_name_res_tests(void) {
     TEST_SUITE("name_res: folding");
     RUN_TEST(test_fold_lowercases_and_takes_first_label);
@@ -324,7 +257,4 @@ void run_name_res_tests(void) {
     TEST_SUITE("name_res: bounded growth");
     RUN_TEST(test_a_full_name_table_evicts_the_oldest_name);
     RUN_TEST(test_a_full_responder_table_evicts_the_oldest_responder);
-
-    TEST_SUITE("name_res: wired to nothing");
-    RUN_TEST(test_nothing_calls_the_module);
 }

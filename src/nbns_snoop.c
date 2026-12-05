@@ -12,6 +12,7 @@
 #include "stab.h"
 #include "dns_wire.h"
 #include "bytes.h"
+#include "name_res_feed.h"
 
 /* ── Internal table ──────────────────────────────────────── */
 
@@ -67,8 +68,11 @@ static nbns_name_t *find_or_create(const char *name, uint8_t sfx, time_t now) {
 
 /* ── Public API ──────────────────────────────────────────── */
 
-int nbns_snoop_at(const uint8_t *msg, int len, char *info, int infosz,
-                  time_t now) {
+/* Core of nbns_snoop_at() / nbns_snoop_from_at(): sender_ip is the
+ * packet's source IP for the #220 feed, NULL for the plain entry
+ * points that do not know or care about it. */
+static int nbns_core(const char *sender_ip, const uint8_t *msg, int len,
+                     char *info, int infosz, time_t now) {
     if (len < 12) return 0;
 
     uint16_t flags   = be16(msg + 2);
@@ -138,6 +142,7 @@ int nbns_snoop_at(const uint8_t *msg, int len, char *info, int infosz,
             pthread_mutex_unlock(&g_mu);
             if (ip[0]) {
                 dns_set_resolved(ip, name);
+                if (sender_ip) name_res_feed(sender_ip, name, now);
                 if (info && infosz > 0)
                     snprintf(info, (size_t)infosz,
                              "NBNS %s -> %s", name, ip);
@@ -150,8 +155,23 @@ int nbns_snoop_at(const uint8_t *msg, int len, char *info, int infosz,
     return (info && info[0]) ? 1 : 0;
 }
 
+int nbns_snoop_at(const uint8_t *msg, int len, char *info, int infosz,
+                  time_t now) {
+    return nbns_core(NULL, msg, len, info, infosz, now);
+}
+
 int nbns_snoop(const uint8_t *msg, int len, char *info, int infosz) {
     return nbns_snoop_at(msg, len, info, infosz, sloth_wall());
+}
+
+int nbns_snoop_from_at(const char *sender_ip, const uint8_t *msg, int len,
+                       char *info, int infosz, time_t now) {
+    return nbns_core(sender_ip, msg, len, info, infosz, now);
+}
+
+int nbns_snoop_from(const char *sender_ip, const uint8_t *msg, int len,
+                    char *info, int infosz) {
+    return nbns_snoop_from_at(sender_ip, msg, len, info, infosz, sloth_wall());
 }
 
 void nbns_snapshot(sloth_state_t *s) {

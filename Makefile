@@ -102,6 +102,7 @@ CORE_BASE_SRCS = \
        src/views/arp.c     \
        src/mdns_snoop.c    \
        src/nbns_snoop.c    \
+       src/llmnr_snoop.c   \
        src/dhcp_snoop.c    \
        src/ndp_snoop.c     \
        src/smb_snoop.c     \
@@ -225,6 +226,7 @@ CORE_BASE_SRCS = \
        src/probe_pnl.c       \
        src/probe_feature.c   \
        src/name_res.c        \
+       src/name_res_feed.c   \
        src/ssid_pattern.c    \
        src/remote_id.c       \
        src/probe_hist.c      \

@@ -90,6 +90,7 @@
     X(mon_radios_reset) \
     X(mon_radio0_freq_reset) \
     X(mqtt_snoop_clear) \
+    X(name_res_feed_clear) \
     X(nbns_clear) \
     X(ndp_snoop_clear) \
     X(ntp_log_clear) \

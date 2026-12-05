@@ -200,18 +200,25 @@ answers mDNS by unicast too.
 
 | state | holds | gap for these rules |
 |---|---|---|
-| `nbns_snoop` | 64 names with the address an NB response gave, 3600 s age-out | no sender; a response overwrites the name's address |
-| `mdns_snoop` | 64 services, and host name to address from A / AAAA records | no sender; no query and answer pairing |
+| `nbns_snoop` | 64 names with the address an NB response gave, 3600 s age-out | a response overwrites the name's address |
+| `mdns_snoop` | 64 services, and host name to address from A / AAAA records | no query and answer pairing |
 | `dhcp_events` | 128 rows of MAC, address, host name (option 12), server identifier | the name is the client's claim; absent for static hosts |
 | `lan_role` | 32 addresses seen answering DHCP or DNS | by address, not MAC |
 
-There is no LLMNR parser: UDP 5355 is not dispatched. Neither snooper
-is given the packet's source, so neither rule can be evaluated from
-today's tables alone, and both need the same new input: who sent the
-answer, and to which earlier query. One existing effect matters to rule
-(b): an NB or mDNS address answer is written into the name tables and
-the DNS cache as received, so the responder's "known name" must be read
-before the answer under test is recorded, or a poisoner names itself.
+**Closed** (sender-IP-plumbing slice, after this note): `nbns_snoop`
+and `mdns_snoop` each gained a `_from` / `_from_at` entry point that
+also takes the packet's source IP, and a new `llmnr_snoop` parses
+UDP 5355 the same way (RFC 4795 §2.1 reuses the DNS wire shape).
+`src/capture/capture.c`'s `decode_udp()` now calls all three with
+`pkt->src`, and each NB / A / AAAA address answer feeds
+`name_res_feed(sender_ip, name, now)` (`src/name_res_feed.c`), the
+process-wide instance of rule (a)'s own `name_res.c` table at the fixed
+window this note proposed, T = 900 s. Still nothing reads the count:
+no `ALERT_TYPE_NR_POISON`, no schema, no JSONL. One effect from above
+still applies unchanged for a future rule (b): an NB or mDNS address
+answer is written into the name tables and the DNS cache as received,
+so the responder's "known name" must still be read before the answer
+under test is recorded, or a poisoner names itself.
 
 Rule (a) needs nothing further. Rule (b) needs the DHCP host name or an
 earlier mDNS announcement for the responder, and a comparison that
