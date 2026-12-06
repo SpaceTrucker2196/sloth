@@ -3778,6 +3778,16 @@ int db_compact_alerts(const char *src, const char *dst,
     memset(out, 0, sizeof(*out));
     out->rows_before = out->rows_after = out->keys = -1;
     if (!src || !src[0] || !dst || !dst[0]) return -1;
+#ifdef __APPLE__
+    /* Left out on macOS (owner ruling 2026-12-06). The copy below is a
+     * VACUUM INTO a DST this function has just created, exclusively and
+     * 0600, and macOS's system sqlite refuses VACUUM INTO any file that
+     * exists, empty or not. Said here, before anything is created,
+     * rather than as that library's "output file already exists". */
+    fprintf(stderr, "sloth: --db-compact-alerts is not available on macOS;"
+            " run it on Linux, on a copy of the database\n");
+    return -1;
+#endif
     if (g_db) {
         fprintf(stderr, "sloth: --db-compact-alerts runs offline, without"
                 " --db\n");

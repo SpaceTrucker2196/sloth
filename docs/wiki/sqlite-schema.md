@@ -1062,6 +1062,11 @@ offline copy the operator runs and then decides what to do with:
 sloth --db-compact-alerts data/sloth.db data/sloth-compact.db
 ```
 
+Not available on macOS: the command says so and exits 1 having created
+nothing. The copy is a `VACUUM INTO` a DST that sloth creates first
+(exclusively, 0600), and macOS's system sqlite refuses `VACUUM INTO` any
+existing file. Run it on Linux, on a copy of the database.
+
 - SRC is opened **immutable** (`file:SRC?mode=ro&immutable=1`) and
   nothing is written to it or beside it — not even the `-shm` and empty
   `-wal` a plain read-only open of a WAL-mode file creates and leaves.
