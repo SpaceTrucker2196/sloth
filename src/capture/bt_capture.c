@@ -75,6 +75,9 @@ static void *bt_capture_thread(void *arg) {
     }
     static uint8_t buf[4096];
     int end_state = BT_CAP_STOPPED;
+#ifndef __linux__
+    int had_data = 0;
+#endif
     while (capture_run_flag_get(&g_running)) {
         struct pollfd pfd = { fd, POLLIN, 0 };
         int r = poll(&pfd, 1, BTCAP_POLL_MS);
@@ -84,7 +87,16 @@ static void *bt_capture_thread(void *arg) {
             end_state = -1;
             break;
         }
+#ifdef __linux__
         if (r == 0) continue;
+#else
+        /* macOS never wakes poll(2) for a FIFO whose writer has gone,
+         * so once a writer has been heard from, a quiet interval is
+         * followed by a read: 0 is the end of the stream and EAGAIN is
+         * a writer with nothing to say. Before the first data a read
+         * returns 0 with no writer at all, so it is not asked. */
+        if (r == 0 && !had_data) continue;
+#endif
         /* Linux reports POLLHUP on a FIFO only once a writer has come
          * and gone, so before the first writer this waits rather than
          * reading the 0 a writerless FIFO returns. */
@@ -97,6 +109,9 @@ static void *bt_capture_thread(void *arg) {
             break;
         }
         if (n == 0) { end_state = BT_CAP_EOF; break; }
+#ifndef __linux__
+        had_data = 1;
+#endif
         if (!bt_stream_feed(&g_stream, buf, (size_t)n, sloth_wall())) {
             end_state = -1;   /* refused or corrupt: already published */
             break;

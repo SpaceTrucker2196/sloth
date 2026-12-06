@@ -5898,6 +5898,43 @@ static void write_churned_src(void) {
     chmod(g_cmp_src, 0600);
 }
 
+/* 1 when the loaded sqlite lets VACUUM INTO fill a file that exists
+ * and is empty, as sqlite.org's does. db_compact_alerts() creates DST
+ * itself, exclusively and 0600, before sqlite sees the name, and
+ * depends on that. macOS's system sqlite refuses any existing file
+ * ("output file already exists"), so the command cannot work with it;
+ * the tests below then hold only that it fails cleanly. */
+static int sqlite_vacuums_into_an_empty_file(void) {
+    char p[TEST_TMP_MAX + 16];
+    snprintf(p, sizeof(p), "%s.vprobe", db_path);
+    unlink(p);
+    FILE *fp = fopen(p, "wb");
+    if (fp) fclose(fp);
+    sqlite3 *h = NULL;
+    int ok = 0;
+    if (sqlite3_open(":memory:", &h) == SQLITE_OK) {
+        sqlite3_stmt *st = NULL;
+        if (sqlite3_prepare_v2(h, "VACUUM INTO ?1", -1, &st, NULL) == SQLITE_OK) {
+            sqlite3_bind_text(st, 1, p, -1, SQLITE_STATIC);
+            ok = sqlite3_step(st) == SQLITE_DONE;
+        }
+        sqlite3_finalize(st);
+    }
+    sqlite3_close(h);
+    unlink(p);
+    return ok;
+}
+
+/* The refusal such a library gets: -1, and no DST left behind. */
+static void compact_fails_cleanly(void) {
+    ASSERT_EQ(db_compact_alerts(g_cmp_src, g_cmp_dst, NULL), -1);
+    ASSERT(access(g_cmp_dst, F_OK) != 0);
+    printf("  [note] this sqlite refuses VACUUM INTO an existing empty file;"
+           " compaction not run\n");
+    cmp_unlink(g_cmp_src);
+    cmp_unlink(g_cmp_dst);
+}
+
 /* The owner's table shape at the owner's scale: 900,000 rows, folded
  * to one per key in a copy, with SRC byte-for-byte what it was and a
  * second run refused because DST now exists. The folded row is checked
@@ -5914,6 +5951,11 @@ static void test_compact_alerts_900k_rows(void) {
     size_t n0 = 0, n1 = 0;
     unsigned char *before = slurp(g_cmp_src, &n0);
     ASSERT(before != NULL);
+    if (!sqlite_vacuums_into_an_empty_file()) {
+        free(before);
+        compact_fails_cleanly();
+        return;
+    }
 
     db_compact_stats_t st;
     ASSERT_EQ(db_compact_alerts(g_cmp_src, g_cmp_dst, &st), 0);
@@ -6007,6 +6049,10 @@ static void test_compact_refuses_an_uncheckpointed_src(void) {
     ASSERT_EQ(sqlite3_exec(h, "PRAGMA wal_checkpoint(TRUNCATE);", NULL, NULL,
                            NULL), SQLITE_OK);
     sqlite3_close(h);
+    if (!sqlite_vacuums_into_an_empty_file()) {
+        compact_fails_cleanly();
+        return;
+    }
     db_compact_stats_t st;
     ASSERT_EQ(db_compact_alerts(g_cmp_src, g_cmp_dst, &st), 0);
     ASSERT_EQ(st.rows_before, 3000 + 4);    /* write_v7_file()'s four */

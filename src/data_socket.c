@@ -235,6 +235,15 @@ static void peer_identify(int fd, ds_peer_t *p) {
             p->kind = DS_PEER_UID;
             p->id   = (uint32_t)cr.uid;
         }
+#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || \
+      defined(__NetBSD__) || defined(__DragonFly__)
+        /* No SO_PEERCRED here; getpeereid(3) is the same question. */
+        uid_t uid;
+        gid_t gid;
+        if (getpeereid(fd, &uid, &gid) == 0) {
+            p->kind = DS_PEER_UID;
+            p->id   = (uint32_t)uid;
+        }
 #endif
         return;
     }

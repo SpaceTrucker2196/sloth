@@ -1257,11 +1257,24 @@ static void test_accepted_clients_are_cloexec(void) {
 static int socket_seen_n;
 static int socket_seen_cloexec;
 static int socket_seen_nonblock;
+static int socket_seen_last = -1;     /* the newest fd the seam returned */
+
+/* Where the flags are set. Linux sets them in the socket(2) call, which
+ * is what the seam below can see. Elsewhere there are no such type
+ * flags and data_socket.c sets them with fcntl(2) once the seam has
+ * returned, so the seam sees a bare descriptor and the flags are read
+ * off the descriptor afterwards instead. */
+#ifdef __linux__
+#define SEAM_SEES_FLAGS 1
+#else
+#define SEAM_SEES_FLAGS 0
+#endif
 
 static int record_cloexec_socket(int domain, int type, int protocol) {
     int fd = socket(domain, type, protocol);
     if (fd < 0) return fd;
     socket_seen_n++;
+    socket_seen_last = fd;
     int fdfl = fcntl(fd, F_GETFD);
     if (fdfl >= 0 && (fdfl & FD_CLOEXEC)) socket_seen_cloexec++;
     int fl = fcntl(fd, F_GETFL, 0);
@@ -1291,7 +1304,9 @@ static void test_stale_socket_probe_is_cloexec(void) {
     data_socket_test_set_socket_fn(NULL);
 
     ASSERT_EQ(socket_seen_n, 1);              /* the probe, and only it */
-    ASSERT_EQ(socket_seen_cloexec, 1);
+    /* The probe is closed inside init, so off Linux there is nothing
+     * left to read its flags from. */
+    ASSERT_EQ(socket_seen_cloexec, SEAM_SEES_FLAGS ? 1 : 0);
     ASSERT_EQ(socket_seen_nonblock, 0);
 
     close(live);
@@ -1322,8 +1337,16 @@ static void test_probe_and_listener_differ_only_in_nonblock(void) {
     data_socket_test_set_socket_fn(NULL);
 
     ASSERT_EQ(socket_seen_n, 2);
-    ASSERT_EQ(socket_seen_cloexec, 2);
-    ASSERT_EQ(socket_seen_nonblock, 1);
+    if (SEAM_SEES_FLAGS) {
+        ASSERT_EQ(socket_seen_cloexec, 2);
+        ASSERT_EQ(socket_seen_nonblock, 1);
+    } else {
+        /* The listener is the second fd and is still open. */
+        int fdfl = fcntl(socket_seen_last, F_GETFD);
+        int fl = fcntl(socket_seen_last, F_GETFL, 0);
+        ASSERT(fdfl >= 0 && (fdfl & FD_CLOEXEC));
+        ASSERT(fl >= 0 && (fl & O_NONBLOCK));
+    }
 
     data_socket_cleanup();
 }

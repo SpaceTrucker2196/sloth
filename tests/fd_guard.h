@@ -34,6 +34,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -122,6 +123,14 @@ static inline const char *fdg_name(int fd, char *buf, size_t sz) {
     buf[0] = '\0';
     snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
     ssize_t n = readlink(link, buf, sz - 1);
+#ifdef F_GETPATH
+    /* macOS has no /proc and asks the descriptor itself. */
+    char path[PATH_MAX];
+    if (n < 0 && fcntl(fd, F_GETPATH, path) == 0) {
+        snprintf(buf, sz, "%s", path);
+        return buf;
+    }
+#endif
     if (n < 0) return "";
     buf[n] = '\0';
     return buf;

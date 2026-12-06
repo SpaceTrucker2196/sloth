@@ -827,6 +827,10 @@ static void test_run_writes_and_never_accepts(void) {
 static void test_run_group_dir(void) {
     char dir[TEST_TMP_MAX] = "";
     ASSERT(mkdtemp(test_tmp_tpl(dir, sizeof(dir), "sloth_sweepgrp_XXXXXX")) != NULL);
+    /* BSD and macOS give a new directory its parent's group, not the
+     * process's; put it in the group this test stands on. A no-op on
+     * Linux, where it is already there. */
+    ASSERT_EQ(chown(dir, (uid_t)-1, getegid()), 0);
     char gname[32];
     snprintf(gname, sizeof(gname), "%lu", (unsigned long)getegid());
     sweep_group_t g;

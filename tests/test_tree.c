@@ -276,7 +276,11 @@ void run_tree_tests(void) {
     RUN_TEST(test_tree_draw_single);
     RUN_TEST(test_tree_draw_multiple_roots);
     RUN_TEST(test_tree_draw_unresolved);
+#ifdef PLATFORM_LINUX   /* parent PIDs come from /proc: views/procs.c, Linux only */
     RUN_TEST(test_tree_real_parent_child);
+#else
+    (void)test_tree_real_parent_child;
+#endif
 
     TEST_SUITE("tree/nav");
     RUN_TEST(test_tree_nav_down);
@@ -288,7 +292,11 @@ void run_tree_tests(void) {
     TEST_SUITE("tree/enter");
     RUN_TEST(test_tree_enter_leaf_opens_detail);
     RUN_TEST(test_tree_enter_unresolved_no_detail);
+#ifdef PLATFORM_LINUX   /* parent PIDs come from /proc: views/procs.c, Linux only */
     RUN_TEST(test_tree_enter_real_child_folds);
+#else
+    (void)test_tree_enter_real_child_folds;
+#endif
     RUN_TEST(test_tree_detail_close_esc);
     RUN_TEST(test_tree_detail_blocks_nav);
 }

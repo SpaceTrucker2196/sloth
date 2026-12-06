@@ -24,6 +24,19 @@ const char *rq_open_error(void) { return g_open_err; }
  * make sqlite allocate per value. */
 #define RQ_LENGTH_LIMIT (1 << 20)
 
+/* Extension loading off, set and read back. A library built with
+ * SQLITE_OMIT_LOAD_EXTENSION (macOS's system sqlite) has no such switch
+ * and refuses the call: there the loader is not in the library at all,
+ * which is the stronger form of the same guarantee, and the library
+ * says so itself through its compile options. */
+static int load_extension_is_off(sqlite3 *db) {
+    int v = -1;
+    if (sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 0, &v)
+            == SQLITE_OK)
+        return v == 0;
+    return sqlite3_compileoption_used("OMIT_LOAD_EXTENSION") != 0;
+}
+
 /* The corpus is a file the operator points --with-research at, so it is
  * untrusted bytes (#137): whoever wrote it chose its schema, and its
  * schema is SQL that sqlite parses and runs. sqlite's own guidance for
@@ -44,9 +57,7 @@ static int harden(sqlite3 *db) {
     if (sqlite3_db_config(db, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, &v)
             != SQLITE_OK || v != 0)
         return 0;
-    v = -1;
-    if (sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 0, &v)
-            != SQLITE_OK || v != 0)
+    if (!load_extension_is_off(db))
         return 0;
     sqlite3_limit(db, SQLITE_LIMIT_LENGTH, RQ_LENGTH_LIMIT);
     if (sqlite3_limit(db, SQLITE_LIMIT_LENGTH, -1) != RQ_LENGTH_LIMIT)
@@ -91,8 +102,10 @@ int rq_guards(rq_handle_t *h, rq_guards_t *out) {
     if (!h || !h->db || !out) return 0;
     out->defensive = out->trusted_schema = out->load_extension = -1;
     sqlite3_db_config(h->db, SQLITE_DBCONFIG_DEFENSIVE, -1, &out->defensive);
-    sqlite3_db_config(h->db, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, -1,
-                      &out->load_extension);
+    if (sqlite3_db_config(h->db, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, -1,
+                          &out->load_extension) != SQLITE_OK &&
+        sqlite3_compileoption_used("OMIT_LOAD_EXTENSION"))
+        out->load_extension = 0;    /* no loader in the library: off */
     /* Through the PRAGMA rather than the db_config getter: the read an
      * operator would make in the sqlite3 shell, independent of the call
      * that set it. */

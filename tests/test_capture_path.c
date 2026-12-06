@@ -3962,11 +3962,24 @@ void run_capture_path_tests(void) {
     RUN_TEST(test_scope_poll_reads_a_dead_worker_as_no_capture);
 
     TEST_SUITE("capture path: --monitor-iface pins the radio");
+    /* An interface's type is read from sysfs, which probe.c has only
+     * under PLATFORM_LINUX: elsewhere probe_iface_type() answers "not
+     * found" for every name, so only the missing-radio case applies. */
+#ifdef PLATFORM_LINUX
     RUN_TEST(test_a_pinned_radio_is_chosen_over_any_other);
     RUN_TEST(test_a_pinned_radio_not_in_monitor_mode_has_no_fallback);
+#else
+    (void)test_a_pinned_radio_is_chosen_over_any_other;
+    (void)test_a_pinned_radio_not_in_monitor_mode_has_no_fallback;
+#endif
     RUN_TEST(test_a_missing_pinned_radio_has_no_fallback);
+#ifdef PLATFORM_LINUX
     RUN_TEST(test_a_pinned_radio_with_no_type_is_refused);
     RUN_TEST(test_unpinned_discovery_is_unchanged);
+#else
+    (void)test_a_pinned_radio_with_no_type_is_refused;
+    (void)test_unpinned_discovery_is_unchanged;
+#endif
     RUN_TEST(test_a_pinned_radio_refuses_a_retarget_elsewhere);
 
     TEST_SUITE("monitor dispatch seam: real on_probe_frame (#92)");

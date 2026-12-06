@@ -1053,9 +1053,25 @@ static void test_mem_sample_counts_an_opened_fd(void) {
     ASSERT_EQ(closed.fd_count, before.fd_count);
 }
 
+
+/* 1 when the loaded sqlite counts its allocations. One built with
+ * SQLITE_DEFAULT_MEMSTATUS=0 (macOS's system library) reports 0 used
+ * whatever it holds, and sqlite_mem_kb then has nothing to follow. */
+static int sqlite_counts_memory(void) {
+    void *p = sqlite3_malloc(1 << 20);
+    int counted = p != NULL && sqlite3_memory_used() > 0;
+    sqlite3_free(p);
+    return counted;
+}
+
 static void test_mem_sample_follows_sqlite_allocator(void) {
     sh_mem_t before, after, freed;
     sh_mem_sample(&before);
+    if (!sqlite_counts_memory()) {
+        ASSERT_EQ(before.sqlite_mem_kb, 0LL);     /* reported, not invented */
+        printf("  [note] this sqlite keeps no memory statistics; not followed\n");
+        return;
+    }
     void *p = sqlite3_malloc(4 << 20);
     ASSERT(p != NULL);
     if (!p) return;

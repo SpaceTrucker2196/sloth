@@ -59,9 +59,15 @@ int  fd_guard_check(const char *name);
 
 #define ASSERT_NEAR(a, b, tol) ASSERT(((a)-(b)) > -(tol) && ((a)-(b)) < (tol))
 
+/* The streams' error flags are cleared before each test: a test that
+ * lowers RLIMIT_FSIZE to force a write failure also fails the product's
+ * own line to a stderr that is a regular file, and BSD stdio (macOS)
+ * writes nothing more to a stream once its flag is set, so every later
+ * FAIL line and every stderr capture would come back empty. */
 #define RUN_TEST(fn) do { \
     g_test_fail = 0; \
     g_test_total = 0; \
+    clearerr(stdout); clearerr(stderr); \
     fd_guard_enter(); \
     if (g_test_setup) g_test_setup(); \
     fn(); \
