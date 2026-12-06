@@ -1478,6 +1478,51 @@ static void test_fifo_without_writer_does_not_block_and_is_read_once(void) {
     memcpy(g_dir + strlen(g_dir) - 6, "XXXXXX", 6);
 }
 
+static int cond_recv2(void) { return g_s.btcap.recv >= 2; }
+
+/* A writer that has sent a record and then says nothing is still
+ * there. Off Linux the worker reads after a quiet poll interval to find
+ * the end of the stream (macOS never wakes poll(2) for it), and that
+ * read must tell EAGAIN, a writer with nothing to say, from 0, a writer
+ * gone: several intervals of silence leave the state STREAMING, the
+ * next record is taken, and only the close is the end. */
+static void test_fifo_writer_quiet_after_data_is_not_the_end(void) {
+    ASSERT(mkdtemp(test_tmp_tpl(g_dir, sizeof(g_dir), "sloth_ubt_dir_XXXXXX")) != NULL);
+    char path[300], err[256];
+    snprintf(path, sizeof(path), "%s/ubt.fifo", g_dir);
+    ASSERT_EQ(mkfifo(path, 0600), 0);
+    ASSERT_EQ(bt_capture_configure(path, err, sizeof(err)), 0);
+    bt_capture_run();
+    int w = -1;
+    for (int i = 0; i < 100 && w < 0; i++) {
+        w = open(path, O_WRONLY | O_NONBLOCK);
+        if (w < 0) nap_ms(10);
+    }
+    ASSERT(w >= 0);
+    if (w >= 0) {
+        int n = capture_file_bytes(BTLE_DLT_LL_PHDR);
+        ASSERT_EQ((int)write(w, g_file, (size_t)n), n);
+        ASSERT(wait_for(cond_adv1, 3000));
+        nap_ms(450);                  /* four poll intervals of silence */
+        bt_stream_snapshot(&g_s);
+        ASSERT_EQ(g_s.btcap.state, (int)BT_CAP_STREAMING);
+        ASSERT_EQ((int)g_s.btcap.recv, 1);
+
+        uint8_t r[64], rec[96];
+        int rn = rec_adv_ind(r, 0, 0, 0);
+        int m = file_rec(rec, TS + 1, r, (uint32_t)rn, (uint32_t)rn);
+        ASSERT_EQ((int)write(w, rec, (size_t)m), m);
+        ASSERT(wait_for(cond_recv2, 3000));
+        ASSERT_EQ(g_s.btcap.state, (int)BT_CAP_STREAMING);
+        close(w);
+        ASSERT(wait_for(cond_eof, 3000));
+    }
+    bt_capture_stop();
+    unlink(path);
+    rmdir(g_dir);
+    memcpy(g_dir + strlen(g_dir) - 6, "XXXXXX", 6);
+}
+
 static int cond_error(void) { return g_s.btcap.state == BT_CAP_ERROR; }
 
 /* The path passes the startup stat() as a FIFO and is a directory by
@@ -1723,6 +1768,7 @@ void run_ubertooth_tests(void) {
 #ifdef WITH_PCAP
     RUN_TEST(test_configure_refuses_missing_and_wrong_types);
     RUN_TEST(test_fifo_without_writer_does_not_block_and_is_read_once);
+    RUN_TEST(test_fifo_writer_quiet_after_data_is_not_the_end);
     RUN_TEST(test_path_swapped_after_configure_is_refused_by_the_worker);
     RUN_TEST(test_stop_returns_with_no_writer_ever);
     RUN_TEST(test_stop_returns_with_a_silent_writer);

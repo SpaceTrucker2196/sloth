@@ -144,6 +144,7 @@ void run_pcap_write_tests(void);
 void run_iface_graph_tests(void);
 void run_geo_tests(void);
 void run_gps_tests(void);
+void run_sock_compat_tests(void);         /* tests/test_sock_compat.c */
 void run_adsb_tests(void);               /* tests/test_adsb.c (#26 slice 1) */
 void run_adsb_beast_tests(void);         /* tests/test_adsb_beast.c (#186) */
 void run_aprs_tests(void);               /* tests/test_aprs.c (2026-11-05) */
@@ -403,6 +404,7 @@ int main(void) {
     run_iface_graph_tests();
     run_geo_tests();
     run_gps_tests();
+    run_sock_compat_tests();
     run_adsb_tests();
     run_adsb_beast_tests();
     run_aprs_tests();
