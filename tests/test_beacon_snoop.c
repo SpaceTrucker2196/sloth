@@ -49,6 +49,8 @@ static void fill_hdr(uint8_t *f, const uint8_t bssid[6],
 
 static const uint8_t BSSID_A[6] = {0xaa,0xbb,0xcc,0x11,0x22,0x33};
 static const uint8_t BSSID_B[6] = {0xde,0xad,0xbe,0xef,0x00,0x01};
+static const uint8_t BSSID_ZERO[6]  = {0x00,0x00,0x00,0x00,0x00,0x00};
+static const uint8_t BSSID_GROUP[6] = {0x01,0x00,0x5e,0x00,0x00,0x01};
 
 /* ── beacon_parse tests ──────────────────────────────────── */
 
@@ -585,6 +587,43 @@ static void test_record_distinct_bssids(void) {
     beacon_snapshot(&s);
 
     ASSERT_EQ(s.beacon_count, 2);
+}
+
+/* #269: no real AP sends an all-zero or group-bit BSSID. A single
+ * corrupted/forged beacon carrying one got a frame_count of 1, which
+ * is all MGMT_FUZZ's "per 100 frames" rate needs to read as a flood.
+ * Seen red with the guard in beacon_record_ev() removed: both admit a
+ * row with beacon_count 1 instead of staying at 0. */
+static void test_record_rejects_null_bssid(void) {
+    beacon_clear();
+    beacon_record(BSSID_ZERO, "ghost", -50, 6, "OPEN", 102, NULL);
+
+    sloth_state_t s; memset(&s, 0, sizeof(s));
+    beacon_snapshot(&s);
+    ASSERT_EQ(s.beacon_count, 0);
+}
+
+static void test_record_rejects_group_bit_bssid(void) {
+    beacon_clear();
+    beacon_record(BSSID_GROUP, "ghost", -50, 6, "OPEN", 102, NULL);
+
+    sloth_state_t s; memset(&s, 0, sizeof(s));
+    beacon_snapshot(&s);
+    ASSERT_EQ(s.beacon_count, 0);
+}
+
+/* A legitimate BSSID recorded after a rejected one still gets its own
+ * slot — the guard must not disturb g_count bookkeeping for the rows
+ * that follow it. */
+static void test_record_valid_bssid_after_rejected_one(void) {
+    beacon_clear();
+    beacon_record(BSSID_ZERO, "ghost", -50, 6, "OPEN", 102, NULL);
+    beacon_record(BSSID_A, "RealNet", -55, 6, "WPA2", 102, NULL);
+
+    sloth_state_t s; memset(&s, 0, sizeof(s));
+    beacon_snapshot(&s);
+    ASSERT_EQ(s.beacon_count, 1);
+    ASSERT_STR(s.beacon_aps[0].ssid, "RealNet");
 }
 
 static void test_snapshot_sorts_by_signal(void) {
@@ -4515,6 +4554,9 @@ void run_beacon_snoop_tests(void) {
     RUN_TEST(test_record_truncated_rsn_keeps_the_fuzz_count_with_the_wep_guess);
     RUN_TEST(test_find_ssid_hit_and_miss);
     RUN_TEST(test_record_distinct_bssids);
+    RUN_TEST(test_record_rejects_null_bssid);
+    RUN_TEST(test_record_rejects_group_bit_bssid);
+    RUN_TEST(test_record_valid_bssid_after_rejected_one);
     RUN_TEST(test_snapshot_sorts_by_signal);
     RUN_TEST(test_clear_empties_table);
     RUN_TEST(test_snapshot_clamps_sel);

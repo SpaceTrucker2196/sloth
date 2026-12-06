@@ -54,6 +54,7 @@ static const tune_spec_t g_specs[TUNE_COUNT] = {
     { "ssid.confusion_thresh",      3,   2,   64,     "confusable SSIDs" },
     { "mgmt.fuzz_warn",             3,   1,   1000,   "malformed mgmt frames (WARN)" },
     { "mgmt.fuzz_crit",             5,   1,   1000,   "malformed mgmt frames (CRIT)" },
+    { "mgmt.fuzz_min_frames",       3,   1,   100000, "frames heard from a BSSID before MGMT_FUZZ may fire" },
     { "twin.proximity_dbm",         15,  1,   100,    "dBm gap between twins" },
     { "deauth.twin_window_s",       5,   1,   600,    "seconds" },
     { "twin.steer_window_s",        300, 10,  3600,   "seconds a BTM steer marks a twin" },

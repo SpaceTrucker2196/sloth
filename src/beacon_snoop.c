@@ -23,6 +23,19 @@ static beacon_ap_t     g_aps[MAX_BEACON_APS];
 static int             g_count = 0;
 static pthread_mutex_t g_mu    = PTHREAD_MUTEX_INITIALIZER;
 
+/* No real AP's BSSID is all-zero or carries the group bit (#269) — a
+ * frame reporting one is corrupt or forged, not a new AP. Admitting it
+ * anyway gave `rule_mgmt_fuzz` a frame_count of 1 to compute a
+ * "per 100 frames" rate from. Same pair karma_detect.c already keys
+ * on `f->bssid`; a local copy here rather than a shared header, same
+ * as the other two independent copies of mac_is_zero() in this tree
+ * (camera_join.c, devices.c). */
+static int mac_is_zero(const uint8_t m[6]) {
+    static const uint8_t z[6] = {0};
+    return memcmp(m, z, 6) == 0;
+}
+static int mac_is_group(const uint8_t m[6]) { return (m[0] & 0x01) != 0; }
+
 /* ── BSSIDs the table has forgotten (#188) ─────────────────────
  *
  * The table drops an entry BEACON_AGE_SECS after it was last heard, or
@@ -1337,6 +1350,8 @@ void beacon_record_ev(const uint8_t *bssid, const char *ssid,
                       const char *enc, uint16_t beacon_ms,
                       const beacon_rsn_t *rsn, uint64_t event_id)
 {
+    if (mac_is_zero(bssid) || mac_is_group(bssid)) return;
+
     time_t now = sloth_wall();
     pthread_mutex_lock(&g_mu);
 

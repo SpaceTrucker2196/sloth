@@ -1366,6 +1366,7 @@ void rule_queue_evict(const sloth_state_t *s, time_t now) {
  * single pathological BSSID can't dominate). WARN at >=3, CRIT at >=5. */
 #define MGMT_FUZZ_WARN ((int)tune_val(TUNE_MGMT_FUZZ_WARN))
 #define MGMT_FUZZ_CRIT ((int)tune_val(TUNE_MGMT_FUZZ_CRIT))
+#define MGMT_FUZZ_MIN_FRAMES ((int)tune_val(TUNE_MGMT_FUZZ_MIN_FRAMES))
 
 /* The detail reports a rate, not the counters (#173). Each counter
  * rises with every malformed frame, so a driver that puts one bad IE in
@@ -1398,6 +1399,7 @@ static const char *mgmt_fuzz_rate_band(unsigned long per100) {
 void rule_mgmt_fuzz(const sloth_state_t *s, time_t now) {
     for (int i = 0; i < s->beacon_count; i++) {
         const beacon_ap_t *a = &s->beacon_aps[i];
+        if (a->frame_count < MGMT_FUZZ_MIN_FRAMES) continue;
         int score = (int)a->fuzz_ie_overruns +
                     (int)a->fuzz_oversize_ssid +
                     (int)a->fuzz_truncated_rsn;

@@ -865,6 +865,7 @@ static void test_alert_escalation_reaches_a_socket_consumer(void) {
     memcpy(b->bssid, bssid, 6);
     snprintf(b->enc, sizeof(b->enc), "WPA2");
     b->last_seen = time(NULL);
+    b->frame_count = 100;   /* #269: clear of mgmt.fuzz_min_frames */
     b->fuzz_ie_overruns = 3;
     alerts_update(&s);
 

@@ -43,6 +43,7 @@ static void test_defaults_are_the_shipped_values(void) {
     ASSERT_EQ((long long)tune_val(TUNE_SSID_CONFUSION_THRESH), 3);
     ASSERT_EQ((long long)tune_val(TUNE_MGMT_FUZZ_WARN), 3);
     ASSERT_EQ((long long)tune_val(TUNE_MGMT_FUZZ_CRIT), 5);
+    ASSERT_EQ((long long)tune_val(TUNE_MGMT_FUZZ_MIN_FRAMES), 3);
     ASSERT_EQ((long long)tune_val(TUNE_EVIL_TWIN_PROXIMITY_DBM), 15);
     ASSERT_EQ((long long)tune_val(TUNE_DEAUTH_TWIN_WIN_SECS), 5);
     ASSERT_EQ((long long)tune_val(TUNE_TWIN_STEER_WINDOW_S), 300);
@@ -74,6 +75,11 @@ static void test_specs_match_enum_order(void) {
        still green. Pinned by name. */
     tune_reset();
     ASSERT_STR(tune_spec(TUNE_KARMA_SSID_THRESH)->name, "karma.ssid_thresh");
+    /* #269: the frame-count floor sits beside the two score thresholds
+     * it gates — mis-slotting it would retune the wrong rule. */
+    ASSERT_STR(tune_spec(TUNE_MGMT_FUZZ_WARN)->name, "mgmt.fuzz_warn");
+    ASSERT_STR(tune_spec(TUNE_MGMT_FUZZ_CRIT)->name, "mgmt.fuzz_crit");
+    ASSERT_STR(tune_spec(TUNE_MGMT_FUZZ_MIN_FRAMES)->name, "mgmt.fuzz_min_frames");
     ASSERT_STR(tune_spec(TUNE_SSH_BRUTE_FORCE)->name, "ssh.brute_force");
     /* #202: windowed now, bound to the ring cap rather than the old
      * 1000 a lifetime count never actually reached. */

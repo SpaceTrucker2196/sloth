@@ -374,6 +374,32 @@ static void test_mgmt_fuzz_saturated_counter_is_not_a_falling_rate(void) {
     tr_end();
 }
 
+/* #269: a single garbage frame from a BSSID carrying every fault kind
+ * at once reaches score 3 (== MGMT_FUZZ_WARN) on frame_count 1, which
+ * is not a "50 or more per 100 frames" flood — it is one corrupted
+ * frame. `mgmt.fuzz_min_frames` (default 3) floors frame_count before
+ * the rule may fire at all. Seen red with the floor check removed:
+ * the first alerts_update() below found the alert at frame_count 1. */
+static void test_mgmt_fuzz_requires_minimum_frames(void) {
+    sloth_state_t *s = tr_begin();
+    beacon_ap_t *a = add_fuzz_ap(s);
+    a->frame_count        = 1;
+    a->fuzz_ie_overruns   = 1;
+    a->fuzz_oversize_ssid = 1;
+    a->fuzz_truncated_rsn = 1;   /* score 3, at MGMT_FUZZ_WARN */
+    alerts_update(s);
+    ASSERT(tr_find(s, ALERT_TYPE_MGMT_FUZZ) < 0);
+
+    /* Two more such frames reach the floor; the same score now fires. */
+    a->frame_count = 3;
+    alerts_update(s);
+    int i = tr_find(s, ALERT_TYPE_MGMT_FUZZ);
+    ASSERT(i >= 0);
+    if (i < 0) { tr_end(); return; }
+    ASSERT_EQ((int)s->alerts[i].sev, (int)ALERT_SEV_WARN);
+    tr_end();
+}
+
 /* ── PM_FORGE: a recency bound ── */
 
 static int pm_frame(uint8_t *f, int sub, int pm, const uint8_t bssid[6],
@@ -678,6 +704,7 @@ void run_alert_tick_rate_tests(void) {
     RUN_TEST(test_mgmt_fuzz_steady_fault_is_one_observation);
     RUN_TEST(test_mgmt_fuzz_stray_frames_read_as_stray);
     RUN_TEST(test_mgmt_fuzz_saturated_counter_is_not_a_falling_rate);
+    RUN_TEST(test_mgmt_fuzz_requires_minimum_frames);
     RUN_TEST(test_pm_forge_stops_reporting_a_stale_contradiction);
     RUN_TEST(test_pm_forge_new_contradiction_inside_the_bound);
     RUN_TEST(test_pm_forge_bound_runs_on_arrival_not_capture_time);

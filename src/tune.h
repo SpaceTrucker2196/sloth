@@ -47,6 +47,12 @@ typedef enum {
     TUNE_SSID_CONFUSION_THRESH,
     TUNE_MGMT_FUZZ_WARN,
     TUNE_MGMT_FUZZ_CRIT,
+    /* #269: frames heard from a BSSID before MGMT_FUZZ may fire at
+       all — the counters are a running sum, so with no floor a single
+       frame carrying every fault kind reaches MGMT_FUZZ_WARN on its
+       own and the rate band reads "per 100 frames" off a denominator
+       of 1. */
+    TUNE_MGMT_FUZZ_MIN_FRAMES,
     TUNE_EVIL_TWIN_PROXIMITY_DBM,
     TUNE_DEAUTH_TWIN_WIN_SECS,
     TUNE_TWIN_STEER_WINDOW_S,

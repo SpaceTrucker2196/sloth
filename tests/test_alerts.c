@@ -5394,6 +5394,11 @@ static beacon_ap_t *add_fuzz_beacon(sloth_state_t *s, const uint8_t bssid[6],
     b->fuzz_ie_overruns   = (uint16_t)overruns;
     b->fuzz_oversize_ssid = (uint16_t)oversize;
     b->fuzz_truncated_rsn = (uint16_t)trunc_rsn;
+    /* #269: MGMT_FUZZ needs mgmt.fuzz_min_frames (default 3) frames
+     * heard before it may fire at all; these tests are about the
+     * score thresholds, not the floor, so pick a count well clear of
+     * it. */
+    b->frame_count = 100;
     return b;
 }
 
