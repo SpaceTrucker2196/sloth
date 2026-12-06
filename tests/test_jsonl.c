@@ -2166,7 +2166,10 @@ static void test_sensor_health_memory_does_not_re_emit(void) {
     if (heap) memset(heap, 0x5a, 16u << 20);      /* move rss too */
     sh_mem_sample(&m1);
     ASSERT_NE(m1.fd_count, m0.fd_count);
-    ASSERT_NE(m1.sqlite_mem_kb, m0.sqlite_mem_kb);
+    /* A sqlite that keeps no memory statistics (macOS's system library)
+     * reports 0 before and after; fd_count and rss still moved. */
+    if (sqlite3_memory_used() > 0)
+        ASSERT_NE(m1.sqlite_mem_kb, m0.sqlite_mem_kb);
     jsonl_emit_sensor_health(&s);          /* memory moved only: suppressed */
     jsonl_close();
     char *quiet = slurp(tmp_path);

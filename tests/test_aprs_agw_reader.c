@@ -324,7 +324,9 @@ static void test_reader_hands_on_raw_frames_only(void) {
         srv_send(cfd, f, agw_frame(f, 'K', pb, 1));
         srv_send(cfd, f, agw_frame(f, 'U', ax, (uint32_t)an));
         srv_send(cfd, f, k_frame(f, ">hello"));
-        pump(1, POLLIN);
+        /* Four writes are not promised to be one read: loopback hands
+         * them over together on Linux and one at a time on macOS. */
+        for (int i = 0; i < 50 && g_r.c.frames < 4; i++) pump(1, POLLIN);
         ASSERT_EQ(g_got.calls, 1);
         ASSERT_EQ(g_got.port, 1);
         ASSERT_EQ((long)g_got.len, (long)an);
@@ -400,7 +402,11 @@ static void test_reader_drops_an_oversize_datalen(void) {
         (void)agw_frame(f, 'K', NULL, APRS_AGW_DATA_MAX + 1);
         srv_send(cfd, f, APRS_AGW_HDR_LEN);           /* the header, no data */
         srv_send(cfd, f, k_frame(f, ">after"));
-        ASSERT_EQ(pump(700, POLLIN), APRS_AGW_RD_DISCONNECTED);
+        /* As above: the bad header may be a read or two behind. */
+        aprs_agw_rd_state_t rs = pump(700, POLLIN);
+        for (int i = 0; i < 50 && rs == APRS_AGW_RD_CONNECTED; i++)
+            rs = pump(700, POLLIN);
+        ASSERT_EQ(rs, APRS_AGW_RD_DISCONNECTED);
         ASSERT_EQ(g_got.calls, 1);
         ASSERT_STR(g_got.infos[0], ">before");
         ASSERT_EQ((long)g_r.c.bad_streams, 1);

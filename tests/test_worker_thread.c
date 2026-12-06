@@ -258,6 +258,10 @@ void run_worker_thread_tests(void) {
     RUN_TEST(test_signal_set_is_int_and_term);
     RUN_TEST(test_worker_starts_with_int_and_term_blocked);
     RUN_TEST(test_creator_mask_is_restored_exactly);
+#ifdef __linux__   /* reads the worker's mask from /proc/self/task */
     RUN_TEST(test_live_dns_worker_blocks_int_and_term);
+#else
+    (void)test_live_dns_worker_blocks_int_and_term;
+#endif
     RUN_TEST(test_no_bare_pthread_create_under_src);
 }

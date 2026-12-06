@@ -6,6 +6,9 @@
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
+#ifdef __APPLE__
+#include <mach/mach.h>
+#endif
 #ifdef WITH_SQLITE
 #include <sqlite3.h>
 #endif
@@ -265,6 +268,18 @@ void sh_mem_parse_status(const char *text, int len,
 
 static void sample_status(sh_mem_t *out) {
     out->rss_kb = out->rss_hwm_kb = -1;
+#ifdef __APPLE__
+    /* No /proc: the same two figures from the task's own accounting. */
+    mach_task_basic_info_data_t ti;
+    mach_msg_type_number_t cnt = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&ti,
+                  &cnt) == KERN_SUCCESS) {
+        out->rss_kb     = (long long)(ti.resident_size / 1024);
+        out->rss_hwm_kb = (long long)(ti.resident_size_max / 1024);
+        if (out->rss_hwm_kb < out->rss_kb) out->rss_hwm_kb = out->rss_kb;
+    }
+    return;
+#endif
     int fd = open("/proc/self/status", O_RDONLY | O_CLOEXEC);
     if (fd < 0) return;
     /* VmRSS and VmHWM sit in the first few hundred bytes; a status page
@@ -283,6 +298,7 @@ static void sample_status(sh_mem_t *out) {
 
 static long long count_fds(void) {
     DIR *d = opendir("/proc/self/fd");
+    if (!d) d = opendir("/dev/fd");      /* macOS and the BSDs */
     if (!d) return -1;
     long long n = 0;
     struct dirent *e;

@@ -161,6 +161,15 @@ static inline int tmp_run_dir_open(char *dir, size_t sz, const char *prefix,
         dir[0] = '\0';
         return -1;
     }
+    /* The path the tests are handed has no symlink in it: on macOS /tmp
+     * is one (to /private/tmp), and the product refuses to follow a
+     * link to a database, a corpus or an output directory, which is the
+     * behaviour under test and not something to route around in each
+     * test. Kept as made when the resolved name would not fit. */
+    char real[PATH_MAX];
+    if (realpath(dir, real) && strlen(real) < sz &&
+        strlen(real) <= TEST_TMP_DIR_MAX)
+        memcpy(dir, real, strlen(real) + 1);
     return setenv("TMPDIR", dir, 1);
 }
 

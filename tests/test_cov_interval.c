@@ -691,6 +691,19 @@ static void test_classes_through_the_monitor_path(void) {
 #ifdef WITH_SQLITE
 /* The database gets one row per closed interval, with the record's
  * figures, NULL drops where not measured, and the record's arrays. */
+/* The database and the side files of the plain read handle above: a
+ * sqlite built to keep its WAL after the last close (macOS's system
+ * library) leaves -wal and -shm, which the run directory's leak check
+ * would otherwise find. */
+static void covdb_unlink(const char *path) {
+    static const char *const side[] = { "", "-wal", "-shm" };
+    for (size_t i = 0; i < sizeof(side) / sizeof(side[0]); i++) {
+        char q[TEST_TMP_MAX + 8];
+        snprintf(q, sizeof(q), "%s%s", path, side[i]);
+        unlink(q);
+    }
+}
+
 static void test_rows_in_the_database(void) {
     begin();
     char path[TEST_TMP_MAX] = "";   /* test_tmp_tpl() fills an empty buffer only */
@@ -727,7 +740,7 @@ static void test_rows_in_the_database(void) {
     ASSERT(sqlite3_column_int(st, 7) > 0);
     sqlite3_finalize(st);
     sqlite3_close(h);
-    unlink(path);
+    covdb_unlink(path);
     end();
 }
 
@@ -770,7 +783,7 @@ static void test_db_catches_up_several(void) {
     ASSERT_EQ(sqlite3_column_int(st, 4), 0);
     sqlite3_finalize(st);
     sqlite3_close(h);
-    unlink(path);
+    covdb_unlink(path);
     end();
 }
 #endif

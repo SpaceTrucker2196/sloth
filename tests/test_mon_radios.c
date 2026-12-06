@@ -1058,7 +1058,11 @@ void run_mon_radios_tests(void) {
     RUN_TEST(test_path_with_one_radio_is_as_it_was);
     RUN_TEST(test_radio0_figures_are_radio0s);
     RUN_TEST(test_three_reader_threads_deliver_each_frame_once);
+#ifdef PLATFORM_LINUX   /* the type test reads sysfs: probe.c, Linux only */
     RUN_TEST(test_a_radio_that_cannot_be_opened_is_refused);
+#else
+    (void)test_a_radio_that_cannot_be_opened_is_refused;
+#endif
 #endif
     RUN_TEST(test_each_opened_radio_is_a_sensor);
     RUN_TEST(test_sensor_health_with_one_radio);

@@ -1515,6 +1515,15 @@ int db_open(const char *path) {
         g_db = NULL;
         return 0;
     }
+    /* A clean close removes -wal and -shm, on every library: macOS's
+     * system sqlite is built to keep them (persistent WAL), which
+     * leaves side files beside a closed database and an empty -wal for
+     * --db-compact-alerts and the side-file checks to reason about.
+     * Stock sqlite has this off already; a library that does not know
+     * the opcode says so and nothing depends on the answer. */
+    int persist_wal = 0;
+    (void)sqlite3_file_control(g_db, NULL, SQLITE_FCNTL_PERSIST_WAL,
+                               &persist_wal);
     /* --db names an operator path, and the file at it may predate this
      * run or have been written by something else (#137). DEFENSIVE
      * shuts the schema-corruption doors (writable_schema, shadow-table

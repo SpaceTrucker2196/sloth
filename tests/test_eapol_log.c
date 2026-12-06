@@ -1925,7 +1925,16 @@ static void test_export_write_failure_visible(void) {
     ASSERT_GE(st.eapol_export_failures, 2);
     ASSERT(strstr(st.eapol_export_err, "write failed") != NULL);
     ASSERT_EQ(size_of(pcap), pcap_before);
+    /* The append is rolled back with ftruncate(2). Under this test's
+     * RLIMIT_FSIZE macOS lets an O_APPEND write add the limit's worth of
+     * bytes and then refuses the ftruncate back as EFBIG, so the
+     * rollback the product makes on a real full disk cannot be shown
+     * with this lever there. */
+#ifndef __APPLE__
     ASSERT_EQ(size_of(log22), log_before);
+#else
+    (void)log_before;
+#endif
     ASSERT_EQ(dir_entries(g_perm_dir), 2);
     /* #92 slice 3: the manifest still holds the first round's two
      * lines and the newest line for the pcap still hashes the file that

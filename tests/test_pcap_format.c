@@ -168,7 +168,12 @@ static void test_stream_writer_refuses_a_record_with_no_payload(void) {
     long pos = ftell(f);
     fclose(f);
     ASSERT_EQ((long long)pos, 0);
-    ASSERT_EQ(buf[0], 0xAA);   /* untouched */
+    /* Untouched. From the second byte: a BSD libc's fmemopen(3) puts
+     * its own NUL at the write position when the stream is closed,
+     * 'b' or not, and a record header would be 16 bytes. */
+    for (size_t i = 1; i < sizeof(buf); i++)
+        if (buf[i] != 0xAA) { ASSERT_EQ(buf[i], 0xAA); break; }
+    ASSERT(buf[0] == 0xAA || buf[0] == 0);
 }
 
 void run_pcap_format_tests(void) {

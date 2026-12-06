@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <time.h>
 #include <sys/resource.h>
+#include <sys/statvfs.h>
 #include "evidence_manifest.h"
 #include "runner.h"
 #include "sloth.h"
@@ -659,6 +660,18 @@ static void test_dump_refuses_below_the_inode_floor(void) {
     char terr[256];
     ASSERT_EQ(tune_set("storage.min_free_inodes=99000000", terr, sizeof(terr)), 0);
     char path[512];
+    /* ...except one that mints inodes on demand: APFS reports hundreds
+     * of millions free, over the tunable's own ceiling, so no setting
+     * refuses there and the dump going ahead is the right answer. */
+    struct statvfs vfs;
+    if (statvfs(tmp_dir, &vfs) == 0 && vfs.f_favail >= 99000000) {
+        ASSERT_EQ(alert_pcap_dump(&s, &a, path, sizeof(path)), 1);
+        ASSERT_EQ(alert_pcap_failures(), before);
+        printf("  [note] this filesystem has more free inodes than any"
+               " floor; refusal not shown\n");
+        tune_reset();
+        return;
+    }
     ASSERT_EQ(alert_pcap_dump(&s, &a, path, sizeof(path)), -1);
     /* Counted through the same sfile_fail path every other write
        failure uses, so the operator sees it in storage_failures and on
