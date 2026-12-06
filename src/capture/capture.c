@@ -1088,6 +1088,18 @@ static int decode_frame(const frame_view_t *f, packet_info_t *pkt) {
         if (caplen < SLL2_HDRLEN) return 0;
         ethertype = be16(data + 0);
         offset    = SLL2_HDRLEN;
+    } else if (dlt == DLT_RAW) {
+        /* No link header at all: the packet starts at the IP header.
+         * This is what macOS's "any" device (pktap) hands back, where
+         * there is no cooked SLL header to ask for, so without this arm
+         * a capture there opens, counts frames and decodes none. The
+         * version nibble stands in for the ethertype. */
+        if (caplen < 1) return 0;
+        const int ipver = data[0] >> 4;
+        if      (ipver == 4) ethertype = 0x0800;
+        else if (ipver == 6) ethertype = 0x86DD;
+        else return 0;
+        offset = 0;
     } else if (dlt == DLT_IEEE802_11_RADIO) {
         /* The monitor radio (#72). Until this existed the two capture
          * paths saw disjoint worlds — 802.11 metadata on one side, IP
