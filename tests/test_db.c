@@ -5898,13 +5898,18 @@ static void write_churned_src(void) {
     chmod(g_cmp_src, 0600);
 }
 
-/* 1 when the loaded sqlite lets VACUUM INTO fill a file that exists
- * and is empty, as sqlite.org's does. db_compact_alerts() creates DST
- * itself, exclusively and 0600, before sqlite sees the name, and
- * depends on that. macOS's system sqlite refuses any existing file
- * ("output file already exists"), so the command cannot work with it;
- * the tests below then hold only that it fails cleanly. */
+/* 1 where --db-compact-alerts runs. It is left out on macOS
+ * (db_compact_alerts() refuses there before creating anything), and
+ * anywhere it needs a sqlite that lets VACUUM INTO fill a file that
+ * exists and is empty, as sqlite.org's does: db_compact_alerts()
+ * creates DST itself, exclusively and 0600, before sqlite sees the
+ * name. macOS's system sqlite refuses any existing file, which is why
+ * it is left out. Where it does not run, the tests below hold only
+ * that it fails cleanly. */
 static int sqlite_vacuums_into_an_empty_file(void) {
+#ifdef __APPLE__
+    return 0;
+#else
     char p[TEST_TMP_MAX + 16];
     snprintf(p, sizeof(p), "%s.vprobe", db_path);
     unlink(p);
@@ -5923,13 +5928,14 @@ static int sqlite_vacuums_into_an_empty_file(void) {
     sqlite3_close(h);
     unlink(p);
     return ok;
+#endif
 }
 
 /* The refusal such a library gets: -1, and no DST left behind. */
 static void compact_fails_cleanly(void) {
     ASSERT_EQ(db_compact_alerts(g_cmp_src, g_cmp_dst, NULL), -1);
     ASSERT(access(g_cmp_dst, F_OK) != 0);
-    printf("  [note] this sqlite refuses VACUUM INTO an existing empty file;"
+    printf("  [note] --db-compact-alerts is not available here;"
            " compaction not run\n");
     cmp_unlink(g_cmp_src);
     cmp_unlink(g_cmp_dst);
