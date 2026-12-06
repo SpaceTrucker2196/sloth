@@ -521,6 +521,9 @@ static void test_hardware_error_mid_sequence_retries_within_budget(void) {
 }
 
 /* ── bind errors worth waiting out (boot ordering) ── */
+#ifndef ERFKILL  /* Linux-only errno; its Linux value, for a non-Linux build */
+#define ERFKILL 132
+#endif
 static void test_bind_waits_only_for_a_controller_not_ready(void) {
     ASSERT(bles_bind_transient(ENODEV));
     ASSERT(bles_bind_transient(EBUSY));

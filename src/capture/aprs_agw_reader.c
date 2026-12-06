@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "aprs_ax25.h"
+#include "sock_compat.h"
 #include "capture/aprs_agw_reader.h"
 
 /* Contract in aprs_agw_reader.h. Nothing in src/ calls this file. */
@@ -104,7 +105,7 @@ static void rd_dial(aprs_agw_reader_t *r, uint64_t mono_ms) {
         return;
     }
     r->c.attempts++;
-    int fd = socket(r->addr.ss_family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    int fd = sloth_stream_socket(r->addr.ss_family);
     if (fd < 0) {
         r->c.connect_fails++;
         rd_down(r, errno, mono_ms);

@@ -19,6 +19,10 @@
 #include "tune.h"
 #include "alerts/rules.h"
 
+#ifndef SOCK_CLOEXEC  /* Darwin: no socket(2) type flags */
+#define SOCK_CLOEXEC 0
+#endif
+
 /* --adsb beast:// (#186, 2026-11-09).
  *
  * Two kinds of input, neither from a receiver capture:
