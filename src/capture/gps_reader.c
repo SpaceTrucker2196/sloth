@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "gps.h"
+#include "sock_compat.h"
 #include "run_flag.h"            /* capture_run_flag_t */
 #include "capture/gps_reader.h"
 #include "sloth_clock.h"
@@ -142,7 +143,7 @@ static int gpsd_connect(void) {
         sl = sizeof(*a);
         fam = AF_INET;
     }
-    int fd = socket(fam, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    int fd = sloth_stream_socket(fam);
     if (fd < 0) { set_err("socket", errno); return -1; }
     if (connect(fd, (struct sockaddr *)&ss, sl) != 0) {
         if (errno != EINPROGRESS) { set_err("connect", errno); close(fd); return -1; }

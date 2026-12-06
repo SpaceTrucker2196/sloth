@@ -27,6 +27,10 @@
 #include "platform/linux_wifi.h"
 #endif
 
+#ifndef SOCK_CLOEXEC  /* Darwin: no socket(2) type flags */
+#define SOCK_CLOEXEC 0
+#endif
+
 /* ── sloth --preflight (src/preflight.h, #247) ──────────────────────
  *
  * Every check is a pure function of (configuration, facts), so each

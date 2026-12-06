@@ -6,7 +6,9 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/sysmacros.h>
+#ifdef __linux__
+#include <sys/sysmacros.h>  /* major(), minor(); <sys/types.h> has them elsewhere */
+#endif
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -20,6 +22,7 @@
 #include "gps.h"
 #include "intel_pack.h"
 #include "secure_file.h"
+#include "sock_compat.h"
 #include "sloth_clock.h"
 #include "sys_status.h"
 #ifdef PLATFORM_LINUX
@@ -101,7 +104,7 @@ static int op_gpsd(const char *host, int port, int timeout_ms, char *detail, siz
         return 0;
     }
     uint64_t deadline = sloth_mono_ms() + (uint64_t)timeout_ms;
-    int fd = socket(ss.ss_family, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    int fd = sloth_stream_socket(ss.ss_family);
     if (fd < 0) {
         snprintf(detail, dsz, "gpsd at %s:%d: socket: %s", host, port, strerror(errno));
         return 0;

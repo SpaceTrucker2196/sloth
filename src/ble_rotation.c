@@ -183,6 +183,10 @@ int ble_rot_tokens(const ble_adv_report_t *r, ble_token_t *out, int max,
 
 static int draw_key(uint8_t k[16]) {
     size_t got = 0;
+#ifdef __APPLE__
+    /* Darwin has no getrandom(2); getentropy(2) is the same request. */
+    if (getentropy(k, 16) == 0) return 0;
+#else
     while (got < 16) {
         ssize_t r = getrandom(k + got, 16 - got, 0);
         if (r < 0) {
@@ -192,6 +196,7 @@ static int draw_key(uint8_t k[16]) {
         got += (size_t)r;
     }
     if (got == 16) return 0;
+#endif
     /* A kernel without getrandom(2): the same pool through the device. */
     int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
     if (fd < 0) return -1;

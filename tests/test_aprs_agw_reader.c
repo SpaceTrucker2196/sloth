@@ -16,6 +16,10 @@
 #include "aprs_ax25.h"
 #include "capture/aprs_agw_reader.h"
 
+#ifndef SOCK_CLOEXEC  /* Darwin: no socket(2) type flags */
+#define SOCK_CLOEXEC 0
+#endif
+
 /* #254 slice 2: the receive-only AGW reader, src/capture/aprs_agw_reader.c.
  *
  * The server here is a listener this file opens on 127.0.0.1 with a

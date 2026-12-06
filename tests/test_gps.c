@@ -23,6 +23,10 @@
 #include "tui.h"
 #include "views/alerts.h"
 
+#ifndef SOCK_CLOEXEC  /* Darwin: no socket(2) type flags */
+#define SOCK_CLOEXEC 0
+#endif
+
 /* --location / --gps (2026-10-27).
  *
  * Every NMEA sentence here is hand-built per NMEA 0183 as gpsd documents

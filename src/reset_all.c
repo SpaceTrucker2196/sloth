@@ -106,6 +106,12 @@
 #include "wired_attach.h"
 #include "wps_track.h"
 
+#if !(defined(PLATFORM_LINUX) && defined(WITH_WIFI))
+/* src/platform/linux_wifi.c is an empty translation unit off Linux, so
+ * its reset has no definition there; the registry still names it. */
+void linux_wifi_scan_trigger_reset(void) {}
+#endif
+
 void sloth_reset_all(void) {
 #define X(fn) fn();
     SLOTH_RESETS(X)

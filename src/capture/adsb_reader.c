@@ -11,6 +11,11 @@
 #include <unistd.h>
 
 #include "adsb.h"
+#include "sock_compat.h"
+
+#ifdef __APPLE__
+#define st_mtim st_mtimespec  /* Darwin's name for the same timespec */
+#endif
 #include "adsb_beast.h"
 #include "run_flag.h"            /* capture_run_flag_t */
 #include "capture/adsb_reader.h"
@@ -188,7 +193,7 @@ static int sbs_connect(void) {
         sl = sizeof(*a);
         fam = AF_INET;
     }
-    int fd = socket(fam, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    int fd = sloth_stream_socket(fam);
     if (fd < 0) { sbs_err("socket", errno); return -1; }
     if (connect(fd, (struct sockaddr *)&ss, sl) != 0) {
         if (errno != EINPROGRESS) { sbs_err("connect", errno); close(fd); return -1; }

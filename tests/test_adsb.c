@@ -21,6 +21,10 @@
 #include "sloth_clock.h"
 #include "rf_profile.h"
 
+#ifndef SOCK_CLOEXEC  /* Darwin: no socket(2) type flags */
+#define SOCK_CLOEXEC 0
+#endif
+
 /* --adsb (#26 slice 1, 2026-11-05).
  *
  * Every document here is written by hand from readsb's README-json.md
