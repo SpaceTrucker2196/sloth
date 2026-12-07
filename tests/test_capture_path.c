@@ -278,6 +278,43 @@ static void test_sll2_truncated_below_the_ifindex(void) {
     ASSERT_EQ((long long)g_s.pkt_total, 0);
 }
 
+static void test_dlt_raw_reaches_the_ring(void) {
+    /* macOS's "any" device (pktap) hands back DLT_RAW: no link-layer
+       header, the record starts at the IP header (#272). */
+    uint8_t f[128];
+    memset(f, 0, sizeof(f));
+    int n = ipv4_tcp(f, 8, 5, -1);
+    const uint8_t *fs[1] = { f };
+    int ls[1] = { n };
+    ASSERT_EQ(drive(DLT_RAW, fs, ls, 1), 1);
+    ASSERT_EQ((long long)g_s.pkt_total, 1);
+    ASSERT_EQ(g_s.pkt_count, 1);
+    ASSERT_EQ(g_s.packets[0].proto, IPPROTO_TCP);
+    ASSERT_STR(g_s.packets[0].src, "192.168.1.10");
+    ASSERT_STR(g_s.packets[0].dst, "93.184.216.34");
+    ASSERT_EQ(g_s.packets[0].dst_port, 443);
+}
+
+static void test_dlt_raw_empty_record_is_dropped(void) {
+    /* No bytes at all: there is no version nibble to read. */
+    uint8_t f[1] = { 0 };
+    const uint8_t *fs[1] = { f };
+    int ls[1] = { 0 };
+    ASSERT_EQ(drive(DLT_RAW, fs, ls, 1), 1);  /* delivered to the edge gate */
+    ASSERT_EQ((long long)g_s.pkt_total, 0);   /* but not decoded */
+}
+
+static void test_dlt_raw_unknown_version_is_dropped(void) {
+    uint8_t f[64];
+    memset(f, 0, sizeof(f));
+    int n = ipv4_tcp(f, 8, 5, -1);
+    f[0] = 0x50;                              /* version 5: neither 4 nor 6 */
+    const uint8_t *fs[1] = { f };
+    int ls[1] = { n };
+    ASSERT_EQ(drive(DLT_RAW, fs, ls, 1), 1);
+    ASSERT_EQ((long long)g_s.pkt_total, 0);
+}
+
 static void test_dispatch_rejects_bad_arguments(void) {
     uint8_t f[64];
     int n = eth_ipv4_tcp(f, 4, 5, -1);
@@ -3411,6 +3448,24 @@ static void i132_udp(fb_t *b, uint16_t sport, uint16_t dport,
     fb_bytes(b, pay, n);
 }
 
+static void test_dlt_raw_ipv6_reaches_the_ring(void) {
+    /* The version nibble stands in for the ethertype either way (#272):
+       0x6 must route to the IPv6 decoder just as 0x4 routes to IPv4. No
+       link-layer header at all — DLT_RAW starts at the IP header. */
+    uint8_t f[256];
+    fb_t b;
+    fb_init(&b, f, sizeof(f));
+    i132_ipv6(&b, 8 + 4, 17);                 /* UDP, 4-octet payload */
+    i132_udp(&b, 40000, 53, "\0\0\0\0", 4);
+    ASSERT(fb_ok(&b));
+    const uint8_t *fs[1] = { f };
+    int ls[1] = { b.len };
+    ASSERT_EQ(drive(DLT_RAW, fs, ls, 1), 1);
+    ASSERT_EQ((long long)g_s.pkt_total, 1);
+    ASSERT_EQ(g_s.packets[0].proto, IPPROTO_UDP);
+    ASSERT_EQ(g_s.packets[0].dst_port, 53);
+}
+
 /* TCP with `opt_words` 32-bit option words (NOP-filled), PSH|ACK. */
 static void i132_tcp(fb_t *b, uint16_t sport, uint16_t dport, int opt_words,
                      const void *pay, int n) {
@@ -3946,6 +4001,9 @@ void run_capture_path_tests(void) {
     RUN_TEST(test_batch_of_mixed_frames);
     RUN_TEST(test_non_ip_ethertypes_are_dropped);
     RUN_TEST(test_sll2_truncated_below_the_ifindex);
+    RUN_TEST(test_dlt_raw_reaches_the_ring);
+    RUN_TEST(test_dlt_raw_empty_record_is_dropped);
+    RUN_TEST(test_dlt_raw_unknown_version_is_dropped);
     RUN_TEST(test_dispatch_rejects_bad_arguments);
     RUN_TEST(test_capture_length_shorter_than_original);
     RUN_TEST(test_libver_reports_the_loaded_libpcap);
@@ -4070,6 +4128,7 @@ void run_capture_path_tests(void) {
 
     TEST_SUITE("capture path: IP to transport, once (#132)");
     RUN_TEST(test_ipv4_non_first_fragment_is_not_parsed_as_tcp);
+    RUN_TEST(test_dlt_raw_ipv6_reaches_the_ring);
     RUN_TEST(test_ipv4_first_fragment_is_still_parsed);
     RUN_TEST(test_ipv4_bytes_past_total_length_are_not_payload);
     RUN_TEST(test_ipv4_total_length_below_the_header_is_a_fault);

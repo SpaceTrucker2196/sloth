@@ -23,8 +23,8 @@
  * the bytes decode_frame() reads are the fuzzer's own buffer.
  *
  * Two leading bytes are arguments rather than frame:
- *   byte 0  the DLT, one of the four decode_frame() accepts — the low
- *           two bits, so every value selects a real branch instead of
+ *   byte 0  the DLT, one of the five decode_frame() accepts — modulo the
+ *           table size, so every value selects a real branch instead of
  *           most of them hitting the unknown-DLT return;
  *   byte 1  how many octets the wire frame was longer than the capture
  *           (origlen - caplen). On the radiotap DLT that difference is
@@ -34,20 +34,21 @@
  * The snoopers it reaches keep bounded module-static tables; nothing is
  * written to disk. */
 
-/* pcap-linktype(7) values, spelled out because the two cooked-capture
- * ones are not defined by every libpcap this builds against — capture.c
- * carries its own copies for the same reason. */
-static const int k_dlts[4] = {
+/* pcap-linktype(7) values, spelled out because the cooked-capture and
+ * raw-IP ones are not defined by every libpcap this builds against —
+ * capture.c carries its own copies for the same reason. */
+static const int k_dlts[5] = {
     1,     /* DLT_EN10MB           */
     113,   /* DLT_LINUX_SLL        */
     276,   /* DLT_LINUX_SLL2       */
     127,   /* DLT_IEEE802_11_RADIO */
+    12,    /* DLT_RAW — macOS's "any" device (pktap), #272 */
 };
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (size < 2 || size > 65535 + 2) return 0;
 
-    const int dlt     = k_dlts[data[0] & 3];
+    const int dlt     = k_dlts[data[0] % 5];
     const int caplen  = (int)size - 2;
     const int origlen = caplen + data[1];
 

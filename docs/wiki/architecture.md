@@ -10,7 +10,8 @@ type: reference
 
 **Sources**: `CLAUDE.md`, `Makefile`, `tests/test_build_recipe.c`, `tests/tmp_dir.h`, `tests/test_tmp_dir.c`, `tests/main_test.c`, `src/sloth_clock.h`, `src/poll.h`, `src/poll.c`, `src/poll_core.c`, `src/poll_gnss.c`, `src/poll_rf.c`, `src/run_flag.h`, `tests/test_poll.c`, `src/rf/main.c`, `src/rf/rf_args.c`, `src/rf/platform_rf.c`, `src/capture_side.h`, `src/rf_side.h`, `src/rf_moved.h`, `src/sys_status_rf.c`, `src/db.h`, `src/alerts/rules.h`, `src/alerts/rules_table_rf.c`, `src/jsonl_internal.h`, `src/sys_status.h`, `src/daemon_start.h`, `tests/test_rf_build.c`, `src/dot11_frame.h`, `src/capture/frame_edge.h`, `src/capture/probe.c`, `src/worker_thread.c`, `tests/test_worker_thread.c`, `docs/views/connections.md`, `docs/views/packets.md`, `docs/views/dashboard.md`, `docs/views/devices.md`.
 
-**Last updated**: 2026-11-19 (#235: three repositories in the system map; slothweb is sloth-mesh's, built against the contract; the temporary-files section is sloth's suite's); 2026-11-16 (#209: the descriptor guard at every test-case boundary, the harness teardown behind it, and the two modules whose pinned directory nothing released); 2026-11-15 (#216, the cutover: `sloth-wifi` and `sloth-rf` in the system map, the threads and the build layout; the RF side as data, `check_wifi_no_rf`, two tables not three, the per-binary counts); 2026-11-15 (#213 review: the `nm` gate's lists as widened, by member and by family; 49 members, measured); 2026-11-15 (#213: `sloth-rf`, the second daemon; the capture side as data the shared services take; the `nm` gate on its link); 2026-11-15 (#212: source groups, the run flag's own file, the stage table as data); 2026-11-03 (#180: fragattack's sixth table, no new lock edge); 2026-11-02 (the system map: sensor, BLE scan helper, slothweb and its stores); 2026-10-27 (temporary files: the leak guard, interrupts and a long TMPDIR; #95, #118, #141, #132, #130, #109)
+**Last updated**: 2026-12-07 (#272: `decode_frame()`'s `DLT_RAW` arm for
+macOS's `pktap`-backed `any` device); 2026-11-19 (#235: three repositories in the system map; slothweb is sloth-mesh's, built against the contract; the temporary-files section is sloth's suite's); 2026-11-16 (#209: the descriptor guard at every test-case boundary, the harness teardown behind it, and the two modules whose pinned directory nothing released); 2026-11-15 (#216, the cutover: `sloth-wifi` and `sloth-rf` in the system map, the threads and the build layout; the RF side as data, `check_wifi_no_rf`, two tables not three, the per-binary counts); 2026-11-15 (#213 review: the `nm` gate's lists as widened, by member and by family; 49 members, measured); 2026-11-15 (#213: `sloth-rf`, the second daemon; the capture side as data the shared services take; the `nm` gate on its link); 2026-11-15 (#212: source groups, the run flag's own file, the stage table as data); 2026-11-03 (#180: fragattack's sixth table, no new lock edge); 2026-11-02 (the system map: sensor, BLE scan helper, slothweb and its stores); 2026-10-27 (temporary files: the leak guard, interrupts and a long TMPDIR; #95, #118, #141, #132, #130, #109)
 
 ---
 
@@ -144,6 +145,10 @@ docs/views/*.md            -- per-view deep dives
   decodes Ethernet → IPv4/v6 → TCP/UDP, then dispatches to
   `dns_log`, `tls_log`, `quic_log`, `http_log`, `ntp_log`, `icmp_log`.
   ARP, LLC, and unknown ethertypes are filtered before the ring buffer.
+  `decode_frame()`'s `DLT_RAW` arm (#272) is the one exception to
+  "Ethernet first": macOS's `any` device is `pktap`, which hands back
+  raw IP with no link-layer header, so the IP version nibble stands in
+  for the ethertype there instead. See `docs/views/interfaces.md`.
   The packet ring itself is private to the capture thread and reaches
   `sloth_state_t` only as a per-poll copy (`capture_ring_snapshot()`,
   the first SNAPSHOT stage of `poll_tick()`, #111/#113) — see [[ring-buffers]]. The

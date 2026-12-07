@@ -117,6 +117,13 @@ The iface view still shows the marker for consistency across
 platforms. A launch-time `--iface` / `--monitor-only` scope on such a
 datalink is refused at startup instead (#85, below).
 
+On macOS, `any` is `pktap`, which hands back `DLT_RAW` — raw IP with
+no cooked-capture header at all, so `pcap_set_datalink(SLL2)` is never
+reached and there is no ingress-iface field to read (#272). The IP
+version nibble stands in for the ethertype at offset 0 so the capture
+still decodes; `--iface` filtering on this datalink is the same
+UI-only no-op the SLL1/EN10MB fallback above gets on Linux.
+
 **Scope.** Applies to the IP/TCP capture path only. The 802.11
 monitor capture is a separate pcap handle bound to a specific
 monitor interface — WiFi SIGINT views are already governed by the

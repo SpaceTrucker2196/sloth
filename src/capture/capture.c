@@ -1123,6 +1123,18 @@ static int decode_frame(const frame_view_t *f, packet_info_t *pkt) {
         if (dot11_frame_payload(&fr, &poff, &ethertype) != DOT11_DATA_OK)
             return 0;
         offset = rt + poff;
+    } else if (dlt == DLT_RAW) {
+        /* macOS's "any" device is pktap, which carries no cooked-capture
+         * header at all: the record starts at the IP header (#272). There
+         * is no ethertype field to read, so the IP version nibble stands
+         * in for it — offset 0 either way. Linux's "any" is SLL/SLL2, so
+         * this arm is never reached there. */
+        if (caplen < 1) return 0;
+        int version = data[0] >> 4;
+        if      (version == 4) ethertype = 0x0800;
+        else if (version == 6) ethertype = 0x86DD;
+        else return 0;
+        offset = 0;
     } else {
         return 0;
     }
