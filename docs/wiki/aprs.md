@@ -50,11 +50,18 @@ sensor B readings from its 2026-11-26 field report, and the
 repo runs, configures or describes `rx_fm`, so that section cites the
 issue and the hosts' own `aprs.service`, not the tree.
 
-**Last updated**: 2026-12-02 (#254 slice 2: § The AGW reader, new — a
-receive-only, loopback-only AGW socket client as a module that nothing
-calls; `--aprs` is still file-only and item 6 below still holds; the
-owner's rulings of 2026-11-30 recorded in § The frame decoders);
-2026-12-02 (#210, owner rulings 2026-11-28: the recipe
+**Last updated**: 2026-12-08 (#254 slice 3: § The agw:// source, new —
+`--aprs-agw [HOST[:PORT]]` wires the AGW reader to a worker and feeds
+each raw frame's source, one heard hop and data-type byte into the
+existing station/packet table, through `--allow-active` and refused
+under `--strict`; the owner's 2026-12-06 ruling settles AGW over KISS,
+recorded in § The frame decoders; item 6 below is answered for what
+this slice stores, still open for the tocall, full digipeater path,
+igate and weather fields slice 4 adds); 2026-12-02 (#254 slice 2:
+§ The AGW reader, new — a receive-only, loopback-only AGW socket
+client as a module that nothing calls; `--aprs` is still file-only and
+item 6 below still holds; the owner's rulings of 2026-11-30 recorded in
+§ The frame decoders); 2026-12-02 (#210, owner rulings 2026-11-28: the recipe
 is `rx_fm -s 25000 -m 1990000 | direwolf -r 25000`, 80 x 25000 = exactly
 2,000,000 S/s, 24,985 S/s measured out on sensor B; the 24k chain is
 kept as "worked, about 1% off" (84 x 24000 = 2,016,000 asked, 2,000,000
@@ -118,9 +125,13 @@ The region check reads the sensor's position, which is now
    `sensor_health`, a `sensor` record of kind `aprs`; with `--db`,
    `aprs_stations` and `aprs_packets` (v13).
 6. **Out of scope**: transmitting anything (sloth holds no licence and
-   no transmit path; Dire Wolf is run receive-only), configuring or
-   talking to Dire Wolf (KISS, AGW and its ports are not used), APRS-IS,
-   igating, decoding the radio audio itself.
+   no transmit path; Dire Wolf is run receive-only), configuring Dire
+   Wolf, KISS (never used), APRS-IS, igating, decoding the radio audio
+   itself. **In scope since #254 slice 3, opt-in**: reading Dire Wolf's
+   AGW port (`--aprs-agw`, needs `--allow-active`) for the tocall, the
+   full digipeater path, igate and weather fields the log does not
+   carry - receive-only, one 36-byte registration frame written and
+   nothing else (§ The agw:// source, below).
 7. **Testing**: hand-written log lines in Dire Wolf's shape with
    invented calls and positions (`tests/test_aprs.c`), temporary files
    for the reader (appends, copytruncate, rename rotation, a file that
@@ -605,9 +616,11 @@ past one hop, and nothing of a weather report or a message. Those are in
 the AX.25 frame, which Dire Wolf gives a client of its AGW socket. The
 first slice of #254 is the decoding alone: `src/aprs_ax25.c` and
 `src/aprs_ax25.h`, pure functions over bytes the caller already holds.
-**Nothing calls them.** There is no socket, no reader, no `--aprs`
-scheme, no record and no column; `--aprs` reads the file and only the
-file, and item 6 of the seven questions above is unchanged.
+**Nothing called them at this slice.** There was no socket, no reader,
+no `--aprs` scheme, no record and no column; `--aprs` read the file
+and only the file, and item 6 of the seven questions above held
+unchanged until slice 3 (below) gave `aprs_ax25_ui_decode()` its first
+caller.
 
 | Function | Reads | Source |
 |---|---|---|
@@ -628,8 +641,9 @@ but malformed is absent, never clamped, as in the log parser.
 Over the air an igate is a station seen sending a third-party packet;
 the `q` constructs that name one exist on APRS-IS only.
 
-**AGW rather than KISS is an agent's choice, flagged for the owner, not
-a ruling.** AGW has a distinct registration for received raw frames and
+**AGW rather than KISS is settled: owner ruling, 2026-12-06** ("sloth
+reads Dire Wolf over AGW, not KISS"), confirming the agent's choice of
+slice 1. AGW has a distinct registration for received raw frames and
 keeps transmit in other frame kinds, for which this tree has no
 builder: `tests/test_aprs_ax25.c` walks `src/` and fails if a second
 `aprs_agw_build_*` symbol appears. KISS is one pipe to the TNC, where
@@ -651,19 +665,17 @@ the socket supplements the log and does not replace it; an `agw://`
 source needs `--allow-active` and is refused under `--strict`; of a
 message only the addressee and a count are stored, never its text, and
 none goes in fleet output; loopback only; enabling Dire Wolf's AGW port
-on a sensor is host configuration with its own OK at the time. Still
-open: AGW rather than KISS, above.
+on a sensor is host configuration with its own OK at the time. AGW
+rather than KISS is no longer open, above.
 
 ## The AGW reader (#254 slice 2)
 
 `src/capture/aprs_agw_reader.c` is the socket half: a TCP client of
 Dire Wolf's AGW port that asks for received raw frames and hands each
-`K` frame's AX.25 bytes to a callback. **It is a module and nothing
-calls it.** No flag configures it, no daemon loop steps it and no thread
-runs it; `tests/test_aprs_agw_reader.c` walks `src/` and fails if
-another file names its API. `--aprs` still reads the log and only the
-log, and item 6 of the seven questions is unchanged until the `agw://`
-source (slice 3) exists.
+`K` frame's AX.25 bytes to a callback. At slice 2 it was a module
+nothing called; slice 3 (below) gave it its one caller,
+`src/capture/aprs_agw_source.c`, and `tests/test_aprs_agw_reader.c`
+now walks `src/` to hold it to exactly that one.
 
 | Property | How it holds |
 |---|---|
@@ -684,12 +696,60 @@ hand-built frames, invented callsigns. No connection to a Dire Wolf and
 no captured session. Each guard was seen red under a mutation, except
 the connect timeout (3 s), which loopback cannot produce.
 
+## The agw:// source (#254 slice 3)
+
+`--aprs-agw [HOST[:PORT]]` (default `127.0.0.1:8000`, AGWPE's own)
+wires the reader above to a worker,
+`src/capture/aprs_agw_source.c`, the way `src/capture/aprs_reader.c`
+wires the file tailer: it owns the one `aprs_agw_reader_t`, steps it
+every 100 ms on its own thread, and turns each raw AX.25 UI frame its
+callback receives into an `aprs_packet_t` fed to `aprs_feed_packet()`
+(§ The table, above) — the same entry point the file reader uses, so
+an AGW-sourced packet becomes a station row, an `aprs_packet` record
+and (with `--db`) an `aprs_packets` row exactly as a log-sourced one
+does.
+
+**No new field.** This slice stores only what an AX.25 UI frame gives
+that the table already has a column for:
+
+| Column | From |
+|---|---|
+| `source` | the frame's AX.25 source address |
+| `heard` (`via` on the station) | the digipeater nearest the receiver: scanning the path from the far end, the first one whose repeated (H) bit is set, else the source itself (heard direct) |
+| `dti` | the information field's first byte, when there is one |
+| `chan` | the AGW header's radio port byte |
+
+`level` and `error` are left absent (`-1`): this path carries no Dire
+Wolf audio level or decode-error bits. The position, symbol, comment,
+system, status, weather, message and third-party fields stay unset —
+nothing here decodes them (§ The frame decoders says why that is a
+later slice, not a bug). The tocall, the full digipeater path past one
+hop, an igate marker and the weather and message fields the `--aprs`
+log never carried either (the gap sloth-mesh#15 named) are **slice 4**:
+new columns, a schema bump and a migration, additive JSONL fields and a
+contract bump, none of which this slice touches.
+
+**`--aprs-agw` needs `--aprs`** (owner ruling 2026-11-30: the socket
+supplements the log, never replaces it) **and `--allow-active`** (it
+dials out and writes one 36-byte registration frame, src/observe.h's
+one active behaviour this daemon has) — **refused under `--strict`**,
+through the same mutual refusal `sloth`'s own `--strict --allow-active`
+is (`src/observe.c`). `[HOST[:PORT]]` is parsed by `aprs_agw_spec_parse()`
+(`src/aprs.c`); loopback-and-numeric is `aprs_agw_reader_init()`'s to
+check, as above, checked again before every connect.
+
+Tests: `tests/test_aprs_agw_source.c`, a loopback listener as
+`tests/test_aprs_agw_reader.c`'s, driven through
+`aprs_agw_source_step_once()` (the tests' seam, no thread) rather than
+the reader's own fd, which is private to this file now. Seen red with
+the callback dropping the frame instead of calling
+`aprs_feed_packet()`.
+
 ## Pending
 
-A TUI view; objects and items as rows of their own; a `--aprs` source
-other than Dire Wolf's log (#254: the decoders are in, § The frame
-decoders, and so is the reader as a module, § The AGW reader; the
-`agw://` source that would use them is not).
+A TUI view; objects and items as rows of their own; the stored fields
+slice 4 of #254 adds (tocall, full digipeater path, igate, weather,
+messages) with their schema, JSONL and contract bump.
 
 ## Related pages
 

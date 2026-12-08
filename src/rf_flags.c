@@ -8,6 +8,7 @@
 #include "rtl433.h"
 #include "victron.h"
 #include "capture/adsb_reader.h"
+#include "capture/aprs_agw_source.h"
 #include "capture/aprs_reader.h"
 #include "capture/rtl433_reader.h"
 #include "capture/victron_reader.h"
@@ -36,7 +37,7 @@ int rf_flag_aprs_silent_hours(const char *arg, int *out) {
     return 0;
 }
 
-int rf_flags_check(const rf_flags_t *f, int replay) {
+int rf_flags_check(const rf_flags_t *f, int replay, int allow_active) {
     /* #26 slice 1: --adsb. Only the SPEC is checked here: the file is
      * opened by the worker each poll, after the drop, and a decoder
      * that has not written it yet is a state (waiting / error), not a
@@ -92,6 +93,45 @@ int rf_flags_check(const rf_flags_t *f, int replay) {
         fprintf(stderr, "sloth: --aprs-freq and --aprs-silent-hours "
                         "describe the --aprs decoder: give --aprs\n");
         return 2;
+    }
+    /* --aprs-agw (#254 slice 3): supplements --aprs's log, never
+     * stands alone (owner ruling 2026-11-30), and needs --allow-active
+     * because it dials out and writes one registration frame -
+     * --strict already refuses that combination (src/observe.h), so
+     * refusing here for its absence is all this needs to do. */
+    if (f->aprs_agw) {
+        if (replay) {
+            fprintf(stderr, "sloth: --replay reads savefiles, not a live "
+                            "decoder: --aprs-agw does not apply\n");
+            return 2;
+        }
+        if (!f->aprs) {
+            fprintf(stderr, "sloth: --aprs-agw supplements the log: give "
+                            "--aprs too\n");
+            return 2;
+        }
+        if (!allow_active) {
+            fprintf(stderr, "sloth: --aprs-agw dials a decoder over TCP and "
+                            "writes one registration frame: needs "
+                            "--allow-active (refused under --strict)\n");
+            return 2;
+        }
+        char host[64], aerr[160];
+        int  port;
+        if (aprs_agw_spec_parse(f->aprs_agw, host, sizeof(host), &port,
+                                aerr, sizeof(aerr)) != 0) {
+            fprintf(stderr, "sloth: --aprs-agw %s: %s\n", f->aprs_agw, aerr);
+            return 2;
+        }
+        if (aprs_agw_source_configure(host, port, aerr, sizeof(aerr)) != 0) {
+            fprintf(stderr, "sloth: --aprs-agw %s: %s\n", f->aprs_agw, aerr);
+            return 2;
+        }
+        fprintf(stderr, "sloth: --aprs-agw connecting to Dire Wolf's AGW "
+                        "port at %s:%d over TCP after the privilege drop "
+                        "(loopback; sloth writes one 36-byte registration "
+                        "frame and reads only; MISSION.md section 2)\n",
+                host, port);
     }
     /* --rtl433 (#208): the SPEC only, as --aprs. rtl_433 creates its
      * event log with its first decode, so a file not there yet is a

@@ -7,11 +7,14 @@
 #
 #   refused alike    both take the receiver's flags (--location, --gps,
 #                    --gps-allow-remote, --gps-baud) and --tune, --ticks,
-#                    --strict with --data-socket, --user and
-#                    --no-privdrop. Each line is one the flag's own check
-#                    refuses: both exit 2, and what they print on stderr
-#                    is the same bytes (one copy of the check,
-#                    src/gnss_flags.c and src/daemon_start.c).
+#                    --strict with --data-socket, --user,
+#                    --no-privdrop and --allow-active (#254 slice 3: both
+#                    daemons now take --allow-active, and --strict
+#                    refuses it the same way in both). Each line is one
+#                    the flag's own check refuses: both exit 2, and what
+#                    they print on stderr is the same bytes (one copy of
+#                    the check, src/gnss_flags.c, src/daemon_start.c and
+#                    src/observe.c).
 #   sloth-wifi only  the six decoder flags (--adsb, --aprs, --aprs-freq,
 #                    --aprs-silent-hours, --rtl433, --victron). Since the
 #                    cutover they are sloth-rf's: sloth-wifi exits 2 on
@@ -75,6 +78,7 @@ same --tune nope=1
 same --ticks 0
 same --strict --data-socket tcp:192.0.2.1:9 --data-socket-allow-remote
 same --user root --no-privdrop
+same --strict --allow-active
 
 # --jsonl is neither daemon's (owner ruling 2026-11-15; sloth-rf took
 # it as a spelling of -o until then). Each prints its own usage after
@@ -148,6 +152,21 @@ if [ "$rc" -ne 0 ]; then
     fail=1
 fi
 
+# --aprs-agw (#254 slice 3) is sloth-rf's alone, not one of the six
+# moved flags: it never existed on the single binary. It needs
+# --allow-active and --aprs (checked above); given both, one tick with
+# nothing listening on the loopback port still exits 0 (a refused
+# connect is a state the reader's backoff holds, not a refusal of the
+# run).
+n=$((n + 1))
+out=$("$rf" --no-privdrop --ticks 1 --aprs /nonexistent/aprs.log \
+      --allow-active --aprs-agw 2>&1 >/dev/null </dev/null); rc=$?
+if [ "$rc" -ne 0 ]; then
+    echo "rf-refusals: sloth-rf --allow-active --aprs-agw exited $rc, want 0:" >&2
+    echo "  $out" >&2
+    fail=1
+fi
+
 # The receiver's flags stay sloth-wifi's: none of them gets the line.
 for flag in --gps --location --gps-baud; do
     n=$((n + 1))
@@ -176,8 +195,10 @@ if [ -n "$alias" ]; then
     fi
 fi
 
-# The capture's flags are not sloth-rf's.
-for flag in --hop --allow-active --monitor-only --bt-monitor --headless; do
+# The capture's flags are not sloth-rf's. --allow-active is no longer
+# in this list: #254 slice 3 gave it to sloth-rf too (same opt-in,
+# gating --aprs-agw here instead of the resolver and the scan trigger).
+for flag in --hop --monitor-only --bt-monitor --headless; do
     n=$((n + 1))
     out=$("$rf" "$flag" 2>&1 >/dev/null </dev/null); rc=$?
     if [ "$rc" -ne 2 ]; then

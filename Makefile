@@ -375,6 +375,9 @@ RF_SRCS += src/aprs_ax25.c
 # #254 slice 2: the receive-only AGW socket reader. A module only: no
 # flag configures it and nothing in either daemon calls it yet.
 RF_SRCS += src/capture/aprs_agw_reader.c
+# #254 slice 3: --aprs-agw, the worker that steps the AGW reader and
+# feeds its frames into the existing station/packet table.
+RF_SRCS += src/capture/aprs_agw_source.c
 # --rtl433 (#208, 2026-11-14): rtl_433's JSON event-log parser and the
 # device table are pure; the reader tails a local file and needs neither
 # libpcap nor SQLite.

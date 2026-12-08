@@ -203,7 +203,7 @@ static void rd_drain(aprs_agw_reader_t *r, uint64_t mono_ms) {
 
 static void rd_read(aprs_agw_reader_t *r, uint64_t mono_ms) {
     for (int i = 0; i < APRS_AGW_RD_STEP_READS && r->state == APRS_AGW_RD_CONNECTED; i++) {
-        ssize_t got = recv(r->fd, r->buf + r->n, sizeof(r->buf) - r->n, 0);
+        ssize_t got = read(r->fd, r->buf + r->n, sizeof(r->buf) - r->n);
         if (got < 0 && errno == EINTR) continue;
         if (got < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
         if (got <= 0) {

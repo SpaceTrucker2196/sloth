@@ -8,6 +8,7 @@
 #include "tune.h"
 #include "aprs.h"
 #include "capture/adsb_reader.h"
+#include "capture/aprs_agw_source.h"
 #include "capture/aprs_reader.h"
 #include "capture/rtl433_reader.h"
 #include "capture/victron_reader.h"
@@ -81,6 +82,7 @@ static int run(const char *const *args, int n) {
     cap_end();
     adsb_reader_stop();
     aprs_reader_stop();
+    aprs_agw_source_stop();
     rtl433_reader_stop();
     victron_reader_stop();
     sloth_reset_all();
@@ -200,6 +202,76 @@ static void test_aprs(void) {
     ASSERT_EQ(RUN("--aprs", "/nonexistent/sloth-test/aprs.log"), -1);
     ASSERT_EQ(g_a.rf.aprs_silent_h, -1);
     ASSERT_EQ(g_a.rf.aprs_freq, 0u);
+}
+
+/* --allow-active: #254 slice 3 gives sloth-rf this flag too (gating
+ * --aprs-agw, below), with the same word as sloth's own
+ * --strict/--allow-active conflict (src/observe.h), checked by the one
+ * function both daemons call. */
+static void test_allow_active(void) {
+    ASSERT_EQ(RUN("--allow-active"), -1);
+    ASSERT_EQ(g_a.allow_active, 1);
+    ASSERT_STR(g_text, "");
+    REFUSED("sloth: --allow-active refused: --strict locks strict "
+            "observation for this run\n",
+            "--strict", "--allow-active");
+    REFUSED("sloth: --allow-active refused: --strict locks strict "
+            "observation for this run\n",
+            "--allow-active", "--strict");
+}
+
+/* --aprs-agw (#254 slice 3): needs --aprs (it supplements the log,
+ * never stands alone) and --allow-active (it dials out and writes one
+ * registration frame); --strict already refuses --allow-active, so it
+ * refuses --aprs-agw the same way, through the same message. */
+static void test_aprs_agw(void) {
+    REFUSED("sloth: --aprs-agw supplements the log: give --aprs too\n",
+            "--allow-active", "--aprs-agw");
+    static const char *const aprs_announce =
+        "sloth: --aprs tailing /nonexistent/sloth-test/aprs.log from its "
+        "end (read-only; no radio, no network)\n";
+    char want[512];
+    snprintf(want, sizeof(want), "%s%s", aprs_announce,
+             "sloth: --aprs-agw dials a decoder over TCP and writes one "
+             "registration frame: needs --allow-active (refused under "
+             "--strict)\n");
+    REFUSED(want, "--aprs", "/nonexistent/sloth-test/aprs.log", "--aprs-agw");
+    REFUSED(want, "--strict", "--aprs", "/nonexistent/sloth-test/aprs.log",
+            "--aprs-agw");
+    snprintf(want, sizeof(want), "%s%s", aprs_announce,
+             "sloth: --aprs-agw nonsense:8000000: --aprs-agw wants "
+             "[HOST[:PORT]] or HOST[:PORT] (a bracketed HOST for IPv6), "
+             "PORT 1..65535; bare or \":PORT\" keeps HOST 127.0.0.1\n");
+    REFUSED(want, "--aprs", "/nonexistent/sloth-test/aprs.log",
+            "--allow-active", "--aprs-agw", "nonsense:8000000");
+    snprintf(want, sizeof(want), "%s%s", aprs_announce,
+             "sloth: --aprs-agw 192.0.2.1: agw reads a decoder on this "
+             "host: 192.0.2.1 is not loopback (127.0.0.0/8, ::1)\n");
+    REFUSED(want, "--aprs", "/nonexistent/sloth-test/aprs.log",
+            "--allow-active", "--aprs-agw", "192.0.2.1");
+
+    /* Bare: the default host and AGWPE's default port. */
+    ASSERT_EQ(RUN("--aprs", "/nonexistent/sloth-test/aprs.log",
+                  "--allow-active", "--aprs-agw"), -1);
+    snprintf(want, sizeof(want), "%s%s", aprs_announce,
+             "sloth: --aprs-agw connecting to Dire Wolf's AGW "
+             "port at 127.0.0.1:8000 over TCP after the "
+             "privilege drop (loopback; sloth writes one "
+             "36-byte registration frame and reads only; "
+             "MISSION.md section 2)\n");
+    ASSERT_STR(g_text, want);
+    ASSERT_STR(g_a.rf.aprs_agw, "");
+
+    /* An explicit HOST:PORT. */
+    ASSERT_EQ(RUN("--aprs", "/nonexistent/sloth-test/aprs.log",
+                  "--allow-active", "--aprs-agw", "127.0.0.1:8010"), -1);
+    ASSERT(strstr(g_text, "127.0.0.1:8010") != NULL);
+    ASSERT_STR(g_a.rf.aprs_agw, "127.0.0.1:8010");
+
+    /* Not given at all: NULL, not the bare "". */
+    ASSERT_EQ(RUN("--aprs", "/nonexistent/sloth-test/aprs.log",
+                  "--allow-active"), -1);
+    ASSERT(g_a.rf.aprs_agw == NULL);
 }
 
 /* --rtl433: an absolute file. */
@@ -355,18 +427,22 @@ static void test_sinks_and_account(void) {
     ASSERT(g_a.jsonl_path == NULL && g_a.db_path == NULL &&
            g_a.data_socket == NULL && g_a.user == NULL);
     ASSERT(g_a.gnss.gps == NULL && g_a.gnss.location == NULL);
-    ASSERT(g_a.rf.adsb == NULL && g_a.rf.aprs == NULL && g_a.rf.rtl433 == NULL &&
+    ASSERT(g_a.rf.adsb == NULL && g_a.rf.aprs == NULL &&
+           g_a.rf.aprs_agw == NULL && g_a.rf.rtl433 == NULL &&
            g_a.rf.victron == NULL);
+    ASSERT_EQ(g_a.allow_active, 0);
 }
 
 /* The capture's flags are not this daemon's: each is an unknown
  * argument, exit 2 with the usage, not accepted and ignored. A sloth-rf
- * that took --hop or --allow-active and did nothing would read as one
- * that can retune a radio or resolve an address. (Seen red for --hop
- * with a branch accepting it added to rf_args_parse().) */
+ * that took --hop and did nothing would read as one that can retune a
+ * radio. (Seen red for --hop with a branch accepting it added to
+ * rf_args_parse().) --allow-active is no longer in this list: #254
+ * slice 3 gave it to sloth-rf too, gating --aprs-agw; test_allow_active
+ * and test_aprs_agw below cover it. */
 static void test_capture_flags_are_unknown(void) {
     static const char *const none[] = {
-        "--hop", "--allow-active", "--monitor-only", "--bt-monitor",
+        "--hop", "--monitor-only", "--bt-monitor",
         "--collect-handshakes", "--headless", "--no-discovery", "--no-correlate",
     };
     for (size_t i = 0; i < sizeof(none) / sizeof(none[0]); i++) {
@@ -420,6 +496,8 @@ void run_rf_args_tests(void) {
     RUN_TEST(test_gps_baud);
     RUN_TEST(test_adsb);
     RUN_TEST(test_aprs);
+    RUN_TEST(test_allow_active);
+    RUN_TEST(test_aprs_agw);
     RUN_TEST(test_rtl433);
     RUN_TEST(test_victron);
     RUN_TEST(test_tune_and_ticks);

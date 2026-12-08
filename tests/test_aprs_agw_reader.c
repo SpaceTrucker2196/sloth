@@ -610,15 +610,19 @@ static int names_reader(const char *path) {
     return hit;
 }
 
-/* Slice 2 is wired to nothing: no file under src/ but the reader's own
- * two names its API, so neither daemon can be calling it. Slice 3, the
- * agw:// source, is what changes this test.
- * (Seen red with the API named in src/capture/aprs_reader.c.) */
-static void test_reader_is_wired_to_nothing(void) {
+/* Slice 2 was wired to nothing: no file under src/ but the reader's
+ * own two named its API. Slice 3 (#254) gave it exactly one caller,
+ * src/capture/aprs_agw_source.*, the worker that steps it and feeds
+ * its frames into the station table - and no other file may still
+ * name it, which is the contract this test now pins.
+ * (Seen red with the API named in src/capture/aprs_reader.c, and with
+ * src/rf/main.c calling aprs_agw_reader_step() directly instead of
+ * through aprs_agw_source.c.) */
+static void test_reader_is_wired_to_its_one_source(void) {
     static const char *const dirs[] = {
         "src", "src/capture", "src/rf", "src/platform", "src/alerts", "src/views"
     };
-    int files = 0, own = 0, others = 0;
+    int files = 0, own = 0, source = 0, others = 0;
     for (size_t d = 0; d < sizeof(dirs) / sizeof(dirs[0]); d++) {
         DIR *dir = opendir(dirs[d]);
         struct dirent *de;
@@ -628,13 +632,18 @@ static void test_reader_is_wired_to_nothing(void) {
             if (l < 3 || de->d_name[l - 2] != '.') continue;
             snprintf(path, sizeof(path), "%s/%s", dirs[d], de->d_name);
             files++;
-            if (strncmp(path, "src/capture/aprs_agw_reader.", 28) == 0) own += names_reader(path);
-            else others += names_reader(path);
+            if (strncmp(path, "src/capture/aprs_agw_reader.", 28) == 0)
+                own += names_reader(path);
+            else if (strncmp(path, "src/capture/aprs_agw_source.", 28) == 0)
+                source += names_reader(path);
+            else
+                others += names_reader(path);
         }
         if (dir) closedir(dir);
     }
     ASSERT_GT(files, 100);
     ASSERT_EQ(own, 2);
+    ASSERT_EQ(source, 2);   /* aprs_agw_source.c and .h, both */
     ASSERT_EQ(others, 0);
 }
 
@@ -687,6 +696,6 @@ void run_aprs_agw_reader_tests(void) {
     RUN_TEST(test_reader_backs_off_a_refused_connect);
     RUN_TEST(test_reader_null_zeroed_and_short);
     RUN_TEST(test_reader_source_has_one_write);
-    RUN_TEST(test_reader_is_wired_to_nothing);
+    RUN_TEST(test_reader_is_wired_to_its_one_source);
     RUN_TEST(test_reader_symbols_are_rf_side);
 }

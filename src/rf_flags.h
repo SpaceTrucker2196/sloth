@@ -19,12 +19,14 @@
 typedef struct {
     const char *adsb;          /* --adsb SPEC; NULL not given */
     const char *aprs;          /* --aprs SPEC */
+    const char *aprs_agw;      /* --aprs-agw [HOST[:PORT]] (#254 slice 3);
+                                 * NULL not given, "" bare (default host/port) */
     const char *rtl433;        /* --rtl433 SPEC */
     const char *victron;       /* --victron SPEC (2026-11-15) */
     uint32_t    aprs_freq;     /* --aprs-freq HZ; 0 not given */
     int         aprs_silent_h; /* --aprs-silent-hours N; -1 not given */
 } rf_flags_t;
-#define RF_FLAGS_INIT { NULL, NULL, NULL, NULL, 0, -1 }
+#define RF_FLAGS_INIT { NULL, NULL, NULL, NULL, NULL, 0, -1 }
 
 /* The two flags with a value to parse, as each is read. */
 int rf_flag_aprs_freq(const char *arg, uint32_t *out);
@@ -34,7 +36,10 @@ int rf_flag_aprs_silent_hours(const char *arg, int *out);
  * file is opened by its worker each poll, after the privilege drop,
  * and one that is not there yet is a state, not a refusal. Configures
  * the four readers and announces what each will read. `replay` is
- * `sloth`'s --replay (sloth-rf passes 0). */
-int rf_flags_check(const rf_flags_t *f, int replay);
+ * `sloth`'s --replay (sloth-rf passes 0). `allow_active` is
+ * --allow-active (#254 slice 3): --aprs-agw dials out and writes one
+ * registration frame, so it needs the opt-in, same as `sloth`'s own
+ * active behaviours. */
+int rf_flags_check(const rf_flags_t *f, int replay, int allow_active);
 
 #endif /* SLOTH_RF_FLAGS_H */

@@ -1,6 +1,7 @@
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "aprs.h"
@@ -290,6 +291,58 @@ int aprs_spec_parse(const char *spec, char *path, size_t pathsz,
         return -1;
     }
     memcpy(path, p, l + 1);
+    return 0;
+}
+
+/* ── The --aprs-agw SPEC (#254 slice 3) ───────────────────────────── */
+
+static int agw_spec_err(char *err, size_t errsz) {
+    if (err && errsz)
+        snprintf(err, errsz, "--aprs-agw wants [HOST[:PORT]] or "
+                 "HOST[:PORT] (a bracketed HOST for IPv6), PORT 1..65535; "
+                 "bare or \":PORT\" keeps HOST 127.0.0.1");
+    return -1;
+}
+
+int aprs_agw_spec_parse(const char *spec, char *host, size_t hostsz, int *port,
+                        char *err, size_t errsz) {
+    if (!host || !port) {
+        if (err && errsz) snprintf(err, errsz, "no output");
+        return -1;
+    }
+    const char *h = spec ? spec : "";
+    char hostbuf[64];
+    const char *portp = NULL;
+    if (*h == '\0' || *h == ':') {
+        snprintf(hostbuf, sizeof(hostbuf), "127.0.0.1");
+        if (*h == ':') portp = h + 1;
+    } else if (*h == '[') {
+        const char *rb = strchr(h, ']');
+        if (!rb || rb == h + 1 || (size_t)(rb - h - 1) >= sizeof(hostbuf))
+            return agw_spec_err(err, errsz);
+        memcpy(hostbuf, h + 1, (size_t)(rb - h - 1));
+        hostbuf[rb - h - 1] = '\0';
+        if (rb[1] == ':') portp = rb + 2;
+        else if (rb[1] != '\0') return agw_spec_err(err, errsz);
+    } else {
+        const char *colon = strchr(h, ':');
+        size_t hl = colon ? (size_t)(colon - h) : strlen(h);
+        if (hl == 0 || hl >= sizeof(hostbuf)) return agw_spec_err(err, errsz);
+        memcpy(hostbuf, h, hl);
+        hostbuf[hl] = '\0';
+        if (colon) portp = colon + 1;
+    }
+    int p = APRS_AGW_DEFAULT_PORT;
+    if (portp) {
+        char *end = NULL;
+        long v = strtol(portp, &end, 10);
+        if (!end || *end != '\0' || end == portp || v < 1 || v > 65535)
+            return agw_spec_err(err, errsz);
+        p = (int)v;
+    }
+    if (strlen(hostbuf) >= hostsz) return agw_spec_err(err, errsz);
+    snprintf(host, hostsz, "%s", hostbuf);
+    *port = p;
     return 0;
 }
 

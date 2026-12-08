@@ -80,6 +80,20 @@ int  aprs_call_ok(const char *s);
 int  aprs_spec_parse(const char *spec, char *path, size_t pathsz,
                      char *err, size_t errsz);
 
+/* ── The --aprs-agw SPEC (#254 slice 3) ───────────────────────────
+ *
+ * [HOST[:PORT]] or [[HOST]:PORT] for an AGWPE socket, e.g. Dire Wolf's:
+ * bare, ":PORT", "HOST", "HOST:PORT", "[::1]" or "[::1]:PORT". HOST is
+ * kept as written - numeric-and-loopback is the AGW reader's `_init()`
+ * (src/capture/aprs_agw_reader.h) to check, and it checks again before
+ * every connect, so this function does not repeat that validation; it
+ * only splits the two and applies AGWPE's default. 0 with *host and
+ * *port filled, or -1 with a reason in err: an unterminated '[', a
+ * HOST or PORT too long, or a PORT that is not 1..65535. */
+#define APRS_AGW_DEFAULT_PORT 8000   /* Dire Wolf's and AGWPE's own default */
+int  aprs_agw_spec_parse(const char *spec, char *host, size_t hostsz, int *port,
+                         char *err, size_t errsz);
+
 /* ── The table ─────────────────────────────────────────────────── *
  * One mutex: the reader feeds, the main thread polls. */
 

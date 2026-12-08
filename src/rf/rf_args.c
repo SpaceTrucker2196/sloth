@@ -18,13 +18,15 @@
 void rf_usage(FILE *fp, const char *argv0) {
     fprintf(fp,
             "usage: %s [--adsb SPEC] [--aprs SPEC] [--aprs-freq HZ]\n"
-            "       [--aprs-silent-hours N] [--rtl433 SPEC] [--victron SPEC]\n"
+            "       [--aprs-silent-hours N] [--aprs-agw [HOST[:PORT]]]\n"
+            "       [--rtl433 SPEC] [--victron SPEC]\n"
             "       [--no-sdr-trim]\n"
             "       [--gps SPEC] [--gps-allow-remote] [--gps-baud N]\n"
             "       [--location LAT,LON[,ALT]]\n"
             "       [-o FILE [--jsonl-chain N]] [--db FILE] [--site-label TEXT]\n"
             "       [--data-socket [SPEC]] [--data-socket-allow-remote]\n"
-            "       [--strict] [--tune NAME=VALUE ...] [--tune-list]\n"
+            "       [--strict] [--allow-active]\n"
+            "       [--tune NAME=VALUE ...] [--tune-list]\n"
             "       [--no-preliminary] [--value-period KIND=SECS ...]\n"
             "       [--questions PATH] [--notify-priority N]\n"
             "       [--user NAME] [--no-privdrop] [--ticks N]\n"
@@ -55,6 +57,18 @@ void rf_usage(FILE *fp, const char *argv0) {
             "                     report the decoder silent after N hours\n"
             "                     with a readable log and no packet (1..168,\n"
             "                     default 6; 0 off). Needs --aprs.\n"
+            "  --aprs-agw [HOST[:PORT]]\n"
+            "                     also read Dire Wolf over its AGW socket\n"
+            "                     (default 127.0.0.1:8000), for the tocall,\n"
+            "                     full digipeater path, igate and weather\n"
+            "                     fields the log does not carry (#254); this\n"
+            "                     slice feeds what the log already has (the\n"
+            "                     source, one heard hop, the data-type byte).\n"
+            "                     Loopback only; sloth writes one 36-byte\n"
+            "                     registration frame and reads only. Needs\n"
+            "                     --aprs (supplements the log, never replaces\n"
+            "                     it) and --allow-active; refused under\n"
+            "                     --strict.\n"
             "  --rtl433 SPEC      tail the JSON event log rtl_433 writes\n"
             "                     (rtl_433 -F json): /path/events.jsonl or\n"
             "                     file:///path, from its end at startup.\n"
@@ -119,9 +133,13 @@ void rf_usage(FILE *fp, const char *argv0) {
             "                     permit --data-socket to bind an address\n"
             "                     outside 127.0.0.0/8. The stream carries no\n"
             "                     authentication and no encryption.\n"
-            "  --strict           refuse a remote gpsd and a routable\n"
+            "  --strict           refuse a remote gpsd, a routable\n"
             "                     --data-socket (exit 2, whatever the two\n"
-            "                     allow-remote flags say).\n"
+            "                     allow-remote flags say) and --allow-active.\n"
+            "  --allow-active     opt in to this daemon's one active\n"
+            "                     behaviour: --aprs-agw dialling out and\n"
+            "                     writing its one registration frame.\n"
+            "                     Refused with --strict.\n"
             "  --tune NAME=VALUE  move one threshold. Repeatable. An unknown\n"
             "                     name or an out-of-range value exits 2.\n"
             "  --no-preliminary   no preliminary findings (#245): no\n"
@@ -162,7 +180,7 @@ void rf_usage(FILE *fp, const char *argv0) {
 
 int rf_args_parse(int argc, char **argv, rf_args_t *a) {
     static const rf_args_t zero = {
-        NULL, NULL, NULL, 0, 0, NULL, NULL, 0, 0,
+        NULL, NULL, NULL, 0, 0, 0, NULL, NULL, 0, 0,
         { NULL, NULL, 0, 0 }, RF_FLAGS_INIT, 0, 0
     };
     *a = zero;
@@ -202,6 +220,8 @@ int rf_args_parse(int argc, char **argv, rf_args_t *a) {
             a->ds_allow_remote = 1;
         } else if (!strcmp(argv[i], "--strict")) {
             a->strict = 1;
+        } else if (!strcmp(argv[i], "--allow-active")) {
+            a->allow_active = 1;
         } else if (!strcmp(argv[i], "--site-label") && has) {
             a->site_label = argv[++i];
         } else if (!strcmp(argv[i], "--location") && has) {
@@ -216,6 +236,11 @@ int rf_args_parse(int argc, char **argv, rf_args_t *a) {
             a->rf.adsb = argv[++i];
         } else if (!strcmp(argv[i], "--aprs") && has) {
             a->rf.aprs = argv[++i];
+        } else if (!strcmp(argv[i], "--aprs-agw")) {
+            /* Optional value, as --data-socket's: an explicit
+             * [HOST[:PORT]] wins when the next token is not another
+             * flag; bare it is "" (aprs_agw_spec_parse()'s default). */
+            a->rf.aprs_agw = (has && argv[i + 1][0] != '-') ? argv[++i] : "";
         } else if (!strcmp(argv[i], "--rtl433") && has) {
             a->rf.rtl433 = argv[++i];
         } else if (!strcmp(argv[i], "--victron") && has) {
@@ -278,20 +303,20 @@ int rf_args_check(const rf_args_t *a) {
     /* sloth's order: the receiver's flags, then the decoders'. Neither
      * takes a --replay here: this daemon has no such flag. */
     if (gnss_flags_check(&a->gnss, a->strict, 0) != 0) return 2;
-    if (rf_flags_check(&a->rf, 0) != 0) return 2;
+    if (rf_flags_check(&a->rf, 0, a->allow_active) != 0) return 2;
     if (a->jsonl_chain && !a->jsonl_path) {
         fprintf(stderr, "sloth-rf: --jsonl-chain chains the -o file: name one "
                         "with -o\n");
         return 2;
     }
 
-    /* --strict's hold on the data socket, through the resolver sloth
-     * uses (src/observe.h), so the two cannot rule differently on one
-     * SPEC. The other two inputs to it are flags this daemon does not
-     * have: nothing here is active and nothing hops. */
+    /* --strict's hold on --allow-active and the data socket, through
+     * the resolver sloth uses (src/observe.h), so the two cannot rule
+     * differently on one SPEC. The one input to it this daemon does
+     * not have is --hop. */
     observe_profile_req_t req = {
         .strict           = a->strict,
-        .allow_active     = 0,
+        .allow_active     = a->allow_active,
         .hop              = 0,
         .have_data_socket = a->data_socket != NULL,
         .socket_is_remote = a->data_socket
@@ -300,9 +325,16 @@ int rf_args_check(const rf_args_t *a) {
     };
     observe_profile_t prof;
     observe_resolve_profile(&req, &prof);
-    if (prof.refusal == OBSERVE_PROFILE_REFUSE_ROUTABLE_SOCKET_UNDER_STRICT) {
+    switch (prof.refusal) {
+    case OBSERVE_PROFILE_REFUSE_ACTIVE_UNDER_STRICT:
+        fprintf(stderr, "sloth: --allow-active refused: --strict locks "
+                        "strict observation for this run\n");
+        return prof.exit_code;
+    case OBSERVE_PROFILE_REFUSE_ROUTABLE_SOCKET_UNDER_STRICT:
         daemon_strict_socket_refusal(a->data_socket);
         return prof.exit_code;
+    default:
+        break;
     }
     return 0;
 }

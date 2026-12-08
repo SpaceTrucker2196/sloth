@@ -17,6 +17,7 @@
 #include "tune.h"
 #include "capture/gps_reader.h"
 #include "capture/adsb_reader.h"
+#include "capture/aprs_agw_source.h"
 #include "capture/aprs_reader.h"
 #include "capture/rtl433_reader.h"
 #include "capture/victron_reader.h"
@@ -156,6 +157,7 @@ int main(int argc, char **argv) {
     gps_reader_run();
     adsb_reader_run();
     aprs_reader_run();
+    aprs_agw_source_run();
     rtl433_reader_run();
     victron_reader_run();
     event_wake_init();
@@ -185,6 +187,7 @@ int main(int argc, char **argv) {
     gps_reader_stop();
     adsb_reader_stop();
     aprs_reader_stop();
+    aprs_agw_source_stop();
     rtl433_reader_stop();
     victron_reader_stop();
     jsonl_close();

@@ -20,6 +20,8 @@ typedef struct {
     const char  *data_socket;     /* --data-socket [SPEC] */
     int          ds_allow_remote; /* --data-socket-allow-remote */
     int          strict;          /* --strict */
+    int          allow_active;    /* --allow-active (#254 slice 3): opts in
+                                    * to --aprs-agw; --strict refuses it */
     const char  *site_label;      /* --site-label TEXT */
     const char  *user;            /* --user NAME */
     int          no_privdrop;     /* --no-privdrop */

@@ -18,7 +18,8 @@ each is a typed producer of observations copied into `sloth_state_t`, exactly
 like the 802.11 path. Until the sensor seam exists, treat everything here as
 design, not implementation.
 
-**Last updated**: 2026-11-15 (#216, the cutover: which daemon reads which family); 2026-11-09 (ADS-B: `--adsb beast://`, [[adsb]]); 2026-11-09 (ADS-B: `--adsb sbs://`, [[adsb]]); 2026-11-08 (ADS-B: the flag-only `ADSB_EMERGENCY` alert, #186, [[adsb]]); 2026-11-07 (ADS-B: the `[^]` TUI view and the `adsb` health token, [[adsb]]); 2026-11-05 (APRS shipped: `--aprs` off Dire Wolf's packet log, JSONL, sloth.db v13 and slothweb's APRS tab, [[aprs]]); 2026-11-05 (ADS-B in slothweb: the ADS-B tab, [[adsb]]); 2026-11-05 (ADS-B slice 1 shipped: the `--adsb` feed, the aircraft table and the `adsb_aircraft` record, [[adsb]]); 2026-11-02 (the GPS family is shipped: [[location]] for the position, [[gnss]] for the sky; the sketch below replaced by what exists); 2026-10-14.
+**Last updated**: 2026-12-08 (#254 slice 3: APRS may also read Dire
+Wolf's AGW socket, opt-in, [[aprs]]); 2026-11-15 (#216, the cutover: which daemon reads which family); 2026-11-09 (ADS-B: `--adsb beast://`, [[adsb]]); 2026-11-09 (ADS-B: `--adsb sbs://`, [[adsb]]); 2026-11-08 (ADS-B: the flag-only `ADSB_EMERGENCY` alert, #186, [[adsb]]); 2026-11-07 (ADS-B: the `[^]` TUI view and the `adsb` health token, [[adsb]]); 2026-11-05 (APRS shipped: `--aprs` off Dire Wolf's packet log, JSONL, sloth.db v13 and slothweb's APRS tab, [[aprs]]); 2026-11-05 (ADS-B in slothweb: the ADS-B tab, [[adsb]]); 2026-11-05 (ADS-B slice 1 shipped: the `--adsb` feed, the aircraft table and the `adsb_aircraft` record, [[adsb]]); 2026-11-02 (the GPS family is shipped: [[location]] for the position, [[gnss]] for the sky; the sketch below replaced by what exists); 2026-10-14.
 
 **Which daemon reads which family (since the cutover, #216,
 [ADR 0010](adr/0010-wifi-rf-daemons.md)).** The sensor is two daemons,
@@ -185,7 +186,10 @@ Ordered roughly by how cleanly they fit the passive filter (easiest first).
   comment, status, the sender's system.
 - **Hardware**: any receiver Dire Wolf demodulates (an SDR through
   `rx_fm`, or a radio's audio); sloth reads Dire Wolf's `-L` log
-  (`--aprs PATH`) and never touches the radio or Dire Wolf.
+  (`--aprs PATH`) and never touches the radio. Since #254 slice 3 it
+  may also read Dire Wolf's AGW socket (`--aprs-agw`, opt-in, needs
+  `--allow-active`, refused under `--strict`) for fields the log does
+  not carry; it never touches the radio either way.
 - **State**: `aprs_station_t` keyed by source callsign, a ring of
   `aprs_packet_t`, `aprs_health_t` (`include/sloth.h`, `src/aprs.c`).
 - **View**: slothweb's APRS tab (stations, position plot, history); no
@@ -194,7 +198,7 @@ Ordered roughly by how cleanly they fit the passive filter (easiest first).
   (change-only), `aprs_*` in `sensor_health`, the `sensor` kind `aprs`;
   sloth.db v13 `aprs_stations` / `aprs_packets`.
 - **Out of scope**: transmitting, igating, APRS-IS, talking to Dire
-  Wolf over KISS / AGW.
+  Wolf over KISS. AGW is receive-only and opt-in (above).
 - **Test**: hand-written log lines in Dire Wolf's shape with invented
   calls (`tests/test_aprs.c`), a fuzz harness; no captures.
 - **Status**: shipped 2026-11-05. See [[aprs]].
