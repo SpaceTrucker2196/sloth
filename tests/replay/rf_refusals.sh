@@ -157,9 +157,14 @@ fi
 # --allow-active and --aprs (checked above); given both, one tick with
 # nothing listening on the loopback port still exits 0 (a refused
 # connect is a state the reader's backoff holds, not a refusal of the
-# run).
+# run). --no-sdr-trim, as the six-decoder-flags run above: without it,
+# a host with no SDR on USB (every CI runner) trims the nonexistent
+# --aprs file at startup, --aprs-agw then refuses for lack of --aprs,
+# and the case means something different on every host (seen red on
+# CI, 2026-12-08: a real USB bus with no SDR trims where this
+# sandbox's unlistable one, logged separately, fails open).
 n=$((n + 1))
-out=$("$rf" --no-privdrop --ticks 1 --aprs /nonexistent/aprs.log \
+out=$("$rf" --no-privdrop --no-sdr-trim --ticks 1 --aprs /nonexistent/aprs.log \
       --allow-active --aprs-agw 2>&1 >/dev/null </dev/null); rc=$?
 if [ "$rc" -ne 0 ]; then
     echo "rf-refusals: sloth-rf --allow-active --aprs-agw exited $rc, want 0:" >&2
