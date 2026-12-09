@@ -388,6 +388,7 @@ uint64_t aprs_station_sig(const aprs_station_t *a) {
     h = mix64(h, a->has_pos);
     h = mix_str(h, a->symbol);
     h = mix64(h, a->heard_direct);
+    h = mix64(h, a->is_igate);
     return h;
 }
 
@@ -445,6 +446,13 @@ static void merge(aprs_station_t *r, const aprs_packet_t *p, uint64_t mono_ms) {
     if (p->dti) r->dti = p->dti;
     if (p->system[0]) memcpy(r->system, p->system, sizeof(r->system));
     if (p->status[0]) memcpy(r->status, p->status, sizeof(r->status));
+    /* #254 slice 4: sticky like heard_direct (this station IS an
+     * igate, once seen, for the visit) and a running count (never an
+     * addressee or text: owner ruling 2026-11-30). Neither depends on
+     * dti == ';' / ')' - an object or item still names its sending
+     * station's own transmission properties. */
+    if (p->is_igate) r->is_igate = 1;
+    if (p->msg_kind) r->messages++;
     /* An object or item names something else: its position, symbol and
      * comment are that thing's (APRS101 ch. 11). */
     if (p->dti == ';' || p->dti == ')') return;

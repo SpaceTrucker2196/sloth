@@ -27,6 +27,7 @@
 #include "tmp_dir.h"
 #include "adsb.h"
 #include "aprs.h"
+#include "aprs_ax25.h"   /* APRS_MSG_MESSAGE, APRS_WX_* (#254 slice 4) */
 #include "victron.h"
 #include "gps.h"
 #include "position_track.h"
@@ -4185,6 +4186,55 @@ static void test_v13_migration_failure_leaves_file_unchanged(void) {
     "DROP INDEX idx_question_status_qid;" \
     "DROP TABLE question_status;"
 
+/* A file before v24 (#254 slice 4) has aprs_stations and aprs_packets
+ * at their v13 shape: neither is_igate nor messages, none of tocall,
+ * path, is_igate, msg_kind, msg_addressee or the wx_* columns. Rebuilt
+ * from the v13 DDL, as write_v15_file() rebuilds victron_readings, not
+ * with ALTER TABLE DROP COLUMN (sloth's SQLite floor is 3.31.0; see the
+ * comment on write_v18_file() below). Every fixture of a version before
+ * 24 that starts from a current file runs it. */
+#define PRE_V24_SQL \
+    "DROP TABLE aprs_stations;" \
+    "CREATE TABLE aprs_stations (" \
+    "  call         TEXT PRIMARY KEY," \
+    "  first_seen   INTEGER NOT NULL," \
+    "  last_seen    INTEGER NOT NULL," \
+    "  visit_first  INTEGER NOT NULL," \
+    "  visits       INTEGER NOT NULL DEFAULT 1," \
+    "  packets      INTEGER NOT NULL DEFAULT 1," \
+    "  via          TEXT," \
+    "  heard_direct INTEGER NOT NULL DEFAULT 0," \
+    "  best_level   INTEGER," \
+    "  dti          TEXT," \
+    "  symbol       TEXT," \
+    "  lat          REAL," \
+    "  lon          REAL," \
+    "  pos_ts       INTEGER," \
+    "  comment      TEXT," \
+    "  status       TEXT," \
+    "  system       TEXT" \
+    ");" \
+    "CREATE INDEX idx_aprs_stations_last_seen ON aprs_stations(last_seen);" \
+    "DROP TABLE aprs_packets;" \
+    "CREATE TABLE aprs_packets (" \
+    "  last_seen  INTEGER NOT NULL," \
+    "  source     TEXT NOT NULL," \
+    "  heard      TEXT," \
+    "  dti        TEXT," \
+    "  name       TEXT," \
+    "  symbol     TEXT," \
+    "  lat        REAL," \
+    "  lon        REAL," \
+    "  speed_kt   REAL," \
+    "  course     REAL," \
+    "  alt_m      REAL," \
+    "  level      INTEGER," \
+    "  status     TEXT," \
+    "  comment    TEXT" \
+    ");" \
+    "CREATE INDEX idx_aprs_packets_last_seen ON aprs_packets(last_seen);" \
+    "CREATE INDEX idx_aprs_packets_source ON aprs_packets(source, last_seen);"
+
 #define PRE_V19_INCIDENTS_SQL \
     "DROP TABLE alert_incidents;" \
     "CREATE TABLE alert_incidents (key TEXT NOT NULL," \
@@ -4214,7 +4264,7 @@ static void write_v14_file(void) {
     ASSERT_EQ(sqlite3_exec(h,
         "DROP TABLE victron_devices; DROP TABLE victron_readings;"
         PRE_V19_INCIDENTS_SQL
-        PRE_V22_SQL PRE_V23_SQL
+        PRE_V22_SQL PRE_V23_SQL PRE_V24_SQL
         "INSERT INTO alerts (key,type,sev,title,count,first_seen,last_seen)"
         " VALUES ('v14-key',1,1,'v14-row',7,1600000000,1600000100);"
         "UPDATE meta SET value='14' WHERE key='schema_version';",
@@ -4288,7 +4338,7 @@ static void write_v15_file(void) {
     ASSERT_EQ(sqlite3_exec(h,
         "DROP TABLE victron_readings;"
         PRE_V19_INCIDENTS_SQL
-        PRE_V22_SQL PRE_V23_SQL
+        PRE_V22_SQL PRE_V23_SQL PRE_V24_SQL
         "CREATE TABLE victron_readings (last_seen INTEGER NOT NULL,"
         " mac TEXT NOT NULL, src TEXT NOT NULL, rssi INTEGER,"
         " voltage_v REAL, aux_voltage_v REAL, mid_voltage_v REAL,"
@@ -4364,7 +4414,7 @@ static void write_v16_file(void) {
     ASSERT_EQ(sqlite3_exec(h,
         "DROP TABLE random_devices_daily;"
         PRE_V19_INCIDENTS_SQL
-        PRE_V22_SQL PRE_V23_SQL
+        PRE_V22_SQL PRE_V23_SQL PRE_V24_SQL
         "INSERT INTO devices (mac,first_seen,last_seen,sources)"
         " VALUES ('02:00:00:00:00:01',1600000000,1600000000,16);"
         "UPDATE meta SET value='16' WHERE key='schema_version';",
@@ -4437,7 +4487,7 @@ static void write_v17_file(void) {
         "DROP INDEX idx_coverage_intervals_last_seen;"
         "DROP TABLE coverage_intervals;"
         PRE_V19_INCIDENTS_SQL
-        PRE_V22_SQL PRE_V23_SQL
+        PRE_V22_SQL PRE_V23_SQL PRE_V24_SQL
         "INSERT INTO devices (mac,first_seen,last_seen,sources)"
         " VALUES ('00:11:22:00:00:01',1600000000,1600000100,16);"
         "INSERT INTO random_devices_daily (day,sources,count,first_seen,last_seen)"
@@ -4525,7 +4575,7 @@ static void write_v18_file(void) {
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(h,
         PRE_V19_INCIDENTS_SQL
-        PRE_V22_SQL PRE_V23_SQL
+        PRE_V22_SQL PRE_V23_SQL PRE_V24_SQL
         "INSERT INTO alert_incidents (key,incident_id,type,first_seen,"
         "last_seen,sev,peak_sev,count,observations,closed_at,reason)"
         " VALUES ('v18-key','00000000000000b1',18,1600000000,1600000100,"
@@ -4608,7 +4658,8 @@ static void write_v19_file(void) {
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
     char sql[4096];
-    snprintf(sql, sizeof sql, "%s%s%s", PRE_V19_INCIDENTS_SQL PRE_V22_SQL PRE_V23_SQL,
+    snprintf(sql, sizeof sql, "%s%s%s",
+             PRE_V19_INCIDENTS_SQL PRE_V22_SQL PRE_V23_SQL PRE_V24_SQL,
              db_schema_migrate_v18_sql(),
         "DROP INDEX idx_twin_evidence_snapshots_last_seen;"
         "DROP TABLE twin_evidence_snapshots;"
@@ -4771,7 +4822,8 @@ static void write_v20_file(void) {
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
     char sql[4096];
-    snprintf(sql, sizeof sql, "%s%s%s", PRE_V19_INCIDENTS_SQL PRE_V22_SQL PRE_V23_SQL,
+    snprintf(sql, sizeof sql, "%s%s%s",
+             PRE_V19_INCIDENTS_SQL PRE_V22_SQL PRE_V23_SQL PRE_V24_SQL,
              db_schema_migrate_v18_sql(),
              "INSERT INTO alert_incidents (key,incident_id,type,first_seen,"
              "last_seen,sev,peak_sev,count,observations,closed_at,reason,"
@@ -4850,7 +4902,7 @@ static void write_v21_file(void) {
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(h,
-        PRE_V22_SQL PRE_V23_SQL
+        PRE_V22_SQL PRE_V23_SQL PRE_V24_SQL
         "INSERT INTO devices (mac,first_seen,last_seen,sources)"
         " VALUES ('00:11:22:00:00:21',1600000000,1600000100,16);"
         "INSERT INTO alert_incidents (key,incident_id,type,first_seen,"
@@ -4991,7 +5043,7 @@ static void write_v22_file(void) {
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(h,
-        PRE_V23_SQL
+        PRE_V23_SQL PRE_V24_SQL
         "INSERT INTO devices (mac,first_seen,last_seen,sources)"
         " VALUES ('00:11:22:00:00:22',1600000000,1600000100,16);"
         "INSERT INTO pnl_ssids (mac,ssid,first_seen,last_seen)"
@@ -5058,6 +5110,97 @@ static void test_v22_migration_failure_leaves_file_unchanged(void) {
                     "'idx_probe_history_ssid')"), 0);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM devices"), 1);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM pnl_ssids"), 1);
+    unlink(db_path);
+}
+
+/* ── Schema v24: the AGW path's own APRS fields (#254 slice 4) ───── */
+
+/* A v23 file: a current file with aprs_stations and aprs_packets put
+ * back at their v13 shape (PRE_V24_SQL) and the stamp set to 23, exactly
+ * a v23 file's shape, since v23 -> v24 adds columns and touches no
+ * other table. One row of each APRS table rides along, at the v13
+ * shape, to show the step leaves their old values alone. */
+static void write_v23_file(void) {
+    fresh_db();
+    db_close();
+    sqlite3 *h = NULL;
+    ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(h,
+        PRE_V24_SQL
+        "INSERT INTO aprs_stations (call,first_seen,last_seen,visit_first,"
+        "visits,packets,via,heard_direct,best_level,dti,symbol)"
+        " VALUES ('N0TEST-5',1600000000,1600000100,1600000000,1,3,"
+        "'N0CALL-1',1,70,'!','/#');"
+        "INSERT INTO aprs_packets (last_seen,source,heard,dti,name,symbol)"
+        " VALUES (1600000100,'N0TEST-5','N0CALL-1','!','N0TEST-5','/#');"
+        "UPDATE meta SET value='23' WHERE key='schema_version';",
+        NULL, NULL, NULL), SQLITE_OK);
+    sqlite3_close(h);
+}
+
+/* v23 -> v24: the new columns arrive at their default (0 / NULL), and
+ * the row that was there reads exactly as it was. Seen to fail with the
+ * { 23, ... } step removed from g_steps[] (the static chain check
+ * refuses the build). */
+static void test_v23_file_migrates_additively(void) {
+    write_v23_file();
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('aprs_stations')"
+                    " WHERE name IN ('is_igate','messages')"), 0);
+    ASSERT_EQ(db_open(db_path), 1);
+    char v[64];
+    q_text("SELECT value FROM meta WHERE key='schema_version'", v, sizeof(v));
+    ASSERT_STR(v, DB_VER_STR);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('aprs_stations')"
+                    " WHERE name IN ('is_igate','messages')"), 2);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('aprs_packets')"
+                    " WHERE name IN ('tocall','path','is_igate','msg_kind',"
+                    "'msg_addressee','wx_has','wx_wind_dir_deg','wx_wind_mph',"
+                    "'wx_gust_mph','wx_temp_f','wx_rain_1h_cin',"
+                    "'wx_rain_24h_cin','wx_rain_mid_cin','wx_humidity_pct',"
+                    "'wx_pressure_dmbar','wx_luminosity_wm2')"), 16);
+    ASSERT_EQ(q_int("SELECT is_igate FROM aprs_stations"
+                    " WHERE call='N0TEST-5'"), 0);
+    ASSERT_EQ(q_int("SELECT messages FROM aprs_stations"
+                    " WHERE call='N0TEST-5'"), 0);
+    ASSERT_EQ(q_int("SELECT packets FROM aprs_stations"
+                    " WHERE call='N0TEST-5'"), 3);
+    ASSERT_EQ(q_int("SELECT best_level FROM aprs_stations"
+                    " WHERE call='N0TEST-5'"), 70);
+    ASSERT_EQ(q_int("SELECT tocall IS NULL AND path IS NULL AND is_igate=0"
+                    " AND msg_kind=0 AND msg_addressee IS NULL AND wx_has=0"
+                    " AND wx_temp_f IS NULL FROM aprs_packets"
+                    " WHERE source='N0TEST-5'"), 1);
+    q_text("SELECT heard FROM aprs_packets WHERE source='N0TEST-5'", v, sizeof(v));
+    ASSERT_STR(v, "N0CALL-1");
+    db_close();
+    ASSERT_EQ(db_open(db_path), 1);
+    db_close();
+    unlink(db_path);
+}
+
+/* A v23 file whose stamp cannot be written stays v23 with none of the
+ * new columns: the ALTERs and the stamp are one transaction. */
+static void test_v23_migration_failure_leaves_file_unchanged(void) {
+    write_v23_file();
+    sqlite3 *h = NULL;
+    ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(h,
+        "CREATE TRIGGER refuse_v24 BEFORE UPDATE ON meta"
+        " WHEN NEW.key='schema_version' AND NEW.value='24'"
+        " BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        NULL, NULL, NULL), SQLITE_OK);
+    sqlite3_close(h);
+    ASSERT_EQ(db_open(db_path), 0);
+    ASSERT_EQ(db_is_open(), 0);
+    char v[32];
+    q_text("SELECT value FROM meta WHERE key='schema_version'", v, sizeof(v));
+    ASSERT_STR(v, "23");
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('aprs_stations')"
+                    " WHERE name IN ('is_igate','messages')"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('aprs_packets')"
+                    " WHERE name='tocall'"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM aprs_stations"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM aprs_packets"), 1);
     unlink(db_path);
 }
 
@@ -5417,6 +5560,76 @@ static void test_aprs_tables_written(void) {
     s.aprs.configured = 0;
     db_tick(&s, 1793940021);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM aprs_stations WHERE call='N0TEST-8'"), 0);
+    db_close();
+    unlink(db_path);
+}
+
+/* The APRS writer's #254 slice 4 columns: a packet carrying the AGW
+ * path's own fields (tocall, path, is_igate, a weather report, a
+ * message) writes every one of them, sticky is_igate and the running
+ * messages count land on the station row, and a CSV-shaped packet
+ * (every new field at its zero default, as aprs_line_parse() always
+ * leaves them) writes every new column NULL/0 rather than some stray
+ * non-default value. Seen red with write_aprs()'s new bind_txt() /
+ * bind_opt_int() calls removed one at a time (each assertion below
+ * failed on its own column, confirmed independently before this test
+ * was written). */
+static void test_aprs_tables_written_v24_fields(void) {
+    rf_side_install();
+    fresh_db();
+    static aprs_packet_t pk[2];
+    aprs_pkt(&pk[0], 1, 1793930035, "N0TEST-6", "WIDE1-1", '_', 30);
+    snprintf(pk[0].tocall, sizeof(pk[0].tocall), "APRS");
+    snprintf(pk[0].path, sizeof(pk[0].path), "WIDE1-1*,WIDE2-2");
+    pk[0].is_igate = 1;
+    pk[0].msg_kind = APRS_MSG_MESSAGE;
+    snprintf(pk[0].msg_addressee, sizeof(pk[0].msg_addressee), "TESTCALL");
+    pk[0].wx_has = APRS_WX_WIND_DIR | APRS_WX_TEMP | APRS_WX_HUMIDITY;
+    pk[0].wx_wind_dir_deg = 180;
+    pk[0].wx_temp_f = 72;
+    pk[0].wx_humidity_pct = 65;
+    /* wx_wind_mph etc. are left at 0 with their has-bit off: the DB
+     * must read them NULL, not 0, since 0 is a real wind speed. */
+    aprs_pkt(&pk[1], 2, 1793930040, "N0TEST-6", "", '!', 10);
+    /* pk[1] is a plain CSV-shaped packet: every new field at its
+     * memset zero, as aprs_line_parse() always leaves it. */
+    TEST_STATE(s);
+    memset(&s, 0, sizeof(s));
+    s.aprs.configured = 1;
+    s.aprs_pkts = pk;
+    s.aprs_pkt_count = 2;
+    db_tick(&s, 1793930041);
+
+    ASSERT_EQ(q_int("SELECT is_igate FROM aprs_stations WHERE call='N0TEST-6'"), 1);
+    ASSERT_EQ(q_int("SELECT messages FROM aprs_stations WHERE call='N0TEST-6'"), 1);
+
+    char v[64];
+    q_text("SELECT tocall FROM aprs_packets WHERE last_seen=1793930035", v, sizeof(v));
+    ASSERT_STR(v, "APRS");
+    q_text("SELECT path FROM aprs_packets WHERE last_seen=1793930035", v, sizeof(v));
+    ASSERT_STR(v, "WIDE1-1*,WIDE2-2");
+    ASSERT_EQ(q_int("SELECT is_igate FROM aprs_packets WHERE last_seen=1793930035"), 1);
+    ASSERT_EQ(q_int("SELECT msg_kind FROM aprs_packets WHERE last_seen=1793930035"),
+              APRS_MSG_MESSAGE);
+    q_text("SELECT msg_addressee FROM aprs_packets WHERE last_seen=1793930035",
+           v, sizeof(v));
+    ASSERT_STR(v, "TESTCALL");
+    ASSERT_EQ(q_int("SELECT wx_has FROM aprs_packets WHERE last_seen=1793930035"),
+              APRS_WX_WIND_DIR | APRS_WX_TEMP | APRS_WX_HUMIDITY);
+    ASSERT_EQ(q_int("SELECT wx_wind_dir_deg FROM aprs_packets"
+                    " WHERE last_seen=1793930035"), 180);
+    ASSERT_EQ(q_int("SELECT wx_temp_f FROM aprs_packets"
+                    " WHERE last_seen=1793930035"), 72);
+    ASSERT_EQ(q_int("SELECT wx_humidity_pct FROM aprs_packets"
+                    " WHERE last_seen=1793930035"), 65);
+    /* The has-bit is off for wind_mph: NULL, not the struct's 0. */
+    ASSERT_EQ(q_int("SELECT wx_wind_mph IS NULL FROM aprs_packets"
+                    " WHERE last_seen=1793930035"), 1);
+
+    ASSERT_EQ(q_int("SELECT tocall IS NULL AND path IS NULL AND is_igate=0"
+                    " AND msg_kind=0 AND msg_addressee IS NULL AND wx_has=0"
+                    " AND wx_wind_dir_deg IS NULL FROM aprs_packets"
+                    " WHERE last_seen=1793930040"), 1);
     db_close();
     unlink(db_path);
 }
@@ -6788,6 +7001,7 @@ void run_db_tests(void) {
     RUN_TEST(test_v12_file_migrates_additively);
     RUN_TEST(test_v12_migration_failure_leaves_file_unchanged);
     RUN_TEST(test_aprs_tables_written);
+    RUN_TEST(test_aprs_tables_written_v24_fields);
     RUN_TEST(test_v14_file_migrates_additively);
     RUN_TEST(test_v14_migration_failure_leaves_file_unchanged);
     RUN_TEST(test_v15_file_migrates_additively);
@@ -6810,6 +7024,8 @@ void run_db_tests(void) {
     RUN_TEST(test_question_status_ages_with_observations);
     RUN_TEST(test_v22_file_migrates_additively);
     RUN_TEST(test_v22_migration_failure_leaves_file_unchanged);
+    RUN_TEST(test_v23_file_migrates_additively);
+    RUN_TEST(test_v23_migration_failure_leaves_file_unchanged);
     RUN_TEST(test_probe_history_rows);
     RUN_TEST(test_probe_history_ages_with_observations);
     RUN_TEST(test_random_purge_keeps_a_probe_history_device);

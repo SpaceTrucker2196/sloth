@@ -1124,7 +1124,10 @@ static const char SCHEMA_SQL[] =
     "  pos_ts       INTEGER,"
     "  comment      TEXT,"
     "  status       TEXT,"
-    "  system       TEXT"
+    "  system       TEXT,"
+    /* v24 (#254 slice 4): */
+    "  is_igate     INTEGER NOT NULL DEFAULT 0,"
+    "  messages     INTEGER NOT NULL DEFAULT 0"
     ");\n"
     "CREATE INDEX IF NOT EXISTS idx_aprs_stations_last_seen"
     " ON aprs_stations(last_seen);\n"
@@ -1142,7 +1145,26 @@ static const char SCHEMA_SQL[] =
     "  alt_m      REAL,"
     "  level      INTEGER,"
     "  status     TEXT,"
-    "  comment    TEXT"
+    "  comment    TEXT,"
+    /* v24 (#254 slice 4): the AGW path's own fields (docs/wiki/aprs.md).
+     * wx_has is the APRS_WX_* bitmask (src/aprs_ax25.h); a wx_* value
+     * column is meaningful only when its bit is set, else NULL. */
+    "  tocall           TEXT,"
+    "  path             TEXT,"
+    "  is_igate         INTEGER NOT NULL DEFAULT 0,"
+    "  msg_kind         INTEGER NOT NULL DEFAULT 0,"
+    "  msg_addressee    TEXT,"
+    "  wx_has           INTEGER NOT NULL DEFAULT 0,"
+    "  wx_wind_dir_deg  INTEGER,"
+    "  wx_wind_mph      INTEGER,"
+    "  wx_gust_mph      INTEGER,"
+    "  wx_temp_f        INTEGER,"
+    "  wx_rain_1h_cin   INTEGER,"
+    "  wx_rain_24h_cin  INTEGER,"
+    "  wx_rain_mid_cin  INTEGER,"
+    "  wx_humidity_pct  INTEGER,"
+    "  wx_pressure_dmbar INTEGER,"
+    "  wx_luminosity_wm2 INTEGER"
     ");\n"
     "CREATE INDEX IF NOT EXISTS idx_aprs_packets_last_seen"
     " ON aprs_packets(last_seen);\n"
@@ -1442,6 +1464,39 @@ static const char MIGRATE_V21_SQL[] = QUESTION_STATUS_DDL;
  * No existing table or value changes. */
 static const char MIGRATE_V22_SQL[] = PROBE_HISTORY_DDL;
 
+/* v23 -> v24 (#254 slice 4, 2026-12-09): the AGW path's own fields.
+ * Both tables already exist from v13 onward, so (unlike v12 -> v13)
+ * this is a real ALTER step, not a stamp. Additive only: an existing
+ * aprs_stations row reads is_igate 0 and messages 0 (neither was
+ * tracked before); an existing aprs_packets row reads tocall, path and
+ * msg_addressee NULL, is_igate 0, msg_kind 0 and wx_has 0 - every one
+ * of which is honest, since the CSV path this row came from never had
+ * any of them. */
+static const char MIGRATE_V23_SQL[] =
+    "ALTER TABLE aprs_stations ADD COLUMN is_igate INTEGER NOT NULL"
+    " DEFAULT 0;\n"
+    "ALTER TABLE aprs_stations ADD COLUMN messages INTEGER NOT NULL"
+    " DEFAULT 0;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN tocall TEXT;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN path TEXT;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN is_igate INTEGER NOT NULL"
+    " DEFAULT 0;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN msg_kind INTEGER NOT NULL"
+    " DEFAULT 0;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN msg_addressee TEXT;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN wx_has INTEGER NOT NULL"
+    " DEFAULT 0;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN wx_wind_dir_deg INTEGER;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN wx_wind_mph INTEGER;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN wx_gust_mph INTEGER;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN wx_temp_f INTEGER;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN wx_rain_1h_cin INTEGER;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN wx_rain_24h_cin INTEGER;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN wx_rain_mid_cin INTEGER;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN wx_humidity_pct INTEGER;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN wx_pressure_dmbar INTEGER;\n"
+    "ALTER TABLE aprs_packets ADD COLUMN wx_luminosity_wm2 INTEGER;\n";
+
 const char *db_schema_sql(void)        { return SCHEMA_SQL; }
 const char *db_schema_meta_sql(void)   { return META_SQL; }
 int db_schema_version(void)            { return DB_SCHEMA_VERSION; }
@@ -1467,6 +1522,7 @@ const char *db_schema_migrate_v19_sql(void) { return MIGRATE_V19_SQL; }
 const char *db_schema_migrate_v20_sql(void) { return MIGRATE_V20_SQL; }
 const char *db_schema_migrate_v21_sql(void) { return MIGRATE_V21_SQL; }
 const char *db_schema_migrate_v22_sql(void) { return MIGRATE_V22_SQL; }
+const char *db_schema_migrate_v23_sql(void) { return MIGRATE_V23_SQL; }
 
 /* --print-schema (#185 item 4). The statements a new file gets, in the
  * order db_open() applies them, then the version row check_version()

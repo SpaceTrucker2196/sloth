@@ -11,6 +11,7 @@
 #include "tmp_dir.h"
 #include "sloth.h"
 #include "aprs.h"
+#include "aprs_ax25.h"   /* APRS_MSG_MESSAGE, APRS_WX_* (#254 slice 4) */
 #include "capture/aprs_reader.h"
 #include "jsonl.h"
 #include "poll.h"
@@ -762,6 +763,65 @@ static void test_jsonl_packets_and_stations(void) {
     aprs_reset();
 }
 
+/* #254 slice 4: the AGW path's own fields in the JSONL record - each
+ * present only when it is set, the message's text and id never
+ * present at all (owner ruling 2026-11-30), and is_igate / messages
+ * reaching the station record too. The CSV path never sets any of
+ * these (test_jsonl_packets_and_stations above already pins that every
+ * packet record there ends at "comment":"hello"} with nothing past
+ * it). Seen red with the new kv_* calls in emit_aprs_packet() /
+ * emit_aprs_station() removed one at a time. */
+static void test_jsonl_agw_fields(void) {
+    g_wall = 1793930200; g_mono = 2200000;
+    sloth_clock_test_set(t_mono, t_wall);
+    aprs_reset();
+    aprs_set_source("agw://127.0.0.1:8000");
+    TEST_STATE(s);
+    memset(&s, 0, sizeof(s));
+    jl_open();
+
+    aprs_packet_t p;
+    memset(&p, 0, sizeof(p));
+    p.utime = 1793930200;
+    snprintf(p.source, sizeof(p.source), "N0TEST-6");
+    snprintf(p.heard, sizeof(p.heard), "N0TEST-6");
+    snprintf(p.name, sizeof(p.name), "N0TEST-6");
+    p.level = -1; p.error = -1;
+    p.dti = '_';
+    snprintf(p.tocall, sizeof(p.tocall), "APRS");
+    snprintf(p.path, sizeof(p.path), "WIDE1-1*,WIDE2-2");
+    p.is_igate = 1;
+    p.msg_kind = APRS_MSG_MESSAGE;
+    snprintf(p.msg_addressee, sizeof(p.msg_addressee), "TESTCALL");
+    p.wx_has = APRS_WX_WIND_DIR | APRS_WX_TEMP;
+    p.wx_wind_dir_deg = 180;
+    p.wx_temp_f = 72;
+    aprs_feed_packet(&p, g_wall, g_mono);
+    tick(&s);
+    jsonl_close();
+    char *b = read_all(g_jl);
+    ASSERT(b != NULL);
+    if (b) {
+        ASSERT(strstr(b, "\"tocall\":\"APRS\"") != NULL);
+        ASSERT(strstr(b, "\"path\":\"WIDE1-1*,WIDE2-2\"") != NULL);
+        ASSERT(strstr(b, "\"igate\":1") != NULL);
+        ASSERT(strstr(b, "\"msg_kind\":1") != NULL);
+        ASSERT(strstr(b, "\"msg_addressee\":\"TESTCALL\"") != NULL);
+        ASSERT(strstr(b, "\"wx_wind_dir_deg\":180") != NULL);
+        ASSERT(strstr(b, "\"wx_temp_f\":72") != NULL);
+        /* Never the message text, the id, or an absent wx field. */
+        ASSERT(strstr(b, "hello there") == NULL);
+        ASSERT(strstr(b, "\"msg_id\"") == NULL);
+        ASSERT(strstr(b, "\"wx_wind_mph\"") == NULL);
+        /* The station record too: sticky is_igate, a messages count. */
+        ASSERT(strstr(b, "\"type\":\"aprs_station\"") != NULL);
+        ASSERT(strstr(b, "\"messages\":1") != NULL);
+    }
+    unlink(g_jl);
+    sloth_clock_test_set(NULL, NULL);
+    aprs_reset();
+}
+
 /* sensor_health carries aprs_* only with --aprs, and signs the state and
  * none/some bands, never the counters: ten seconds of packets and reads
  * are no line, a read error is one. Seen red with aprs_packets signed
@@ -1157,6 +1217,7 @@ void run_aprs_tests(void) {
     RUN_TEST(test_reader_new_file_and_cap);
     RUN_TEST(test_sensor_registry_aprs);
     RUN_TEST(test_jsonl_packets_and_stations);
+    RUN_TEST(test_jsonl_agw_fields);
     RUN_TEST(test_sensor_health_aprs_block);
     RUN_TEST(test_region_no_fix);
     RUN_TEST(test_region_table);

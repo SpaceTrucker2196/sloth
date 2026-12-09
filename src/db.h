@@ -165,7 +165,14 @@
  * observation tier. The v22 -> v23 step creates it and its indexes (the
  * same DDL the unconditional schema carries) with the stamp in one
  * transaction. No existing table or value changes. */
-#define DB_SCHEMA_VERSION 23
+/* Bumped to 24 (#254 slice 4): the fields the --aprs-agw path reads off
+ * the AX.25 frame that Dire Wolf's -L CSV log never carried (the
+ * sloth-mesh#15 gap this issue was filed to close). aprs_stations gains
+ * is_igate and messages; aprs_packets gains tocall, path, is_igate,
+ * msg_kind, msg_addressee and the ten wx_* weather columns. Additive
+ * only: a v23 row reads every new column at its default (0/NULL),
+ * which is what it recorded - nothing decoded any of this before. */
+#define DB_SCHEMA_VERSION 24
 
 /* The least time between two drains of the probe counter into
  * probe_history (src/probe_hist.h), and a drain at db_close(). Each
@@ -619,6 +626,10 @@ const char *db_schema_migrate_v21_sql(void);
 /* v22 -> v23: CREATE TABLE IF NOT EXISTS probe_history and its
  * indexes. */
 const char *db_schema_migrate_v22_sql(void);
+/* v23 -> v24 (#254 slice 4): ALTER TABLE ADD COLUMN only, on
+ * aprs_stations and aprs_packets - see the DB_SCHEMA_VERSION comment
+ * above. */
+const char *db_schema_migrate_v23_sql(void);
 
 /* victron_readings' value column `i` (0 from voltage_v, in the writer's
  * bind order), NULL past the last. From DB_VICTRON_FIRST_ENUM on, an enumeration

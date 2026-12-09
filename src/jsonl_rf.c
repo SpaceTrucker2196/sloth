@@ -7,6 +7,7 @@
 #include "gps.h"
 #include "adsb.h"
 #include "aprs.h"
+#include "aprs_ax25.h"   /* APRS_WX_* (#254 slice 4) */
 #include "rtl433.h"
 #include "victron.h"
 #include "sloth_clock.h"
@@ -244,11 +245,17 @@ void jsonl_emit_adsb(const sloth_state_t *s) {
  *
  * aprs_station: one record per station (the packet's source), change-
  * only on aprs_station_sig() - the call, first_seen, the held 0.01
- * degree cell, has_pos, the symbol, heard_direct - plus the 300 s
- * heartbeat while it stays, and one "state":"gone" record when it has
- * not been heard for APRS_EXPIRE_S; the gone record re-signs the slot,
- * so the same call coming back is a fresh record. Figures without %f
- * (gps_fmt_fixed; locale). */
+ * degree cell, has_pos, the symbol, heard_direct, is_igate - plus the
+ * 300 s heartbeat while it stays, and one "state":"gone" record when it
+ * has not been heard for APRS_EXPIRE_S; the gone record re-signs the
+ * slot, so the same call coming back is a fresh record. Figures
+ * without %f (gps_fmt_fixed; locale).
+ *
+ * #254 slice 4 (2026-12-09): the fields the --aprs-agw path reads off
+ * the AX.25 frame that Dire Wolf's -L CSV log never carried - tocall,
+ * path, igate, a weather report's wx_* fields and a message's kind and
+ * addressee (never its text: owner ruling 2026-11-30). Every one is
+ * omitted on a CSV-fed packet, the same as any other absent field. */
 static uint64_t g_aprs_cursor;
 
 /* Start the packet cursor over (sloth_reset_all(), #213). The emitter
@@ -295,6 +302,40 @@ static void emit_aprs_packet(const aprs_packet_t *p, const char *src, time_t now
     kv_str_opt(buf, &off, "status", p->status);
     kv_str_opt(buf, &off, "telemetry", p->telemetry);
     kv_str_opt(buf, &off, "comment", p->comment);
+    /* #254 slice 4: the AGW path's own fields. "" / 0 on a CSV-fed
+     * packet (the log never carried any of them), so each is omitted
+     * the same way an absent optional field already is above. */
+    kv_str_opt(buf, &off, "tocall", p->tocall);
+    kv_str_opt(buf, &off, "path", p->path);
+    if (p->is_igate) kv_int(buf, LINEBUF, &off, "igate", p->is_igate);
+    if (p->msg_kind) {
+        kv_int(buf, LINEBUF, &off, "msg_kind", p->msg_kind);
+        kv_str_opt(buf, &off, "msg_addressee", p->msg_addressee);
+        /* The message text and id are never emitted: owner ruling
+         * 2026-11-30, #254 - addressee and counts only. */
+    }
+    if (p->wx_has) {
+        if (p->wx_has & APRS_WX_WIND_DIR)
+            kv_int(buf, LINEBUF, &off, "wx_wind_dir_deg", p->wx_wind_dir_deg);
+        if (p->wx_has & APRS_WX_WIND)
+            kv_int(buf, LINEBUF, &off, "wx_wind_mph", p->wx_wind_mph);
+        if (p->wx_has & APRS_WX_GUST)
+            kv_int(buf, LINEBUF, &off, "wx_gust_mph", p->wx_gust_mph);
+        if (p->wx_has & APRS_WX_TEMP)
+            kv_int(buf, LINEBUF, &off, "wx_temp_f", p->wx_temp_f);
+        if (p->wx_has & APRS_WX_RAIN_1H)
+            kv_int(buf, LINEBUF, &off, "wx_rain_1h_cin", p->wx_rain_1h_cin);
+        if (p->wx_has & APRS_WX_RAIN_24H)
+            kv_int(buf, LINEBUF, &off, "wx_rain_24h_cin", p->wx_rain_24h_cin);
+        if (p->wx_has & APRS_WX_RAIN_MID)
+            kv_int(buf, LINEBUF, &off, "wx_rain_mid_cin", p->wx_rain_mid_cin);
+        if (p->wx_has & APRS_WX_HUMIDITY)
+            kv_int(buf, LINEBUF, &off, "wx_humidity_pct", p->wx_humidity_pct);
+        if (p->wx_has & APRS_WX_PRESSURE)
+            kv_int(buf, LINEBUF, &off, "wx_pressure_dmbar", p->wx_pressure_dmbar);
+        if (p->wx_has & APRS_WX_LUMINOSITY)
+            kv_int(buf, LINEBUF, &off, "wx_luminosity_wm2", p->wx_luminosity_wm2);
+    }
     end_obj(buf, LINEBUF, &off);
     emit_line(buf);
 }
@@ -332,6 +373,10 @@ static void emit_aprs_station(const aprs_station_t *a, const char *state,
     kv_str_opt(buf, &off, "system", a->system);
     kv_str_opt(buf, &off, "status", a->status);
     kv_str_opt(buf, &off, "comment", a->comment);
+    /* #254 slice 4: sticky like heard_direct, and a count like
+     * packets - both omitted at their zero/off default. */
+    if (a->is_igate) kv_int(buf, LINEBUF, &off, "igate", a->is_igate);
+    if (a->messages) kv_int(buf, LINEBUF, &off, "messages", (long long)a->messages);
     end_obj(buf, LINEBUF, &off);
     emit_line(buf);
 }

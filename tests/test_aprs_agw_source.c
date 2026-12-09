@@ -276,9 +276,178 @@ static void test_direct_frame_sets_via_to_source(void) {
     teardown();
 }
 
+/* ── #254 slice 4: tocall, path, igate, weather, message ─────────── */
+
+/* A two-digipeater UI frame: dest, source, digi[0] (repeated: already
+ * used), digi[1] (not yet: no H bit), control, PID, info. */
+static size_t ax_frame_2digi(uint8_t *buf, const char *info) {
+    size_t il = strlen(info);
+    ax_addr(buf,      "APRS",   0, 0, 0);
+    ax_addr(buf + 7,  "N0TEST", 9, 0, 0);
+    ax_addr(buf + 14, "WIDE1",  1, 1, 0);   /* repeated, not last */
+    ax_addr(buf + 21, "WIDE2",  2, 0, 1);   /* not yet repeated, last */
+    buf[28] = 0x03;
+    buf[29] = 0xf0;
+    memcpy(buf + 30, info, il);
+    return 30 + il;
+}
+
+static size_t k_frame_raw(uint8_t *buf, const uint8_t *ax, size_t axlen) {
+    uint8_t data[1 + 40 + 128];
+    data[0] = 0;
+    memcpy(data + 1, ax, axlen);
+    return agw_frame(buf, 'K', data, (uint32_t)axlen + 1);
+}
+
+/* Drive one frame through the source and wait for a station row,
+ * mirroring test_frame_reaches_the_station_table()'s pump loop. */
+static void send_and_wait(int cfd, const uint8_t *frame, size_t flen,
+                          sloth_state_t *s) {
+    srv_send(cfd, frame, flen);
+    memset(s, 0, sizeof(*s));
+    for (int i = 0; i < 100; i++) {
+        aprs_agw_source_step_once(g_now++);
+        struct timespec ts = { 0, 1000000L };
+        nanosleep(&ts, NULL);
+        memset(s, 0, sizeof(*s));
+        aprs_health_poll(s, 1793930035, g_now);
+        if (s->aprs_count > 0) break;
+    }
+}
+
+static int connect_fixture(int *lfd_out, int *cfd_out) {
+    aprs_reset();
+    g_now = 2000;
+    int port = 0;
+    int lfd = srv_listen(&port);
+    ASSERT(lfd >= 0);
+    if (lfd < 0) return -1;
+    char err[160] = "";
+    ASSERT_EQ(aprs_agw_source_configure("127.0.0.1", port, err, sizeof(err)), 0);
+    ASSERT_EQ(pump(APRS_AGW_RD_CONNECTED), APRS_AGW_RD_CONNECTED);
+    int cfd = srv_accept(lfd);
+    ASSERT(cfd >= 0);
+    uint8_t reg[64];
+    int eof = 0;
+    (void)srv_take(cfd, reg, sizeof(reg), &eof);
+    *lfd_out = lfd;
+    *cfd_out = cfd;
+    return 0;
+}
+
+/* The tocall (AX.25 destination) and the full digipeater path, newest
+ * last, "*" on a digi that has already repeated it. Seen red with
+ * on_frame()'s build_path() reverted to drop the loop (path stayed
+ * ""), and with p.tocall left unset (tocall stayed ""). */
+static void test_tocall_and_path_are_stored(void) {
+    int lfd, cfd;
+    if (connect_fixture(&lfd, &cfd) != 0) return;
+
+    uint8_t ax[64], frame[160];
+    size_t axlen = ax_frame_2digi(ax, ">test");
+    TEST_STATE(s);
+    send_and_wait(cfd, frame, k_frame_raw(frame, ax, axlen), &s);
+
+    ASSERT_EQ(s.aprs_count, 1);
+    ASSERT_EQ(s.aprs_pkt_count, 1);
+    ASSERT_STR(s.aprs_pkts[0].tocall, "APRS");
+    ASSERT_STR(s.aprs_pkts[0].path, "WIDE1-1*,WIDE2-2");
+
+    close(cfd);
+    close(lfd);
+    teardown();
+}
+
+/* A third-party header (APRS101 ch.17): the sender is gating RF, set
+ * on both the packet and (sticky) the station. Seen red with
+ * on_frame()'s aprs_info_third_party() call removed (is_igate stayed
+ * 0 on both). */
+static void test_third_party_header_sets_igate(void) {
+    int lfd, cfd;
+    if (connect_fixture(&lfd, &cfd) != 0) return;
+
+    uint8_t ax[64], frame[160];
+    size_t axlen = ax_frame(ax, "}W1AW>APRS:>gated");
+    TEST_STATE(s);
+    send_and_wait(cfd, frame, k_frame_raw(frame, ax, axlen), &s);
+
+    ASSERT_EQ(s.aprs_count, 1);
+    ASSERT_EQ(s.aprs_pkts[0].is_igate, 1);
+    ASSERT_EQ(s.aprs_rows[0].is_igate, 1);
+    ASSERT_EQ(s.aprs_rows[0].messages, 0);
+
+    close(cfd);
+    close(lfd);
+    teardown();
+}
+
+/* A positionless weather report (APRS101 ch.12): the four fixed fields
+ * plus one optional (humidity), stored on the packet only - never
+ * mirrored onto the station row. Seen red with on_frame()'s
+ * aprs_info_weather_decode() call removed (wx_has stayed 0). */
+static void test_weather_report_fields_are_stored(void) {
+    int lfd, cfd;
+    if (connect_fixture(&lfd, &cfd) != 0) return;
+
+    uint8_t ax[64], frame[160];
+    /* '_' MDHM(06151230) c180 s005 g010 t072 h65 */
+    size_t axlen = ax_frame(ax, "_06151230c180s005g010t072h65");
+    TEST_STATE(s);
+    send_and_wait(cfd, frame, k_frame_raw(frame, ax, axlen), &s);
+
+    ASSERT_EQ(s.aprs_count, 1);
+    const aprs_packet_t *p = &s.aprs_pkts[0];
+    ASSERT(p->wx_has & APRS_WX_WIND_DIR);
+    ASSERT(p->wx_has & APRS_WX_WIND);
+    ASSERT(p->wx_has & APRS_WX_GUST);
+    ASSERT(p->wx_has & APRS_WX_TEMP);
+    ASSERT(p->wx_has & APRS_WX_HUMIDITY);
+    ASSERT_EQ(p->wx_wind_dir_deg, 180);
+    ASSERT_EQ(p->wx_wind_mph, 5);
+    ASSERT_EQ(p->wx_gust_mph, 10);
+    ASSERT_EQ(p->wx_temp_f, 72);
+    ASSERT_EQ(p->wx_humidity_pct, 65);
+    ASSERT_EQ(p->is_igate, 0);
+    ASSERT_EQ(p->msg_kind, 0);
+
+    close(cfd);
+    close(lfd);
+    teardown();
+}
+
+/* A message (APRS101 ch.14): kind and addressee stored, counted on the
+ * station; the text is never kept anywhere (owner ruling 2026-11-30).
+ * Seen red with on_frame()'s aprs_info_message_decode() call removed
+ * (msg_kind stayed 0, messages stayed 0). */
+static void test_message_sets_kind_and_addressee_never_text(void) {
+    int lfd, cfd;
+    if (connect_fixture(&lfd, &cfd) != 0) return;
+
+    uint8_t ax[64], frame[160];
+    size_t axlen = ax_frame(ax, ":TESTCALL :hello there{01");
+    TEST_STATE(s);
+    send_and_wait(cfd, frame, k_frame_raw(frame, ax, axlen), &s);
+
+    ASSERT_EQ(s.aprs_count, 1);
+    ASSERT_EQ(s.aprs_pkts[0].msg_kind, APRS_MSG_MESSAGE);
+    ASSERT_STR(s.aprs_pkts[0].msg_addressee, "TESTCALL");
+    ASSERT_EQ(s.aprs_rows[0].messages, 1);
+    /* No field on either struct holds the message text or id - the
+     * struct layout itself is the guarantee; this only pins the count
+     * and the addressee. */
+
+    close(cfd);
+    close(lfd);
+    teardown();
+}
+
 void run_aprs_agw_source_tests(void) {
-    TEST_SUITE("--aprs-agw: the source wired to the station table (#254 slice 3)");
+    TEST_SUITE("--aprs-agw: the source wired to the station table (#254 slice 3/4)");
     RUN_TEST(test_configure_refuses_a_non_loopback_host);
     RUN_TEST(test_frame_reaches_the_station_table);
     RUN_TEST(test_direct_frame_sets_via_to_source);
+    RUN_TEST(test_tocall_and_path_are_stored);
+    RUN_TEST(test_third_party_header_sets_igate);
+    RUN_TEST(test_weather_report_fields_are_stored);
+    RUN_TEST(test_message_sets_kind_and_addressee_never_text);
 }

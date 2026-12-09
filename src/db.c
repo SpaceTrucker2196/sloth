@@ -3,6 +3,7 @@
 #include "db.h"
 #include "adsb.h"
 #include "aprs.h"
+#include "aprs_ax25.h"   /* APRS_WX_* (#254 slice 4) */
 #include "gps.h"
 #include "position_track.h"
 #include "beacon_snoop.h"   /* RSN_AKM_*_FAMILY */
@@ -804,17 +805,21 @@ static const char *const SQL[ST_COUNT] = {
     "baro_rate,lat,lon,rssi,messages,source_type) VALUES (?1,?2,?3,"
     "NULLIF(?4,''),NULLIF(?5,''),NULLIF(?6,''),NULLIF(?7,''),?8,?9,?10,?11,"
     "?12,?13,?14,?15,?16,?17,?18,NULLIF(?19,''))",
-/* APRS (schema v13). One upsert per packet: the inventory keeps the
- * earliest first_seen and the latest last_seen, counts the packet,
- * counts a visit each time sloth's own first_seen for the call moves
- * (visit_first is that first_seen), and keeps the newest non-empty via,
- * dti, symbol, position, comment, status and system, the best level,
- * and whether any packet was heard direct. */
+/* APRS (schema v13, is_igate/messages v24 #254 slice 4). One upsert
+ * per packet: the inventory keeps the earliest first_seen and the
+ * latest last_seen, counts the packet, counts a visit each time
+ * sloth's own first_seen for the call moves (visit_first is that
+ * first_seen), and keeps the newest non-empty via, dti, symbol,
+ * position, comment, status and system, the best level, whether any
+ * packet was heard direct, whether any packet was a third-party
+ * header (is_igate, sticky like heard_direct) and a running count of
+ * message/ack/rej/bulletin/announcement packets (messages). */
 [ST_APRS_STN] =
     "INSERT INTO aprs_stations (call,first_seen,last_seen,visit_first,visits,"
     "packets,via,heard_direct,best_level,dti,symbol,lat,lon,pos_ts,comment,"
-    "status,system) VALUES (?1,?2,?2,?3,1,1,NULLIF(?4,''),?5,?6,NULLIF(?7,''),"
-    "NULLIF(?8,''),?9,?10,?11,NULLIF(?12,''),NULLIF(?13,''),NULLIF(?14,''))"
+    "status,system,is_igate,messages) VALUES (?1,?2,?2,?3,1,1,NULLIF(?4,''),"
+    "?5,?6,NULLIF(?7,''),NULLIF(?8,''),?9,?10,?11,NULLIF(?12,''),"
+    "NULLIF(?13,''),NULLIF(?14,''),?15,?16)"
     " ON CONFLICT(call) DO UPDATE SET"
     "  first_seen=MIN(aprs_stations.first_seen, excluded.first_seen),"
     "  last_seen=MAX(aprs_stations.last_seen, excluded.last_seen),"
@@ -833,7 +838,9 @@ static const char *const SQL[ST_COUNT] = {
     "  pos_ts=COALESCE(excluded.pos_ts, aprs_stations.pos_ts),"
     "  comment=COALESCE(excluded.comment, aprs_stations.comment),"
     "  status=COALESCE(excluded.status, aprs_stations.status),"
-    "  system=COALESCE(excluded.system, aprs_stations.system)",
+    "  system=COALESCE(excluded.system, aprs_stations.system),"
+    "  is_igate=MAX(aprs_stations.is_igate, excluded.is_igate),"
+    "  messages=aprs_stations.messages + excluded.messages",
 /* Victron (schema v15). The inventory keeps the earliest first_seen
  * and the latest last_seen; every other column is the newest sloth's
  * table held (the counts are sloth's since it started, not a sum), and
@@ -867,9 +874,15 @@ static const char *const SQL[ST_COUNT] = {
     "?21,?22,?23)",
 [ST_APRS_PKT] =
     "INSERT INTO aprs_packets (last_seen,source,heard,dti,name,symbol,lat,lon,"
-    "speed_kt,course,alt_m,level,status,comment) VALUES (?1,?2,NULLIF(?3,''),"
+    "speed_kt,course,alt_m,level,status,comment,"
+    "tocall,path,is_igate,msg_kind,msg_addressee,"
+    "wx_has,wx_wind_dir_deg,wx_wind_mph,wx_gust_mph,wx_temp_f,"
+    "wx_rain_1h_cin,wx_rain_24h_cin,wx_rain_mid_cin,wx_humidity_pct,"
+    "wx_pressure_dmbar,wx_luminosity_wm2) VALUES (?1,?2,NULLIF(?3,''),"
     "NULLIF(?4,''),NULLIF(?5,''),NULLIF(?6,''),?7,?8,?9,?10,?11,?12,"
-    "NULLIF(?13,''),NULLIF(?14,''))",
+    "NULLIF(?13,''),NULLIF(?14,''),"
+    "NULLIF(?15,''),NULLIF(?16,''),?17,?18,NULLIF(?19,''),"
+    "?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30)",
 /* The key's newest row, which the write above continues instead of
  * starting one under the engine's first_seen (#170). The engine keeps
  * first_seen across a reopen in its side table, but that table is LRU
@@ -1293,6 +1306,7 @@ static const char *const TABLES_ALERTS[]   = { "alerts", NULL };
 static const char *const TABLES_BEACON_APS[] = { "beacon_aps", NULL };
 static const char *const TABLES_VICTRON_READINGS[] = { "victron_readings", NULL };
 static const char *const TABLES_ALERT_INCIDENTS[] = { "alert_incidents", NULL };
+static const char *const TABLES_APRS[] = { "aprs_stations", "aprs_packets", NULL };
 
 static const db_step_t g_steps[] = {
     { 1, db_schema_migrate_v1_sql, TABLES_PROBE_CLIENTS,
@@ -1348,6 +1362,10 @@ static const db_step_t g_steps[] = {
       "question_status created (#244)" },
     { 22, db_schema_migrate_v22_sql, TABLES_NONE,
       "probe_history created" },
+    { 23, db_schema_migrate_v23_sql, TABLES_APRS,
+      "aprs_stations gained is_igate and messages; aprs_packets gained"
+      " tocall, path, is_igate, msg_kind, msg_addressee and the wx_*"
+      " weather fields (#254 slice 4)" },
 };
 #define DB_STEP_N ((int)(sizeof(g_steps) / sizeof(g_steps[0])))
 /* The oldest version db_open() upgrades from. */
@@ -2389,6 +2407,13 @@ static void bind_opt_real(sqlite3_stmt *st, int i, int has, double v) {
     if (has) sqlite3_bind_double(st, i, v);
 }
 
+/* As bind_opt_real(), for a wx_* column (#254 slice 4): NULL unless
+ * its APRS_WX_* bit is set in wx_has, matching aprs_wx_t's own
+ * "a field is read only when its bit is set" rule (src/aprs_ax25.h). */
+static void bind_opt_int(sqlite3_stmt *st, int i, int has, int v) {
+    if (has) sqlite3_bind_int(st, i, v);
+}
+
 static void write_gnss(const sloth_state_t *s, time_t now) {
     if (!s->gps.has_gps) return;
     const gnss_fix_t *f = &s->gnss_fix;
@@ -2634,13 +2659,18 @@ static void write_victron(const sloth_state_t *s, time_t now) {
     }
 }
 
-/* APRS (schema v13): one aprs_packets row and one aprs_stations
- * upsert per packet past this writer's own cursor, off src/aprs.c's
- * ring (APRS_PKT_RING, the newest kept), so a packet reaches the file
- * once however --db-interval-secs paces the writes; a writer more than
- * the ring behind loses the oldest. An object or item (dti ';' or ')')
- * names something else: its position, symbol and comment go in the
- * packet row, never on the sender's station row (src/aprs.c merge()). */
+/* APRS (schema v13; v24 #254 slice 4): one aprs_packets row and one
+ * aprs_stations upsert per packet past this writer's own cursor, off
+ * src/aprs.c's ring (APRS_PKT_RING, the newest kept), so a packet
+ * reaches the file once however --db-interval-secs paces the writes; a
+ * writer more than the ring behind loses the oldest. An object or item
+ * (dti ';' or ')') names something else: its position, symbol and
+ * comment go in the packet row, never on the sender's station row
+ * (src/aprs.c merge()) - but is_igate and msg_kind describe the
+ * sender's own transmission regardless, so both rows always carry
+ * them. tocall, path and the wx_* columns are packet-only: "" / NULL on
+ * any packet the CSV path fed (it never has them), never mirrored onto
+ * the station row. */
 static void write_aprs(const sloth_state_t *s) {
     if (!s->aprs.configured || !s->aprs_pkts) return;
     int n = s->aprs_pkt_count;
@@ -2671,6 +2701,8 @@ static void write_aprs(const sloth_state_t *s) {
         bind_txt(st, 12, other ? "" : p->comment);
         bind_txt(st, 13, p->status);
         bind_txt(st, 14, p->system);
+        sqlite3_bind_int(st, 15, p->is_igate);
+        sqlite3_bind_int(st, 16, p->msg_kind != 0);
         step_reset(ST_APRS_STN);
 
         st = g_st[ST_APRS_PKT];
@@ -2688,6 +2720,22 @@ static void write_aprs(const sloth_state_t *s) {
         if (p->level >= 0) sqlite3_bind_int(st, 12, p->level);
         bind_txt(st, 13, p->status);
         bind_txt(st, 14, p->comment);
+        bind_txt(st, 15, p->tocall);
+        bind_txt(st, 16, p->path);
+        sqlite3_bind_int(st, 17, p->is_igate);
+        sqlite3_bind_int(st, 18, p->msg_kind);
+        bind_txt(st, 19, p->msg_addressee);
+        sqlite3_bind_int(st, 20, p->wx_has);
+        bind_opt_int(st, 21, p->wx_has & APRS_WX_WIND_DIR, p->wx_wind_dir_deg);
+        bind_opt_int(st, 22, p->wx_has & APRS_WX_WIND, p->wx_wind_mph);
+        bind_opt_int(st, 23, p->wx_has & APRS_WX_GUST, p->wx_gust_mph);
+        bind_opt_int(st, 24, p->wx_has & APRS_WX_TEMP, p->wx_temp_f);
+        bind_opt_int(st, 25, p->wx_has & APRS_WX_RAIN_1H, p->wx_rain_1h_cin);
+        bind_opt_int(st, 26, p->wx_has & APRS_WX_RAIN_24H, p->wx_rain_24h_cin);
+        bind_opt_int(st, 27, p->wx_has & APRS_WX_RAIN_MID, p->wx_rain_mid_cin);
+        bind_opt_int(st, 28, p->wx_has & APRS_WX_HUMIDITY, p->wx_humidity_pct);
+        bind_opt_int(st, 29, p->wx_has & APRS_WX_PRESSURE, p->wx_pressure_dmbar);
+        bind_opt_int(st, 30, p->wx_has & APRS_WX_LUMINOSITY, p->wx_luminosity_wm2);
         step_reset(ST_APRS_PKT);
     }
 }

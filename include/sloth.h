@@ -53,7 +53,7 @@
  * stream's history — the records predate the field by many releases. A
  * `sensor_health` line with no `jsonl_version` is from a stream written
  * before this version and says nothing more than that. */
-#define SLOTH_JSONL_VERSION "2.21.0"
+#define SLOTH_JSONL_VERSION "2.22.0"
 
 #define MAX_IFACES   32
 #define MAX_CONNS    1024
@@ -3619,6 +3619,16 @@ typedef struct {
 #define APRS_CALL_MAX     9      /* AX.25 call + "-SSID" */
 #define APRS_TEXT_MAX     64     /* system, status, telemetry, freq ... */
 #define APRS_COMMENT_MAX  128
+/* #254 slice 4: the AGW path's richer fields. APRS_PATH_MAX fits
+ * AX.25 2.2's 8-digipeater cap, each up to a call, SSID and the
+ * repeated marker, comma-joined ("WIDE1-1*,WIDE2-1"). APRS_MSG_ADDR_LEN
+ * is APRS101 ch.14's fixed, space-padded addressee width; defined here
+ * (not in src/aprs_ax25.h, which includes this header) so the message
+ * struct there and aprs_packet_t's own column agree on one constant
+ * instead of two that could drift (the KARMA_SSID_THRESH lesson,
+ * PROGRESS.md 2026-08-25). */
+#define APRS_PATH_MAX      90
+#define APRS_MSG_ADDR_LEN  9
 
 typedef struct {
     uint64_t seq;              /* src/aprs.c's own count from 1: each
@@ -3641,6 +3651,26 @@ typedef struct {
     char     status[APRS_TEXT_MAX + 1];  /* Mic-E status */
     char     telemetry[APRS_TEXT_MAX + 1];
     char     comment[APRS_COMMENT_MAX + 1];
+    /* #254 slice 4: fields the AGW path reads from the AX.25 frame
+     * itself (src/aprs_ax25.h) that Dire Wolf's CSV log never carried.
+     * "" / 0 on every CSV-fed packet (src/aprs.c's aprs_line_parse()),
+     * since the log has none of them. */
+    char     tocall[APRS_CALL_MAX + 1];  /* AX.25 destination address */
+    char     path[APRS_PATH_MAX + 1];    /* full digipeater path, newest
+                                          * digi last, "*" on a repeated
+                                          * one; "" none or unknown */
+    uint8_t  is_igate;    /* this packet's info is a third-party header
+                           * (APRS101 ch.17): the *sender* is gating RF */
+    int      msg_kind;    /* 0 none, else aprs_msg_kind_t (aprs_ax25.h) */
+    char     msg_addressee[APRS_MSG_ADDR_LEN + 1]; /* "" when msg_kind is
+                           * 0. Never the message text or id: owner
+                           * ruling 2026-11-30, #254 - addressee and
+                           * counts only. */
+    int      wx_has;      /* bitmask: APRS_WX_* (aprs_ax25.h), 0 none.
+                           * The positionless weather report only. */
+    int      wx_wind_dir_deg, wx_wind_mph, wx_gust_mph, wx_temp_f;
+    int      wx_rain_1h_cin, wx_rain_24h_cin, wx_rain_mid_cin;
+    int      wx_humidity_pct, wx_pressure_dmbar, wx_luminosity_wm2;
     /* Kept by src/aprs.c, not parsed: */
     time_t   stn_first_seen;   /* the sending station's first_seen at this
                                 * packet (sloth.db's visit count) */
@@ -3666,6 +3696,14 @@ typedef struct {
     char     comment[APRS_COMMENT_MAX + 1];
     int32_t  cell_lat, cell_lon;         /* the held 0.01 degree cell */
     uint8_t  has_cell;
+    /* #254 slice 4, sticky across the visit like heard_direct: any
+     * packet this visit carried a third-party header (this station is
+     * gating RF traffic from another network), and how many of its
+     * packets this visit were a message/ack/rej/bulletin/announcement -
+     * a count only, never an addressee or text (owner ruling
+     * 2026-11-30). */
+    uint8_t  is_igate;
+    uint32_t messages;
 } aprs_station_t;
 
 /* The --aprs source's health. A quiet channel is not a fault: APRS can

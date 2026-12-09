@@ -30,7 +30,7 @@ table, packet ring, cell and signature), `src/capture/aprs_reader.h`,
 `src/poll_rf.c` (`aprs_health_poll()` in the `health_rf` stage,
 `SENSOR_APRS` in the `sensors_rf` stage), `src/jsonl_rf.c` (`jsonl_emit_aprs()`, the `aprs_*`
 appends in `jsonl_emit_sensor_health()`), `src/db.c` (`write_aprs()`),
-`src/db_schema.c` (v13), `src/main.c` (`--aprs`, `--aprs-freq`,
+`src/db_schema.c` (v13; v24 § Slice 4), `src/main.c` (`--aprs`, `--aprs-freq`,
 `--aprs-silent-hours`); slothweb
 `web/src/web_aprs.c`, `web/src/web_aprshist.c`, `web/src/web_slothdb.c`,
 `web/ui/aprs.js`; tests `tests/test_aprs.c`, `tests/test_db.c`,
@@ -39,7 +39,9 @@ decoders `src/aprs_ax25.h`, `src/aprs_ax25.c`, `tests/test_aprs_ax25.c`,
 `tests/fuzz/fuzz_aprs_ax25.c` (AX.25 2.2, the AGWPE socket interface,
 APRS101 ch. 3, 12, 14 and 17); the AGW reader module
 `src/capture/aprs_agw_reader.h`, `src/capture/aprs_agw_reader.c`,
-`tests/test_aprs_agw_reader.c`. Format
+`tests/test_aprs_agw_reader.c`; the agw:// source
+`src/capture/aprs_agw_source.h`, `src/capture/aprs_agw_source.c`,
+`tests/test_aprs_agw_source.c` (slices 3 and 4). Format
 references: the Dire Wolf User Guide ("Logging") and `src/log.c`
 (wb2osz/direwolf, release 1.7); the APRS Protocol Reference 1.0.1
 (APRS101.pdf) for the data type indicators (ch. 5), objects and items
@@ -50,7 +52,16 @@ sensor B readings from its 2026-11-26 field report, and the
 repo runs, configures or describes `rx_fm`, so that section cites the
 issue and the hosts' own `aprs.service`, not the tree.
 
-**Last updated**: 2026-12-08 (#254 slice 3: § The agw:// source, new —
+**Last updated**: 2026-12-09 (#254 slice 4: § Slice 4, new — `tocall`,
+the full digipeater path, `is_igate` (sticky on the station, from
+`aprs_info_third_party()`), the positionless weather report's `wx_*`
+fields and a message's kind and addressee (never its text or id: owner
+ruling 2026-11-30) decoded off the AGW path's UI frame, schema v23 →
+v24 (`aprs_stations` gains `is_igate`/`messages`, `aprs_packets` gains
+the rest), additive JSONL fields and the contract bump — item 6 of
+§ Where it sits against the seven questions named these fields as the
+reason for `--aprs-agw`, and this slice is what makes that true);
+2026-12-08 (#254 slice 3: § The agw:// source, new —
 `--aprs-agw [HOST[:PORT]]` wires the AGW reader to a worker and feeds
 each raw frame's source, one heard hop and data-type byte into the
 existing station/packet table, through `--allow-active` and refused
@@ -514,8 +525,12 @@ once a packet was parsed, else `present`; it observes the packet count.
 `source`, then each of `heard` (with `direct`), `level`, `error`,
 `dti`, `name`, `symbol`, `lat` / `lon` (6 dp), `speed_kt`, `course`,
 `alt_m`, `freq`, `offset`, `tone`, `system`, `status`, `telemetry`,
-`comment` only when the line carried it - never a 0 or `""` standing in
-for absent. An event record: the channel's rate bounds it. With no sink
+`comment`, `tocall`, `path`, `igate`, `msg_kind` (with `msg_addressee`,
+never the text or id), `wx_wind_dir_deg`, `wx_wind_mph`, `wx_gust_mph`,
+`wx_temp_f`, `wx_rain_1h_cin`, `wx_rain_24h_cin`, `wx_rain_mid_cin`,
+`wx_humidity_pct`, `wx_pressure_dmbar`, `wx_luminosity_wm2` only when
+the frame carried it - never a 0 or `""` standing in for absent (§
+Slice 4). An event record: the channel's rate bounds it. With no sink
 open the cursor still moves, so a consumer that connects later is not
 handed old packets.
 
@@ -523,10 +538,12 @@ handed old packets.
 `first_seen`, the held 0.01° position cell (about 1.1 km, held until
 the position leaves it by 0.001°, about 110 m, so a fixed station's GPS
 wander on an edge writes nothing), whether it has a position, the
-symbol, and `heard_direct`. Never the packet count, last heard, level,
-via, speed, course, altitude or comment: each moves with every packet,
-and every packet is its own record already. Plus the 300 s heartbeat,
-and one `"state":"gone"` record on expiry. [[jsonl-schema]] lists the
+symbol, `heard_direct` and `igate` (sticky, § Slice 4). Never the
+packet count, the message count, last heard, level, via, speed,
+course, altitude or comment: each moves with every packet, and every
+packet is its own record already - `messages` (§ Slice 4) is present
+only when it is non-zero, the same way. Plus the 300 s heartbeat, and
+one `"state":"gone"` record on expiry. [[jsonl-schema]] lists the
 fields.
 
 `sensor_health` carries `aprs_*` only with `--aprs`: `aprs_state`,
@@ -541,20 +558,27 @@ state, the missing flag, none/some bands of the read errors, bad lines,
 overflow and the error text, the region, the mismatch and the silent
 flag; the counts and times are written, not signed.
 
-## `--db`: `aprs_stations` and `aprs_packets` (schema v13)
+## `--db`: `aprs_stations` and `aprs_packets` (schema v13; v24 § Slice 4)
 
 With `--db` and `--aprs`, `write_aprs()` (`src/db.c`) writes each packet
 past its cursor as one `aprs_packets` row (observation tier: `last_seen`
 = Dire Wolf's `utime`, source, heard, dti, name, symbol, position,
-speed, course, altitude, level, status, comment; no key, since one
-packet is often heard twice in a second, direct and through a digi) and
-one upsert of the `aprs_stations` inventory row for its source (entity
-tier: earliest first seen, latest last seen, `visits` - one more each
-time sloth's own `first_seen` moves - packets, the newest via, dti,
-symbol, position and its time, comment, status and system, whether any
-packet was heard direct, the best level). An object's position, symbol
-and comment stay out of its sender's row. The v12 → v13 step is a
-stamp; nothing is backfilled. [[sqlite-schema]] has the columns.
+speed, course, altitude, level, status, comment, and (v24) `tocall`,
+`path`, `is_igate`, `msg_kind`, `msg_addressee` and the ten `wx_*`
+columns; no key, since one packet is often heard twice in a second,
+direct and through a digi) and one upsert of the `aprs_stations`
+inventory row for its source (entity tier: earliest first seen, latest
+last seen, `visits` - one more each time sloth's own `first_seen` moves
+- packets, the newest via, dti, symbol, position and its time, comment,
+status and system, whether any packet was heard direct, the best
+level, and (v24) sticky `is_igate` and a running `messages` count). An
+object's position, symbol and comment stay out of its sender's row;
+`is_igate` and `msg_kind` do not, since they describe the sender's own
+transmission regardless of what the packet names. The v12 → v13 step is
+a stamp; nothing is backfilled. The v23 → v24 step is additive `ALTER
+TABLE`s, also backfilling nothing: an existing row's new columns read
+at their default, honestly, since no earlier build decoded any of them.
+[[sqlite-schema]] has the columns.
 
 ## slothweb
 
@@ -721,13 +745,10 @@ that the table already has a column for:
 
 `level` and `error` are left absent (`-1`): this path carries no Dire
 Wolf audio level or decode-error bits. The position, symbol, comment,
-system, status, weather, message and third-party fields stay unset —
-nothing here decodes them (§ The frame decoders says why that is a
-later slice, not a bug). The tocall, the full digipeater path past one
-hop, an igate marker and the weather and message fields the `--aprs`
-log never carried either (the gap sloth-mesh#15 named) are **slice 4**:
-new columns, a schema bump and a migration, additive JSONL fields and a
-contract bump, none of which this slice touches.
+system and status fields stay unset — nothing here decodes them (§ The
+frame decoders says why that is a later slice, not a bug). § Slice 4,
+below, is that later slice for the tocall, digipeater path, igate,
+weather and message fields.
 
 **`--aprs-agw` needs `--aprs`** (owner ruling 2026-11-30: the socket
 supplements the log, never replaces it) **and `--allow-active`** (it
@@ -745,18 +766,60 @@ the reader's own fd, which is private to this file now. Seen red with
 the callback dropping the frame instead of calling
 `aprs_feed_packet()`.
 
+## Slice 4: tocall, path, igate, weather, message (#254)
+
+`on_frame()` (`src/capture/aprs_agw_source.c`) decodes three more
+things out of the UI frame's information field that § The agw:// source
+left unset, each with the pure decoder § The frame decoders already
+built and tested, plus the AX.25 header's own destination address and
+full digipeater path:
+
+| Field | From | Stored as |
+|---|---|---|
+| `tocall` | the AX.25 destination address | `aprs_packet_t.tocall`, packet-only |
+| `path` | every digipeater address, source order, `*` on one whose H bit says it has repeated the frame | `aprs_packet_t.path`, e.g. `"WIDE1-1*,WIDE2-1"`; packet-only |
+| `is_igate` | `aprs_info_third_party()` succeeds (APRS101 ch.17: a third-party header is the only over-the-air evidence that the *sender* is gating RF) | the packet's own flag, and sticky on the station like `heard_direct` |
+| the `wx_*` fields | `aprs_info_weather_decode()` succeeds (APRS101 ch.12, positionless report only) | `aprs_packet_t.wx_has` (the `APRS_WX_*` bitmask) plus one field per bit; packet-only, never mirrored onto the station |
+| `msg_kind`, `msg_addressee` | `aprs_info_message_decode()` succeeds (APRS101 ch.14) | the packet's own fields, and a running count (`messages`) on the station |
+
+**Never the message text or id.** Owner ruling, 2026-11-30: messages
+are addressee and counts only. `aprs_msg_t.text` and `.id` are decoded
+(§ The frame decoders) and then simply never copied onto
+`aprs_packet_t` — there is no field to put them in, so the guarantee is
+the struct layout, not a redaction step that could be skipped.
+
+**`tocall` and `path` are packet-only.** A station's tocall and route
+vary packet to packet (a different path home is still the same
+station), so neither is mirrored onto `aprs_station_t`, unlike the
+sticky `is_igate` or the position/symbol/comment fields § The table
+already mirrors.
+
+**The CSV (`--aprs`) path never sets any of these.** Dire Wolf's `-L`
+log has no destination address, no path past one hop, and the comment
+field carries a weather or message body unparsed, not decoded —
+`aprs_line_parse()` leaves every slice-4 field at its `memset` zero on
+every line it parses, same as it always has. JSONL and `--db` both omit
+or default a field at its zero exactly as any other absent field
+already is (`has_pos`, `has_speed`, …).
+
+Tests: `tests/test_aprs_agw_source.c` (`test_tocall_and_path_are_stored`,
+`test_third_party_header_sets_igate`,
+`test_weather_report_fields_are_stored`,
+`test_message_sets_kind_and_addressee_never_text`), each seen red with
+its `on_frame()` call removed; `tests/test_aprs.c`
+(`test_jsonl_agw_fields`); `tests/test_db.c`
+(`test_aprs_tables_written_v24_fields`, the v23 → v24 migration pair).
+
 ## Pending
 
-A TUI view; objects and items as rows of their own; the stored fields
-slice 4 of #254 adds (tocall, full digipeater path, igate, weather,
-messages) with their schema, JSONL and contract bump.
+A TUI view; objects and items as rows of their own.
 
 ## Related pages
 
 - [[non-ip-sensors]] — the family roadmap and the seven questions.
 - [[adsb]] — the ADS-B family, built the same way.
 - [[jsonl-schema]] — `aprs_packet`, `aprs_station`, `sensor_health`'s `aprs_*`.
-- [[sqlite-schema]] — `aprs_stations`, `aprs_packets` (v13).
+- [[sqlite-schema]] — `aprs_stations`, `aprs_packets` (v13; v24).
 - [[cli-reference]] — `--aprs`, `--aprs-freq`, `--aprs-silent-hours`.
 - [[gnss]] — the position the region is derived from.
 - [[slothweb]] — the APRS tab.

@@ -233,10 +233,12 @@ const char *aprs_state_name(int state);
 
 /* The aprs_station record's change signature: the call, first_seen (a
  * station that expired and came back is a new row), the held cell,
- * has_pos, the symbol, and heard_direct. Never the packet count, the
- * last-heard time, the level, the via, speed, course, altitude or the
- * comment: each can move with every packet, and every packet is its
- * own aprs_packet record already. */
+ * has_pos, the symbol, heard_direct and is_igate (#254 slice 4: sticky,
+ * like heard_direct - once on, a meaningful state change). Never the
+ * packet count, the message count, the last-heard time, the level, the
+ * via, speed, course, altitude or the comment: each can move with
+ * every packet, and every packet is its own aprs_packet record
+ * already. */
 uint64_t aprs_station_sig(const aprs_station_t *a);
 
 #endif /* SLOTH_APRS_H */

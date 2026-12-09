@@ -134,7 +134,9 @@ void aprs_agw_build_raw_monitor(uint8_t out[APRS_AGW_HDR_LEN]);
 
 /* ── APRS information field ────────────────────────────────────── */
 
-#define APRS_MSG_ADDR_LEN  9     /* APRS101 ch. 14: fixed, space padded */
+/* APRS_MSG_ADDR_LEN (APRS101 ch. 14: fixed, space padded) lives in
+ * sloth.h, already included above: aprs_packet_t's msg_addressee
+ * (#254 slice 4) and this file's aprs_msg_t share the one constant. */
 #define APRS_MSG_TEXT_MAX  67
 #define APRS_MSG_ID_MAX    5
 

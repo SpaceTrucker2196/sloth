@@ -1,6 +1,6 @@
 ---
 name: sqlite-schema
-description: The --db SQLite sink — why it exists, the schema and its v1 → v23 migration chain, findings and their per-incident rows, survey sessions, retention tiers, MISSION §2 guardrails, and query recipes
+description: The --db SQLite sink — why it exists, the schema and its v1 → v24 migration chain, findings and their per-incident rows, survey sessions, retention tiers, MISSION §2 guardrails, and query recipes
 type: reference
 ---
 
@@ -14,7 +14,7 @@ month of operation costs megabytes instead of a terabyte.
 **Sources**: `src/db.h`, `src/db.c`, `src/db_schema.c`,
 `tests/test_db.c`, issues #42, #56, #154, #170 and #239.
 
-**Last updated**: 2026-11-27 (owner request, the Probes tab's waterfall: schema v23, `probe_history`, directed probes counted per MAC, SSID and 10-minute bucket, observation tier, drained every 60 s; the v22 → v23 step and its two tests; the random-address purge keeps a device with a `probe_history` row), 2026-11-25 (#244: schema v22, the `question_status` table, one row each time a site question's answer changes, observation tier), 2026-11-25 (#245: schema v21 (built as v20, renumbered over #228's v20 on 2026-11-27), `alert_incidents` gains `state`, `prelim_at`, `confirmed_at` and `withdraw_why`, and a preliminary or withdrawn incident is a row there, never an `alerts` row; the v20 → v21 step and its two tests), 2026-11-26 (#228 step 5, owner ruling 2026-11-25: schema v20, `twin_evidence_snapshots`, the evidence vector behind an `EVIL_TWIN` pair's confidence for a future labelled-training pass, on the finding tier and deliberately not latched like the rest of this file; the v19 → v20 step and its two tests), 2026-11-24 (#250 review: `alert_incidents` and `coverage_intervals` name their offline readers, `--handoff` and `--interference-report`, and what of each they parse), 2026-11-23 (#246: schema v19, the quality columns of `alert_incidents`, `complete`, `complete_why`, `latency_ms`, `corroboration` and `src_state`, their order-free upsert; the v18 → v19 step and its two tests), 2026-11-23 (#242 item 2 review: v18 and slothweb's `WEB_SDB_SCHEMA_MAX`, still 17 in sloth-mesh, so the current slothweb refuses a v18 file whole; the deploy order; `radio_ms` and the overflowed channels), 2026-11-23 (#242 item 2: schema v18, `coverage_intervals`, one row per minute of what the monitor radios did, the `coverage_interval` record's figures, on the observation tier; the v17 → v18 step and its two tests); 2026-11-20 (#239, owner ruling of that day: schema v17, `random_devices_daily`, the count per UTC day and `sources` of the random addresses the retention step purges from `devices` after a week, the v16 → v17 step and its two tests; planner statistics: `PRAGMA analysis_limit=400; PRAGMA optimize` in the hourly maintenance, and what `sqlite_stat1` holds, § Planner statistics); 2026-11-16 ([[victron]]: schema v16, `victron_readings` gains `ac_voltage_v`, `ac_current_a` and `ac_apparent_va`, the inverter record's AC output; the three-ALTER v15 → v16 step and its two tests); 2026-11-15 (#216, the cutover: which daemon writes which table; no schema change, `DB_SCHEMA_VERSION` stays 15 in both files); 2026-11-15 ([[victron]]: schema v15, `victron_devices`
+**Last updated**: 2026-12-09 ([[aprs]] § Slice 4, #254: schema v24, `aprs_stations` gains `is_igate` and `messages`, `aprs_packets` gains `tocall`, `path`, `is_igate`, `msg_kind`, `msg_addressee` and the ten `wx_*` weather columns, the fields the AGW path reads off the AX.25 frame that Dire Wolf's CSV log never carried; the v23 → v24 step — a real `ALTER`, unlike v23's stamp, since both tables predate it — and its two tests), 2026-11-27 (owner request, the Probes tab's waterfall: schema v23, `probe_history`, directed probes counted per MAC, SSID and 10-minute bucket, observation tier, drained every 60 s; the v22 → v23 step and its two tests; the random-address purge keeps a device with a `probe_history` row), 2026-11-25 (#244: schema v22, the `question_status` table, one row each time a site question's answer changes, observation tier), 2026-11-25 (#245: schema v21 (built as v20, renumbered over #228's v20 on 2026-11-27), `alert_incidents` gains `state`, `prelim_at`, `confirmed_at` and `withdraw_why`, and a preliminary or withdrawn incident is a row there, never an `alerts` row; the v20 → v21 step and its two tests), 2026-11-26 (#228 step 5, owner ruling 2026-11-25: schema v20, `twin_evidence_snapshots`, the evidence vector behind an `EVIL_TWIN` pair's confidence for a future labelled-training pass, on the finding tier and deliberately not latched like the rest of this file; the v19 → v20 step and its two tests), 2026-11-24 (#250 review: `alert_incidents` and `coverage_intervals` name their offline readers, `--handoff` and `--interference-report`, and what of each they parse), 2026-11-23 (#246: schema v19, the quality columns of `alert_incidents`, `complete`, `complete_why`, `latency_ms`, `corroboration` and `src_state`, their order-free upsert; the v18 → v19 step and its two tests), 2026-11-23 (#242 item 2 review: v18 and slothweb's `WEB_SDB_SCHEMA_MAX`, still 17 in sloth-mesh, so the current slothweb refuses a v18 file whole; the deploy order; `radio_ms` and the overflowed channels), 2026-11-23 (#242 item 2: schema v18, `coverage_intervals`, one row per minute of what the monitor radios did, the `coverage_interval` record's figures, on the observation tier; the v17 → v18 step and its two tests); 2026-11-20 (#239, owner ruling of that day: schema v17, `random_devices_daily`, the count per UTC day and `sources` of the random addresses the retention step purges from `devices` after a week, the v16 → v17 step and its two tests; planner statistics: `PRAGMA analysis_limit=400; PRAGMA optimize` in the hourly maintenance, and what `sqlite_stat1` holds, § Planner statistics); 2026-11-16 ([[victron]]: schema v16, `victron_readings` gains `ac_voltage_v`, `ac_current_a` and `ac_apparent_va`, the inverter record's AC output; the three-ALTER v15 → v16 step and its two tests); 2026-11-15 (#216, the cutover: which daemon writes which table; no schema change, `DB_SCHEMA_VERSION` stays 15 in both files); 2026-11-15 ([[victron]]: schema v15, `victron_devices`
 in the entity tier and `victron_readings` in the observation tier, at
 most one reading row a minute per device, the stamp-only v14 → v15 step
 and its two tests; slothweb's Victron tab charts `victron_readings`).
@@ -181,14 +181,14 @@ These are what make the file trustworthy rather than merely present.
 | One row per finding; `count` sums incidents, `reopens` counts them | `alerts` | A write continues the key's newest row, so evict-and-refire, a quiet-period reopen and a restart all advance one row (#170). See *Findings and incidents* below. |
 | One row per incident: span widens, `peak_sev`/`count`/`observations` only rise, a close once recorded stays; `sev` the latest | `alert_incidents` | Written each tick from the hook's queue and then from the snapshot, and by a full queue's own flush between ticks. Every column but `sev` comes out the same whatever the order; `sev` is the last write's, and the snapshot, the newest view, is written last (#175). See *Per-incident rows* below. |
 
-## Schema — 60 tables, v1 → v23
+## Schema — 60 tables, v1 → v24
 
-`meta` holds `schema_version`, currently **23**. `db_open()` checks it
+`meta` holds `schema_version`, currently **24**. `db_open()` checks it
 *before* applying the rest of the schema, so a mismatch produces the
 clear version message rather than whatever SQL error the schema happens
-to hit first. Since #154 the chain covers the full **v1 → v23**: any
+to hit first. Since #154 the chain covers the full **v1 → v24**: any
 file this build has ever written opens and migrates forward. Only a
-file from a *newer* build (`schema_version` above 23) is refused.
+file from a *newer* build (`schema_version` above 24) is refused.
 
 (The table count above is measured — `grep -oE "CREATE TABLE IF NOT
 EXISTS [a-zA-Z_0-9]+" src/db_schema.c | sort -u | wc -l` — not carried
@@ -435,6 +435,34 @@ whose stamp a trigger refuses
 without the table). Every older-version fixture that starts from a
 current file drops it first (`PRE_V23_SQL` in `tests/test_db.c`).
 
+**v24** (2026-12-09, [[aprs]] § Slice 4, closing the sloth-mesh#15 gap
+#254 was filed for): `aprs_stations` gains `is_igate` and `messages`;
+`aprs_packets` gains `tocall`, `path`, `is_igate`, `msg_kind`,
+`msg_addressee` and the ten `wx_*` weather columns - eighteen `ALTER
+TABLE ADD COLUMN`s in all, no other table or value change. Unlike v23,
+both tables already existed from v13 on, so this is a real `ALTER`
+step, not a stamp. Not additive for slothweb, for the reason v18 gives:
+sloth-mesh's `WEB_SDB_SCHEMA_MAX` has to reach 24, with a contract
+re-pin, and be installed before this sloth is — not done in this
+change, since sloth-mesh is a separate repository this session had no
+access to; flagged for whoever ships that side.
+
+**The v23 → v24 migration.** `db_schema_migrate_v23_sql()` is the
+eighteen `ALTER TABLE ADD COLUMN` statements in the step's one `BEGIN
+IMMEDIATE` transaction with the stamp; its `tables` gate
+(`TABLES_APRS`) requires both `aprs_stations` and `aprs_packets`,
+mirroring v18's gate on `alert_incidents` even though that table too
+predates the step that alters it. Tested on a v23 file (a current file
+with both tables put back at their v13 shape and the stamp set to 23,
+one row of each riding along; `test_v23_file_migrates_additively`: the
+eighteen columns present at their default — `0` for `is_igate`,
+`messages`, `msg_kind` and `wx_has`, `NULL` for everything else — and
+the row read exactly as it was) and on one whose stamp a trigger
+refuses (`test_v23_migration_failure_leaves_file_unchanged`: it stays
+v23 with none of the new columns). Every older-version fixture that
+starts from a current file drops both tables back to their v13 shape
+first (`PRE_V24_SQL` in `tests/test_db.c`).
+
 **`probe_history`** `(mac, ssid, bucket, count, first_seen, last_seen)`,
 key `(mac, ssid, bucket)`. Directed probe requests (a non-empty SSID
 element; a wildcard probe names no network and is never a row) counted
@@ -575,19 +603,29 @@ v12 with neither table).
 `write_aprs()`, once per packet past the writer's own cursor on
 src/aprs.c's packet ring (so once each, at any `--db-interval-secs`).
 Each packet is one `aprs_packets (last_seen, source, heard, dti, name,
-symbol, lat, lon, speed_kt, course, alt_m, level, status, comment)` row
-(`last_seen` Dire Wolf's `utime`; no key: one packet is often heard
-twice in a second, direct and through a digipeater; absent figures
-NULL) and one upsert of `aprs_stations (call PK, first_seen, last_seen,
-visit_first, visits, packets, via, heard_direct, best_level, dti,
-symbol, lat, lon, pos_ts, comment, status, system)`: the earliest
+symbol, lat, lon, speed_kt, course, alt_m, level, status, comment,
+tocall, path, is_igate, msg_kind, msg_addressee, wx_has,
+wx_wind_dir_deg, wx_wind_mph, wx_gust_mph, wx_temp_f, wx_rain_1h_cin,
+wx_rain_24h_cin, wx_rain_mid_cin, wx_humidity_pct, wx_pressure_dmbar,
+wx_luminosity_wm2)` row (`last_seen` Dire Wolf's `utime`, or the AGW
+path's own read time; no key: one packet is often heard twice in a
+second, direct and through a digipeater; absent figures NULL, a
+`wx_*` value column NULL unless its bit is set in `wx_has`) and one
+upsert of `aprs_stations (call PK, first_seen, last_seen, visit_first,
+visits, packets, via, heard_direct, best_level, dti, symbol, lat, lon,
+pos_ts, comment, status, system, is_igate, messages)`: the earliest
 `first_seen`, the latest `last_seen`, `packets` + 1, `visits` counted
 each time sloth's own `first_seen` for the call moves (it expired after
 3600 s unheard and came back), the newest non-empty via, dti, symbol,
 position (with `pos_ts`), comment, status and system, `heard_direct`
-once any packet was, the best level. An object's or item's position,
-symbol and comment stay in its packet row, never on its sender's
-station row. Every text column is what a transmitter sent.
+once any packet was, the best level, and (v24) `is_igate` once any
+packet was a third-party header and a running `messages` count. An
+object's or item's position, symbol and comment stay in its packet
+row, never on its sender's station row; `is_igate` and `msg_kind` do
+not, since they describe the sender's own transmission regardless of
+what the packet names, and `tocall` / `path` / the `wx_*` columns never
+move to the station row at all - a station's route and local weather
+vary packet to packet. Every text column is what a transmitter sent.
 `aprs_packets` sits in the observation tier, `aprs_stations` in the
 entity tier. Indexes: `idx_aprs_stations_last_seen`,
 `idx_aprs_packets_last_seen`, `idx_aprs_packets_source (source,
