@@ -36,6 +36,7 @@
 #include "eap_parse.h"
 #include "ctrl_frames.h"
 #include "tune.h"
+#include "name_res_feed.h"
 #include "dns_log.h"
 #include "http_log.h"
 #include "threat_intel.h"
@@ -5690,6 +5691,119 @@ static void test_dhcp_opt121_match_ip_and_port(void) {
     ASSERT_EQ((int)s.alerts[idx].match_port, 67);
     ASSERT(strstr(s.alerts[idx].detail, "192.168.1.200") != NULL);
     ASSERT(strstr(s.alerts[idx].detail, "0.0.0.0/0->10.10.10.1") != NULL);
+}
+
+/* ── NR_POISON — #220's rule (a), research/tools/responder.md ──── */
+
+static time_t g_nrp_wall;
+static time_t nrp_wall(void) { return g_nrp_wall; }
+
+static void test_nr_poison_at_threshold_fires(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    g_nrp_wall = 1000;
+    sloth_clock_test_set(NULL, nrp_wall);
+    name_res_feed("10.0.0.5", "FILESERVER", 1000);
+    name_res_feed("10.0.0.5", "PRINTER", 1000);
+    name_res_feed("10.0.0.5", "WPAD", 1000);
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_NR_POISON);
+    ASSERT(idx >= 0);
+    if (idx >= 0) ASSERT_EQ((int)s.alerts[idx].sev, (int)ALERT_SEV_WARN);
+}
+
+/* The research note's own floor: an RFC 4795/1001 host answering for
+ * two names must not fire the default rule. */
+static void test_nr_poison_below_threshold_no_fire(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    g_nrp_wall = 1000;
+    sloth_clock_test_set(NULL, nrp_wall);
+    name_res_feed("10.0.0.5", "FILESERVER", 1000);
+    name_res_feed("10.0.0.5", "PRINTER", 1000);
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_NR_POISON), -1);
+}
+
+/* A name that has aged out of name_res_feed.c's fixed 900s window by
+ * the time the rule runs does not count toward N. */
+static void test_nr_poison_names_outside_window_do_not_count(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    name_res_feed("10.0.0.5", "FILESERVER", 1000);
+    name_res_feed("10.0.0.5", "PRINTER", 1000);
+    name_res_feed("10.0.0.5", "WPAD", 1000);
+    g_nrp_wall = 1000 + NAME_RES_FEED_WINDOW_S + 1;
+    sloth_clock_test_set(NULL, nrp_wall);
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_NR_POISON), -1);
+}
+
+/* Two responders over threshold at once: two incidents, not a shared
+ * one — each keys on its own address (#112). */
+static void test_nr_poison_two_responders_two_incidents(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    g_nrp_wall = 1000;
+    sloth_clock_test_set(NULL, nrp_wall);
+    name_res_feed("10.0.0.5", "FILESERVER", 1000);
+    name_res_feed("10.0.0.5", "PRINTER", 1000);
+    name_res_feed("10.0.0.5", "WPAD", 1000);
+    name_res_feed("10.0.0.9", "ONE", 1000);
+    name_res_feed("10.0.0.9", "TWO", 1000);
+    name_res_feed("10.0.0.9", "THREE", 1000);
+    alerts_update(&s);
+    int n = 0;
+    for (int i = 0; i < s.alert_count; i++)
+        if (s.alerts[i].type == ALERT_TYPE_NR_POISON) n++;
+    ASSERT_EQ(n, 2);
+}
+
+static void test_nr_poison_match_ip_and_detail(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    g_nrp_wall = 1000;
+    sloth_clock_test_set(NULL, nrp_wall);
+    name_res_feed("10.0.0.5", "FILESERVER", 1000);
+    name_res_feed("10.0.0.5", "PRINTER", 1000);
+    name_res_feed("10.0.0.5", "WPAD", 1000);
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_NR_POISON);
+    ASSERT(idx >= 0);
+    if (idx < 0) return;
+    ASSERT_STR(s.alerts[idx].match_ip, "10.0.0.5");
+    ASSERT(strstr(s.alerts[idx].detail, "10.0.0.5") != NULL);
+    ASSERT(strstr(s.alerts[idx].detail, "3 distinct") != NULL);
+}
+
+/* nr.poison_n is operator-tunable (#220's owner ruling: N is an
+ * operator setting). Lowered to 2, two distinct names must now fire. */
+static void test_nr_poison_respects_tune_n(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    g_nrp_wall = 1000;
+    sloth_clock_test_set(NULL, nrp_wall);
+    ASSERT_EQ(tune_set_id(TUNE_NR_POISON_N, 2), 1);
+    name_res_feed("10.0.0.5", "FILESERVER", 1000);
+    name_res_feed("10.0.0.5", "PRINTER", 1000);
+    alerts_update(&s);
+    ASSERT(find_alert(&s, ALERT_TYPE_NR_POISON) >= 0);
+}
+
+/* The same tune knob raised must hold off a count the default would
+ * have fired on — the other half of the same claim, so a mutation
+ * that ignores tune_val() entirely cannot pass both tests. */
+static void test_nr_poison_respects_tune_n_raised(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    g_nrp_wall = 1000;
+    sloth_clock_test_set(NULL, nrp_wall);
+    ASSERT_EQ(tune_set_id(TUNE_NR_POISON_N, 4), 1);
+    name_res_feed("10.0.0.5", "FILESERVER", 1000);
+    name_res_feed("10.0.0.5", "PRINTER", 1000);
+    name_res_feed("10.0.0.5", "WPAD", 1000);
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_NR_POISON), -1);
 }
 
 /* ── Rogue RA (IPv6) — mirrors the rogue-DHCP rule set ──── */
@@ -14140,6 +14254,13 @@ void run_alerts_tests(void) {
     RUN_TEST(test_dhcp_opt121_no_routes_no_fire);
     RUN_TEST(test_dhcp_opt121_same_shape_one_incident);
     RUN_TEST(test_dhcp_opt121_match_ip_and_port);
+    RUN_TEST(test_nr_poison_at_threshold_fires);
+    RUN_TEST(test_nr_poison_below_threshold_no_fire);
+    RUN_TEST(test_nr_poison_names_outside_window_do_not_count);
+    RUN_TEST(test_nr_poison_two_responders_two_incidents);
+    RUN_TEST(test_nr_poison_match_ip_and_detail);
+    RUN_TEST(test_nr_poison_respects_tune_n);
+    RUN_TEST(test_nr_poison_respects_tune_n_raised);
     RUN_TEST(test_rogue_ra_single_router_no_fire);
     RUN_TEST(test_rogue_ra_two_routers_fires);
     RUN_TEST(test_rogue_ra_zero_lifetime_dont_count);

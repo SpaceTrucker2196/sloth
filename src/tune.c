@@ -24,6 +24,7 @@
 #include "harvest_track.h"
 #include "presence.h"
 #include "rf_distance.h"
+#include "name_res_feed.h"
 #include "queue_evict.h"
 #include "seqnum_track.h"
 #include "transit.h"
@@ -366,6 +367,11 @@ static const tune_spec_t g_specs[TUNE_COUNT] = {
     /* #248: --cue refusals at a limit (active, rate, share) in one
      * minute. No baseline: --cue is new; see src/alerts.h. */
     { "suppress.cue_refused_per_min", SUPPRESS_CUE_REFUSED_PER_MIN_DEFAULT, 1, 100000, "--cue refusals at a limit (active, rate or share) in one minute for SENSOR_SUPPRESSED" },
+    /* #220, research/tools/responder.md rule (a): capped at
+     * NAME_RES_MAX_NAMES, the per-responder ring size — above it the
+     * rule could never fire. The window (900s) is not yet a knob; see
+     * name_res_feed.h. */
+    { "nr.poison_n", NAME_RES_POISON_N_DEFAULT, 1, NAME_RES_MAX_NAMES, "distinct LLMNR/NBT-NS/mDNS names one responder must answer within 900s for NR_POISON" },
 };
 
 /* Lazily seeded from g_specs on first read, so a test that forgets

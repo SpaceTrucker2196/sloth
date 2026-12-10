@@ -52,7 +52,7 @@ Sloth has three aims:
    from severity. Reports say what the sensor could not see as well as
    what it saw.
 
-The means are <!-- count:views -->38<!-- /count --> live views, <!-- count:rules -->102<!-- /count --> alert rules, a JSONL stream,
+The means are <!-- count:views -->38<!-- /count --> live views, <!-- count:rules -->103<!-- /count --> alert rules, a JSONL stream,
 local SQLite stores and written reports (§3). The goal is not to *do*
 things to the spectrum or the network. The goal is to *see* what is
 there, surface what is hostile or anomalous, and hand the operator
@@ -298,8 +298,8 @@ them and enables none.
 - **<!-- count:views -->38<!-- /count --> views** (`VIEW_COUNT`, `sloth-wifi`'s; `sloth-rf` is headless), keyed
   `[1]…[0]`, `[a]…[z]`, `[?]` (help), `[*]` (BLE) and `[#]` (GNSS), indexed in
   [`docs/wiki/views-catalog.md`](docs/wiki/views-catalog.md).
-- **<!-- count:rules -->102<!-- /count --> alert rules** in `src/alerts/` — one per `ALERT_TYPE_*`;
-  `sloth-wifi` raises <!-- count:rules-wifi -->97<!-- /count --> of the kinds and `sloth-rf`
+- **<!-- count:rules -->103<!-- /count --> alert rules** in `src/alerts/` — one per `ALERT_TYPE_*`;
+  `sloth-wifi` raises <!-- count:rules-wifi -->98<!-- /count --> of the kinds and `sloth-rf`
   <!-- count:rules-rf -->6<!-- /count --> (the GNSS rules, `ADSB_EMERGENCY` and its own
   `SENSOR_SOURCE_DOWN`). Each has a row in
   [`docs/views/alerts.md`](docs/views/alerts.md), a cited basis in

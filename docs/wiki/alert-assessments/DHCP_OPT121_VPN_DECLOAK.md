@@ -1,7 +1,7 @@
 ---
 type: DHCP_OPT121_VPN_DECLOAK
 technique: T1557
-rule_file: src/alerts/rules_wired.c:961 rule_dhcp_opt121_vpn_decloak()
+rule_file: src/alerts/rules_wired.c:962 rule_dhcp_opt121_vpn_decloak()
 count_semantics: per rule evaluation - one increment per alerts_update() tick (at most 250 ms apart) while a client row in the 128-row DHCP event table carries a server identifier and at least one option 121 route matching the dangerous shapes; dedup key is the server IP plus the set of dangerous routes, so the same server repeating the same shape (a lease renewal, for example) stays one incident and a changed route set or a different server mints a new one
 severity_assessment: WARN is deliberately the ceiling today - the rule has no baseline and no cross-source correlation (issue #263 ships those as further slices), and a legitimate enterprise split-tunnel gateway can still cross the RFC 1918 shape when it routes to something other than the option-3 gateway it also assigned (a second, uncorrelated gateway on the same segment, for instance); a /0 or a public /32 route has no such benign reading and is flagged with the same severity as the RFC 1918 case regardless
 false_positive_risk: medium - the RFC 1918-to-a-different-gateway shape also matches a segment with more than one legitimate router (a failover pair, a secondary VPN concentrator) that the rule cannot distinguish from TunnelVision without an operator-supplied baseline; the /0 and public-/32 shapes are narrower and have no observed benign cause in the source material reviewed for this filing

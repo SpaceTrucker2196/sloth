@@ -138,9 +138,9 @@ static void test_gnss_and_adsb_rules_are_the_rf_tables_alone(void) {
     }
     ASSERT_EQ(shared, 1);
     /* 93 rows before the cutover, less these five, and
-     * rule_sensor_suppressed (#242 item 4) and
-     * rule_dhcp_opt121_vpn_decloak (#263). */
-    ASSERT_EQ(g_alert_table_wifi.count, 90);
+     * rule_sensor_suppressed (#242 item 4),
+     * rule_dhcp_opt121_vpn_decloak (#263) and rule_nr_poison (#220). */
+    ASSERT_EQ(g_alert_table_wifi.count, 91);
     /* Neither table drops the other's history. */
     for (int i = 0; i < g_alert_table_wifi.forget_count; i++)
         ASSERT(g_alert_table_wifi.forget[i] != rules_gnss_forget &&

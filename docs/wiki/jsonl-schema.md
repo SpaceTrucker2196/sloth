@@ -1855,7 +1855,7 @@ The coverage assessment (#242, [[coverage-assessment]]): for each alert
 kind the daemon raises, whether its rule can fire in the present
 configuration. A quiet site and a blind sensor write the same empty
 alert list; these two records are what tells them apart. Both daemons
-write them, each for its own kinds (sloth-wifi <!-- count:rules-wifi -->97<!-- /count -->, sloth-rf <!-- count:rules-rf -->6<!-- /count -->;
+write them, each for its own kinds (sloth-wifi <!-- count:rules-wifi -->98<!-- /count -->, sloth-rf <!-- count:rules-rf -->6<!-- /count -->;
 `SENSOR_SOURCE_DOWN` is in both streams).
 
 Emitted by `cov_live_emit()` (`src/rule_coverage_live.c`) after the

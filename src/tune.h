@@ -231,6 +231,10 @@ typedef enum {
     TUNE_SUPPRESS_SILENT_INTERVALS,
     /* #248: the fourth signal, cue refusals at a limit. Unmeasured. */
     TUNE_SUPPRESS_CUE_REFUSED_PER_MIN,
+    /* #220, research/tools/responder.md rule (a): distinct
+       LLMNR/NBT-NS/mDNS names one responder must answer within the
+       (fixed) 900s window to raise NR_POISON. */
+    TUNE_NR_POISON_N,
     TUNE_COUNT
 } tune_id_t;
 

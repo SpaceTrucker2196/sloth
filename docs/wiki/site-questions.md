@@ -44,6 +44,7 @@ Q7 is priority 1 because every other answer depends on it: a `no_finding` from a
 | `ARP_SPOOF` | Q1 |  |
 | `ROGUE_DHCP` | Q1 |  |
 | `DHCP_OPT121_VPN_DECLOAK` | Q1 |  |
+| `NR_POISON` | Q1 |  |
 | `ROGUE_RA` | Q1 |  |
 | `SMB1_USE` | — | a weak protocol or setting in use on the LAN, not something an observer near the site learns |
 | `KERB_PREAUTH_BURST` | Q3 |  |
@@ -141,7 +142,7 @@ Q7 is priority 1 because every other answer depends on it: a `no_finding` from a
 
 The table is a judgement about what a finding answers, not a fact about the code.
 
-- **Q1, impersonation**: a transmitter or host that claims to be part of the operator's network or steers clients to one that does: the twin and KARMA kinds, rogue DHCP, RA, RADIUS and ARP, the forged Channel Switch and BSS Transition frames, a forged captive portal, a probe response or MLD address that contradicts the BSS's own beacon, `PM_FORGE` (a frame sent under a station's address), and `DHCP_OPT121_VPN_DECLOAK` (a DHCP answer that steers a client's traffic off its own tunnel). `SSID_CONFUSION` and `WPA_DOWNGRADE` are here as well as in Q5: the network the client is moved to is someone else's.
+- **Q1, impersonation**: a transmitter or host that claims to be part of the operator's network or steers clients to one that does: the twin and KARMA kinds, rogue DHCP, RA, RADIUS and ARP, the forged Channel Switch and BSS Transition frames, a forged captive portal, a probe response or MLD address that contradicts the BSS's own beacon, `PM_FORGE` (a frame sent under a station's address), `DHCP_OPT121_VPN_DECLOAK` (a DHCP answer that steers a client's traffic off its own tunnel), and `NR_POISON` (a host answering LLMNR/NBT-NS/mDNS name queries as someone else, Responder/Inveigh-style). `SSID_CONFUSION` and `WPA_DOWNGRADE` are here as well as in Q5: the network the client is moved to is someone else's.
 - **Q2, unknown device**: `UNKNOWN_DEVICE` (the roster rule), a Push-Button enrolment race (`WPS_PBC_RACE`: anyone in range can join for the walk time) and an unexpected BLE keyboard (`BLE_HID_UNEXPECTED`).
 - **Q3, key material**: PMKID and handshake harvesting, the WPS PIN and Pixie Dust attacks, a rogue RADIUS server or a PEAP client that does not check the server (inner credentials), clear-text credentials, and a Kerberos pre-authentication burst (the replies are crackable offline).
 - **Q4, surveying**: what reads as reconnaissance repeated over time: port scans, directory searches, probe floods, attack tools' user agents, RRM radio measurement requests, a device probing for the site's own network names, a device passing again and again, and a BLE watch-list category.

@@ -1,4 +1,5 @@
 #include <pthread.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "name_res_feed.h"
@@ -33,6 +34,18 @@ int name_res_feed_count(const char *responder, time_t now) {
     ensure_init_locked();
     int n = name_res_distinct_count(&g_table, responder, now,
                                      NAME_RES_FEED_WINDOW_S);
+    pthread_mutex_unlock(&g_mu);
+    return n;
+}
+
+int name_res_feed_responders(char out[][NAME_RES_ADDR_MAX], int max) {
+    if (!out || max <= 0) return 0;
+    pthread_mutex_lock(&g_mu);
+    ensure_init_locked();
+    int n = g_table.n;
+    if (n > max) n = max;
+    for (int i = 0; i < n; i++)
+        snprintf(out[i], NAME_RES_ADDR_MAX, "%s", g_table.rows[i].addr);
     pthread_mutex_unlock(&g_mu);
     return n;
 }

@@ -20,6 +20,7 @@
 #include "dga.h"
 #include "alert_key.h"
 #include "http_log.h"   /* http_entry_is_request() — the ring's halves (#197) */
+#include "name_res_feed.h"
 #include "rules.h"
 #include "engine_internal.h"
 
@@ -997,6 +998,53 @@ void rule_dhcp_opt121_vpn_decloak(const sloth_state_t *s, time_t now) {
 
         fire(ALERT_TYPE_DHCP_OPT121_VPN_DECLOAK, ALERT_SEV_WARN,
              "DHCP_OPT121_VPN_DECLOAK", detail, key, e->server_ip, 67, now);
+    }
+}
+
+/* NR_POISON — #220's rule (a): research/tools/responder.md, owner
+ * ruling 2026-12-02. One IPv4 responder (an LLMNR/NBT-NS/mDNS answerer
+ * fed via nbns_snoop/mdns_snoop/llmnr_snoop into name_res_feed.c) has
+ * answered nr.poison_n (default 3) or more distinct names within
+ * name_res_feed.c's fixed 900s window. Responder and Inveigh, as
+ * shipped, answer whatever is asked with no bound on distinct names;
+ * an honest LLMNR/NBT-NS/mDNS host answers for at most a handful of
+ * its own names (the research note's floor for N).
+ *
+ * Rule (b) (the answered name differs from the responder's own known
+ * name) is a confidence mark on top of this per the same ruling and is
+ * not built here — it needs the responder's own known name, which
+ * name_res_feed.c does not read.
+ *
+ * WARN, not CRIT (owner ruling 2026-11-28): this is the forged-answer
+ * shape alone, with no NTLM follow-up confirmation. NR_RELAY (the
+ * follow-up TCP/445/139/80/8080 confirmation) and WPAD_POISON (the
+ * WPAD-specific lane) are separate, not-yet-built alerts from the
+ * original #220 design. */
+void rule_nr_poison(const sloth_state_t *s, time_t now) {
+    (void)s;
+    char responders[NAME_RES_MAX_RESPONDERS][NAME_RES_ADDR_MAX];
+    int n = name_res_feed_responders(responders, NAME_RES_MAX_RESPONDERS);
+    int poison_n = (int)tune_val(TUNE_NR_POISON_N);
+
+    for (int i = 0; i < n; i++) {
+        int count = name_res_feed_count(responders[i], now);
+        if (count < poison_n) continue;
+
+        char key[ALERT_KEY_LEN];
+        akey_t k;
+        akey_begin(&k, key, sizeof(key), "nr_poison");
+        akey_ip(&k, responders[i]);
+        if (!akey_end(&k)[0]) continue;
+
+        char detail[ALERT_DETAIL_LEN];
+        snprintf(detail, sizeof(detail),
+                 "%.15s answered %d distinct LLMNR/NBT-NS/mDNS names within "
+                 "%ds - Responder/Inveigh-style poisoning (CISA AA23-278A, "
+                 "AA23-349A; T1557.001)",
+                 responders[i], count, NAME_RES_FEED_WINDOW_S);
+
+        fire(ALERT_TYPE_NR_POISON, ALERT_SEV_WARN,
+             "NR_POISON", detail, key, responders[i], 0, now);
     }
 }
 

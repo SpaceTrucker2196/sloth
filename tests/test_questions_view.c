@@ -42,7 +42,7 @@ static void test_empty_state(void) {
     ASSERT_SCREEN_HAS("Is the sensor able to see what it must see?");
     /* The first row (Q1) is selected and its decision shown. */
     ASSERT_SCREEN_HAS(" Decision: Warn users off the network and find the transmitter.");
-    ASSERT_SCREEN_HAS(" Indicators: 17, not assessed");
+    ASSERT_SCREEN_HAS(" Indicators: 18, not assessed");
     ASSERT_SCREEN_LACKS("Findings:");
 }
 

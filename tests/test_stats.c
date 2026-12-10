@@ -344,7 +344,7 @@ static void test_gaps_short_screen_keeps_the_traffic(void) {
     int ob = 0, pa = 0, bl = 0;
     cov_live_counts(&ob, &pa, &bl);
     char want[160];
-    snprintf(want, sizeof(want), "  blind no_source 31, no_own_net 3, no_db 1, band 1"
+    snprintf(want, sizeof(want), "  blind no_source 32, no_own_net 3, no_db 1, band 1"
              "   partly hop %d", pa);
     ASSERT_SCREEN_HAS(want);
     ASSERT_SCREEN_HAS("(kinds and limits: --report)");

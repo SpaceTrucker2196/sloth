@@ -3,6 +3,7 @@ source_url: https://github.com/lgandx/Responder
 retrieved: 2026-12-02
 topics: [llmnr, nbt-ns, mdns, wpad, responder, inveigh, mitm6, name-resolution, poisoning, ntlm-relay, t1557-001]
 citation: Responder 3.2.2.0, Inveigh and mitm6 (source, READMEs); RFC 4795, 1001/1002, 6762; ATT&CK T1557.001; CISA AA23-349A
+alert_kinds: [ALERT_TYPE_NR_POISON]
 ---
 # Responder, Inveigh and mitm6: two rules for telling a poisoner from a host
 
@@ -213,16 +214,24 @@ UDP 5355 the same way (RFC 4795 §2.1 reuses the DNS wire shape).
 `pkt->src`, and each NB / A / AAAA address answer feeds
 `name_res_feed(sender_ip, name, now)` (`src/name_res_feed.c`), the
 process-wide instance of rule (a)'s own `name_res.c` table at the fixed
-window this note proposed, T = 900 s. Still nothing reads the count:
-no `ALERT_TYPE_NR_POISON`, no schema, no JSONL. One effect from above
-still applies unchanged for a future rule (b): an NB or mDNS address
-answer is written into the name tables and the DNS cache as received,
-so the responder's "known name" must still be read before the answer
-under test is recorded, or a poisoner names itself.
+window this note proposed, T = 900 s.
 
-Rule (a) needs nothing further. Rule (b) needs the DHCP host name or an
-earlier mDNS announcement for the responder, and a comparison that
-survives the differences in form.
+**Closed** (alert slice, 2026-12-10, daily triage): `ALERT_TYPE_NR_POISON`
+(`rule_nr_poison()`, `src/alerts/rules_wired.c`) fires WARN when
+`name_res_feed_count()` reaches N for a responder, N read from the
+`--tune nr.poison_n` registry entry (default `NAME_RES_POISON_N_DEFAULT`
+= 3) rather than hardcoded, since the owner's ruling below called N (and
+T) operator settings; T stays the fixed 900 s above. No schema or JSONL
+change — the alert rides the existing generic alert record. One effect
+from above still applies unchanged for a future rule (b): an NB or mDNS
+address answer is written into the name tables and the DNS cache as
+received, so the responder's "known name" must still be read before the
+answer under test is recorded, or a poisoner names itself.
+
+Rule (a) needed nothing further to fire. Rule (b) still needs the DHCP
+host name or an earlier mDNS announcement for the responder, and a
+comparison that survives the differences in form — not built in this
+slice.
 
 ## N and T, and where they come from
 

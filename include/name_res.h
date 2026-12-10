@@ -9,17 +9,16 @@
  * Fed from the capture path since the sender-IP-plumbing slice:
  * nbns_snoop, mdns_snoop and llmnr_snoop each call name_res_feed()
  * (name_res_feed.h, the one process-wide table) on a response that
- * resolves a name. Still no ALERT_TYPE_*, no schema, no JSONL, no
- * daemon switch and no view — nothing reads name_res_feed_count() yet,
- * so data flows in and nowhere out. The owner ruling 2026-11-28 that
- * started this module as "a pure module first with no alert kind"
- * still holds for the alert itself; this module remains the one piece
- * of the detector the owner has ruled on, 2026-12-02
- * (research/tools/responder.md): rule (a) fires, "one responder
- * answers N or more distinct names within T". Rule (b) (the answered
- * name differs from the responder's own known name) is a mark on top
- * of this, not built here — it needs the responder's own known name,
- * which this module does not read.
+ * resolves a name. Read since the alert slice (2026-12-10) by
+ * `rule_nr_poison()` (src/alerts/rules_wired.c), which fires
+ * `ALERT_TYPE_NR_POISON` WARN per the owner's 2026-12-02 ruling
+ * (research/tools/responder.md): rule (a), "one responder answers N
+ * or more distinct names within T", N operator-tunable
+ * (`--tune nr.poison_n`), T the fixed 900 s above. Still no schema and
+ * no JSONL change — the alert rides the existing generic alert
+ * record. Rule (b) (the answered name differs from the responder's
+ * own known name) is a mark on top of this, not built here — it needs
+ * the responder's own known name, which this module does not read.
  *
  * research/tools/responder.md is why the count is by *distinct folded
  * name*, not by raw answer count: RFC 1001 §15.1.1 lets one NetBIOS

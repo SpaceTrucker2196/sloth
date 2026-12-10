@@ -393,3 +393,11 @@ X(SENSOR_SOURCE_DOWN, "") /* own operational state (first exemption form) */
 /* a table evicting above suppress.evict_per_min, drops above suppress.drop_pct of received, or a channel silent suppress.silent_intervals intervals while its band is heard */
 X(SENSOR_SUPPRESSED, "") /* own operational state (first exemption form) */
 X(DHCP_OPT121_VPN_DECLOAK, "T1557") /* AiTM via DHCP Option 121 (RFC 3442), CVE-2024-3661 TunnelVision */
+/* #220, research/tools/responder.md rule (a), owner ruling 2026-12-02:
+ * one responder answers nr.poison_n (default 3) or more distinct
+ * LLMNR/NBT-NS/mDNS names within 900s — the shape Responder and
+ * Inveigh leave as shipped, which a real multi-name host does not
+ * reach. Rule (b) (the answered name differs from the responder's own
+ * known name) is a confidence mark on top of this per the same ruling
+ * and is not built yet. */
+X(NR_POISON, "T1557.001") /* AiTM: LLMNR/NBT-NS/mDNS poisoning and SMB relay, CISA AA23-278A/AA23-349A */

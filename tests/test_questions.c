@@ -632,7 +632,7 @@ static void test_report_not_assessed_with_a_finding(void) {
     ASSERT(contains(m, "The seven default questions, most urgent first."));
     ASSERT(contains(m, "### Q1 (priority 1): Is a device impersonating one of my networks?\n\n"
                        "**Finding**: 1 open finding (EVIL_TWIN); incident 00000000000000e1. "
-                       "Indicators: 17, not assessed. Decision: Warn users off the network "
+                       "Indicators: 18, not assessed. Decision: Warn users off the network "
                        "and find the transmitter.\n"));
     ASSERT(contains(m, "### Q3 (priority 1): Is a device collecting key material near my site?\n\n"
                        "**No finding**; coverage not assessed: no status sample has been "
@@ -651,7 +651,7 @@ static void test_report_not_assessed_with_a_finding(void) {
     const char *j = json();
     ASSERT(contains(j, "  \"questions\": {\"source\":\"defaults\",\"assessed\":false,"
                        "\"items\":[{\"qid\":\"Q1\",\"priority\":1,"));
-    ASSERT(contains(j, "\"status\":\"finding\",\"why\":\"\",\"kinds\":17,\"n_alerts\":1,"
+    ASSERT(contains(j, "\"status\":\"finding\",\"why\":\"\",\"kinds\":18,\"n_alerts\":1,"
                        "\"found\":\"EVIL_TWIN\",\"ids\":\"00000000000000e1\"}"));
     ASSERT(!contains(j, "\"observable\":0"));
     end();

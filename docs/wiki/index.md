@@ -70,7 +70,7 @@ below):
 
 ## Engines
 
-- [[alerts]] — alert engine internals and the <!-- count:rules -->102<!-- /count --> rules, and which daemon raises which (`sloth-wifi` <!-- count:rules-wifi -->97<!-- /count --> of the kinds, `sloth-rf` <!-- count:rules-rf -->6<!-- /count -->).
+- [[alerts]] — alert engine internals and the <!-- count:rules -->103<!-- /count --> rules, and which daemon raises which (`sloth-wifi` <!-- count:rules-wifi -->98<!-- /count --> of the kinds, `sloth-rf` <!-- count:rules-rf -->6<!-- /count -->).
 - [[alert-remediation]] — how to investigate and fix every alert type, each step grounded in the research corpus; shown on slothweb's alert detail page.
 - [Alert assessments](alert-assessments/README.md) — one cited research assessment per alert type (the types not yet assessed are listed on that page): what the rule checks (file:line), how its count accumulates, the evidence that proves or refutes a firing, benign causes, severity and false-positive judgements, a noise verdict against reference-host firing data, and a bibliography; the material for the alert detail page.
 - [[beacon-detection]] — periodicity detector for C2 / implants.

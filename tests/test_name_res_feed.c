@@ -1,3 +1,4 @@
+#include <string.h>
 #include "runner.h"
 #include "name_res_feed.h"
 
@@ -80,6 +81,58 @@ static void test_clear_drops_every_responder(void) {
     ASSERT_EQ(0, name_res_feed_count("10.0.0.5", 1000));
 }
 
+/* name_res_feed_responders() (#220 alert slice): the enumeration
+ * rule_nr_poison() reads to learn which addresses to re-check through
+ * name_res_feed_count(). */
+
+static int has_addr(char out[][NAME_RES_ADDR_MAX], int n, const char *addr) {
+    for (int i = 0; i < n; i++)
+        if (!strcmp(out[i], addr)) return 1;
+    return 0;
+}
+
+static void test_responders_lists_every_fed_address(void) {
+    name_res_feed_clear();
+    name_res_feed("10.0.0.5", "FILESERVER", 1000);
+    name_res_feed("10.0.0.9", "PRINTER", 1000);
+    char out[NAME_RES_MAX_RESPONDERS][NAME_RES_ADDR_MAX];
+    int n = name_res_feed_responders(out, NAME_RES_MAX_RESPONDERS);
+    ASSERT_EQ(2, n);
+    ASSERT(has_addr(out, n, "10.0.0.5"));
+    ASSERT(has_addr(out, n, "10.0.0.9"));
+}
+
+static void test_responders_with_no_feed_is_empty(void) {
+    name_res_feed_clear();
+    char out[NAME_RES_MAX_RESPONDERS][NAME_RES_ADDR_MAX];
+    ASSERT_EQ(0, name_res_feed_responders(out, NAME_RES_MAX_RESPONDERS));
+}
+
+/* An IPv6 responder is never fed (test_ipv6_responder_is_not_fed
+ * above), so it cannot appear here either; stated as its own
+ * assertion since the enumeration is a separate code path from
+ * name_res_feed_count(). */
+static void test_responders_excludes_a_dropped_ipv6_address(void) {
+    name_res_feed_clear();
+    name_res_feed("fe80::1", "FILESERVER", 1000);
+    char out[NAME_RES_MAX_RESPONDERS][NAME_RES_ADDR_MAX];
+    ASSERT_EQ(0, name_res_feed_responders(out, NAME_RES_MAX_RESPONDERS));
+}
+
+static void test_responders_caps_at_max(void) {
+    name_res_feed_clear();
+    name_res_feed("10.0.0.5", "FILESERVER", 1000);
+    name_res_feed("10.0.0.9", "PRINTER", 1000);
+    char out[1][NAME_RES_ADDR_MAX];
+    ASSERT_EQ(1, name_res_feed_responders(out, 1));
+}
+
+static void test_responders_rejects_bad_args(void) {
+    char out[NAME_RES_MAX_RESPONDERS][NAME_RES_ADDR_MAX];
+    ASSERT_EQ(0, name_res_feed_responders(NULL, NAME_RES_MAX_RESPONDERS));
+    ASSERT_EQ(0, name_res_feed_responders(out, 0));
+}
+
 void run_name_res_feed_tests(void) {
     TEST_SUITE("name_res_feed: the shared sink");
     RUN_TEST(test_feed_then_count_is_one);
@@ -91,4 +144,9 @@ void run_name_res_feed_tests(void) {
     RUN_TEST(test_null_or_empty_inputs_are_a_no_op);
     RUN_TEST(test_count_of_an_unknown_responder_is_zero);
     RUN_TEST(test_clear_drops_every_responder);
+    RUN_TEST(test_responders_lists_every_fed_address);
+    RUN_TEST(test_responders_with_no_feed_is_empty);
+    RUN_TEST(test_responders_excludes_a_dropped_ipv6_address);
+    RUN_TEST(test_responders_caps_at_max);
+    RUN_TEST(test_responders_rejects_bad_args);
 }

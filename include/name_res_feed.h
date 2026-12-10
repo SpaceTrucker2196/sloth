@@ -2,6 +2,7 @@
 #define NAME_RES_FEED_H
 
 #include <time.h>
+#include "name_res.h"   /* NAME_RES_ADDR_MAX, NAME_RES_MAX_NAMES, NAME_RES_MAX_RESPONDERS */
 
 /* The shared sink for #220's rule (a) counter (name_res.h/.c).
  *
@@ -14,9 +15,9 @@
  *
  * research/tools/responder.md's recommendation (owner ruling
  * 2026-12-02): rule (a) fires at N = 3 distinct names within T = 900 s.
- * Only the window is this module's: N is read where a count is
- * compared against it, which is not built yet (no ALERT_TYPE_* reads
- * name_res_feed_count() today — see name_res.h's own note).
+ * The window is fixed here; N is operator-tunable (`--tune
+ * nr.poison_n`, src/tune.c) and read by rule_nr_poison()
+ * (src/alerts/rules_wired.c), the alert this module now feeds.
  *
  * IPv4 only (owner ruling, name_res.h). A sender address with a ':' is
  * IPv6 and is dropped here rather than silently truncated into
@@ -25,15 +26,30 @@
 
 #define NAME_RES_FEED_WINDOW_S 900
 
+/* rule (a)'s N, before the operator moves it (src/tune.c "nr.poison_n").
+ * The research note's floor: RFC 4795's own example host answers for
+ * two names and a NetBIOS node for at least a unique name and usually
+ * a group name, so N below 3 fires on hosts the RFCs describe. */
+#define NAME_RES_POISON_N_DEFAULT 3
+
 /* Folds raw_name (name_res_fold) and records it for responder at now.
  * No-op if responder or raw_name is empty/NULL, or responder is an
  * IPv6 literal (contains ':'). Thread-safe. */
 void name_res_feed(const char *responder, const char *raw_name, time_t now);
 
 /* name_res_distinct_count() at the fixed window above. 0 if responder
- * has no row. Thread-safe. Exposed for the slice that reads rule (a)
- * from an alert rule; nothing calls it yet. */
+ * has no row. Thread-safe. Read by rule_nr_poison()
+ * (src/alerts/rules_wired.c) for every address name_res_feed_responders()
+ * lists. */
 int name_res_feed_count(const char *responder, time_t now);
+
+/* Copies up to max tracked responder addresses (NAME_RES_ADDR_MAX bytes
+ * each, NUL-terminated) into out[]. Returns the number written. The
+ * order is the table's own (insertion order modulo eviction) and is
+ * not meaningful on its own — rule_nr_poison() reads each one back
+ * through name_res_feed_count() to get its current windowed count.
+ * Thread-safe. */
+int name_res_feed_responders(char out[][NAME_RES_ADDR_MAX], int max);
 
 /* Resets all fed state (for testing). */
 void name_res_feed_clear(void);

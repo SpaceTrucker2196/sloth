@@ -17,8 +17,8 @@ It never injects a frame onto a network it monitors — the one absolute
 in `MISSION.md` §2; every other network-using behaviour is opt-in and
 announced. It reads `/proc`, `/sys`, netlink (rtnetlink / nl80211 / INET_DIAG) and a
 pcap stream, then surfaces what it sees through <!-- count:views -->38<!-- /count --> ncurses views
-(`VIEW_COUNT`; `sloth-wifi`'s, `sloth-rf` is headless), <!-- count:rules -->102<!-- /count --> alert rules (one per `ALERT_TYPE_*`;
-`sloth-wifi` raises <!-- count:rules-wifi -->97<!-- /count --> of the kinds, `sloth-rf` <!-- count:rules-rf -->6<!-- /count --> of them, `SENSOR_SOURCE_DOWN`
+(`VIEW_COUNT`; `sloth-wifi`'s, `sloth-rf` is headless), <!-- count:rules -->103<!-- /count --> alert rules (one per `ALERT_TYPE_*`;
+`sloth-wifi` raises <!-- count:rules-wifi -->98<!-- /count --> of the kinds, `sloth-rf` <!-- count:rules-rf -->6<!-- /count --> of them, `SENSOR_SOURCE_DOWN`
 both), an embedded
 threat-intel matcher whose shipped IOC list is **synthetic demo data**,
 optional per-alert pcap dumps, and an optional JSONL forensic log.
