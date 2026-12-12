@@ -261,6 +261,7 @@ void run_ssid_pattern_tests(void);        /* tests/test_ssid_pattern.c (#264) */
 void run_name_res_tests(void);            /* tests/test_name_res.c (#220) */
 void run_name_res_feed_tests(void);       /* tests/test_name_res_feed.c (#220) */
 void run_remote_id_tests(void);           /* tests/test_remote_id.c (#265) */
+void run_eap_tls_reassemble_tests(void);  /* tests/test_eap_tls_reassemble.c (#273) */
 void run_eapol_log_tests(void);
 void run_seqnum_track_tests(void);
 void run_assoc_track_tests(void);
@@ -506,6 +507,7 @@ int main(void) {
     run_name_res_tests();
     run_name_res_feed_tests();
     run_remote_id_tests();
+    run_eap_tls_reassemble_tests();
     run_eapol_log_tests();
     run_seqnum_track_tests();
     run_assoc_track_tests();

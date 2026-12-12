@@ -233,6 +233,7 @@ CORE_BASE_SRCS = \
        src/views/pnl.c       \
        src/eapol_log.c       \
        src/eap_parse.c       \
+       src/eap_tls_reassemble.c \
        src/eap_track.c       \
        src/views/eapol.c     \
        src/seqnum_track.c    \
