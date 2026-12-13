@@ -152,6 +152,10 @@
 #include "interference.h"
 #include "jsonl_chain.h"
 #include "site_db.h"
+#include "sys_status.h"
+#ifdef PLATFORM_LINUX
+#include "platform/linux_nvml.h"
+#endif
 
 static sloth_state_t g_state;
 /* Written from on_signal(), so the type is the one C99 7.14.1.1 allows a
@@ -371,6 +375,7 @@ static void print_usage(const char *argv0) {
             "       [--no-discovery] [--out-format FORMAT]\n"
             "       [--refresh-ms N] [--hop] [--cue] [--strict] [--allow-active]\n"
             "       [--bt-monitor] [--bt-capture PATH] [--ble-rotation-hints]\n"
+            "       [--gpu]\n"
             "       [--location LAT,LON[,ALT]] [--gps SPEC] [--gps-allow-remote]\n"
             "       [--gps-baud N]\n"
             "       [--user NAME] [--no-privdrop]\n"
@@ -707,6 +712,13 @@ static void print_usage(const char *argv0) {
             "                     device or person. Ignored, with a notice,\n"
             "                     without --bt-monitor or --bt-capture; silent\n"
             "                     on an HCI scan that filters duplicates.\n"
+            "  --gpu              off by default: load libnvidia-ml (NVML) at\n"
+            "                     start and add the NVIDIA GPUs' use, memory,\n"
+            "                     temperature and power to sys_status, one\n"
+            "                     sys_gpu record each, every minute. Read-only\n"
+            "                     queries; the one reading not from /proc or\n"
+            "                     /sys (owner ruling 2026-12-13). Without the\n"
+            "                     driver it says why and runs on without them.\n"
             "  --monitor-only     shorthand: restrict the data stream to the\n"
             "                     monitor-mode Wi-Fi interface sloth discovers\n"
             "                     at startup. Fail-closed: if no monitor\n"
@@ -1037,6 +1049,7 @@ int main(int argc, char **argv) {
     int         bt_monitor   = 0;        /* --bt-monitor (#144 slice 2) */
     const char *bt_capture   = NULL;     /* --bt-capture PATH (#144 slice 3) */
     int         ble_rotation_hints = 0;  /* --ble-rotation-hints (#156) */
+    int         gpu = 0;                 /* --gpu (owner ruling 2026-12-13) */
     /* --location, --gps, --gps-allow-remote, --gps-baud (2026-10-27).
      * The struct and what checks it are shared with sloth-rf (#213):
      * src/gnss_flags.h. The decoder flags are sloth-rf's alone since
@@ -1197,6 +1210,8 @@ int main(int argc, char **argv) {
             bt_capture = argv[++i];
         } else if (!strcmp(argv[i], "--ble-rotation-hints")) {
             ble_rotation_hints = 1;
+        } else if (!strcmp(argv[i], "--gpu")) {
+            gpu = 1;
         } else if (!strcmp(argv[i], "--location") && i + 1 < argc) {
             gnss_flags.location = argv[++i];
         } else if (!strcmp(argv[i], "--gps") && i + 1 < argc) {
@@ -1728,6 +1743,26 @@ int main(int argc, char **argv) {
                             "only: banded aggregates in sensor_health, "
                             "nothing per address exported; see "
                             "docs/wiki/ble.md)\n");
+    }
+    /* --gpu: before the privilege drop, which can take the GPU's
+     * device nodes away. Not under --preflight or --handoff, which
+     * start nothing. */
+    if (gpu && !offline_cmd) {
+#ifdef PLATFORM_LINUX
+        char why[160];
+        const sys_gpu_reader_t *rd = linux_nvml_open(NULL, why, sizeof(why));
+        if (rd) {
+            sys_status_set_gpu_reader(rd);
+            int n = rd->count();
+            fprintf(stderr, "sloth: --gpu: NVML loaded, %d GPU%s (read-only "
+                            "queries; sys_gpu records each minute)\n",
+                    n < 0 ? 0 : n, n == 1 ? "" : "s");
+        } else {
+            fprintf(stderr, "sloth: --gpu: no GPU figures: %s\n", why);
+        }
+#else
+        fprintf(stderr, "sloth: --gpu ignored: NVML is read on Linux only\n");
+#endif
     }
 
     /* socket_is_remote is only consulted when have_data_socket is set,

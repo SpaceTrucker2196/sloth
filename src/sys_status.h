@@ -151,6 +151,51 @@ typedef struct {
     uint64_t reconnects;
 } sys_source_t;
 
+/* ── The GPU (owner ruling 2026-12-13, "NVML, opt-in flag") ─────────
+ *
+ * The one reading that is not a file under /proc or /sys. The NVIDIA
+ * driver puts no use, memory or power figure in sysfs, so with --gpu
+ * (sloth-wifi only) the daemon loads libnvidia-ml at run time and asks
+ * it, once a sample, for read-only figures: use, memory, temperature,
+ * power and the power limit (src/platform/linux_nvml.c). That is the
+ * owner's exception to the rule above, and it is this narrow: no
+ * setter of NVML is named, nothing is written to the GPU, and without
+ * the flag the library is never loaded. The reader is registered as
+ * the capture side is: unregistered, sys_status carries no `gpus` and
+ * no `sys_gpu` record, so a host without the flag says nothing, not
+ * "no GPU".
+ *
+ * A figure the library does not give is absent, never zero; the name
+ * is the device's own string, cleaned as a sysfs one is. */
+#define SYS_MAX_GPU 4
+
+typedef struct {
+    char   name[64];
+    int    has_util;
+    int    util_pct, mem_util_pct;      /* 0..100 */
+    int    has_mem;
+    long long mem_total_mb, mem_used_mb;
+    int    has_temp;
+    int    temp_c;
+    int    has_power;
+    double power_w;
+    int    has_limit;
+    double power_limit_w;
+} sys_gpu_t;
+
+typedef struct {
+    /* How many GPUs, -1 when the reader cannot say just now. */
+    int (*count)(void);
+    /* GPU i's figures into out (zeroed by the caller); 0, or -1 when
+     * none could be read. */
+    int (*read)(int i, sys_gpu_t *out);
+} sys_gpu_reader_t;
+void sys_status_set_gpu_reader(const sys_gpu_reader_t *r);
+
+/* For a reader: a figure in range, else absent. Kept here so every
+ * reader bounds the same way. */
+void sys_gpu_bound(sys_gpu_t *g);
+
 typedef struct {
     int       valid;        /* a sample has been taken */
     uint32_t  seq;          /* the batch last written, 0 none yet */
@@ -184,6 +229,10 @@ typedef struct {
      * writes a batch at once, as a band getting worse does. */
     int       has_recall;
     beacon_recall_stat_t recall;
+    /* The GPUs (--gpu): gpu_on when a reader is registered; ngpu -1
+     * when it could not count them this sample. */
+    int       gpu_on, ngpu;
+    sys_gpu_t gpu[SYS_MAX_GPU];
 } sys_snapshot_t;
 
 /* The poll loop's hook (health stage, after the per-source polls so
@@ -255,6 +304,7 @@ void sys_status_capture_fill(const sloth_state_t *s, sys_source_t *src);
 /* src/sys_status_rf.c: the RF side's. */
 void sys_status_rf_fill(const sloth_state_t *s, sys_source_t *src,
                         uint64_t mono_ms);
+
 
 const sys_snapshot_t *sys_status_get(void);
 void sys_status_reset(void);

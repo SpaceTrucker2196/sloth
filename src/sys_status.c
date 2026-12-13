@@ -526,6 +526,48 @@ void sys_status_set_rf_side(sys_rf_fill_fn fill) {
     g_rf_side = fill;
 }
 
+/* The GPU reader (--gpu), likewise the binary's shape. */
+static const sys_gpu_reader_t *g_gpu;
+
+void sys_status_set_gpu_reader(const sys_gpu_reader_t *r) {
+    g_gpu = r;
+}
+
+void sys_gpu_bound(sys_gpu_t *x) {
+    if (!x) return;
+    if (x->has_util && (x->util_pct < 0 || x->util_pct > 100 ||
+                        x->mem_util_pct < 0 || x->mem_util_pct > 100))
+        x->has_util = 0;
+    /* 1 TiB of board memory is far past any card made. */
+    if (x->has_mem && (x->mem_total_mb <= 0 || x->mem_total_mb > 1048576 ||
+                       x->mem_used_mb < 0 || x->mem_used_mb > x->mem_total_mb))
+        x->has_mem = 0;
+    if (x->has_temp && (x->temp_c < -40 || x->temp_c > 150)) x->has_temp = 0;
+    if (x->has_power && !(x->power_w >= 0.0 && x->power_w <= 5000.0)) x->has_power = 0;
+    if (x->has_limit && !(x->power_limit_w > 0.0 && x->power_limit_w <= 5000.0))
+        x->has_limit = 0;
+    char clean[sizeof(x->name)];
+    x->name[sizeof(x->name) - 1] = '\0';
+    sys_clean_str(x->name, (int)strlen(x->name), clean, (int)sizeof(clean));
+    memcpy(x->name, clean, sizeof(clean));
+}
+
+static void sample_gpu(sys_snapshot_t *sn) {
+    sn->gpu_on = g_gpu != NULL;
+    sn->ngpu = 0;
+    if (!g_gpu) return;
+    int n = g_gpu->count ? g_gpu->count() : -1;
+    if (n < 0) { sn->ngpu = -1; return; }
+    if (n > SYS_MAX_GPU) n = SYS_MAX_GPU;
+    for (int i = 0; i < n; i++) {
+        sys_gpu_t *x = &sn->gpu[sn->ngpu];
+        memset(x, 0, sizeof(*x));
+        if (!g_gpu->read || g_gpu->read(i, x) != 0) continue;
+        sys_gpu_bound(x);
+        sn->ngpu++;
+    }
+}
+
 /* The "absent" values a zeroed struct does not have. Separate from the
  * reset so the first poll of a process does not clear the disk path
  * main() set before it. */
@@ -721,6 +763,7 @@ static void sample_system(void) {
     sn->npower = 0;
     sys_status_sample_host(sn);
     sample_power(sn);
+    sample_gpu(sn);
 
     /* The forgotten-BSSID memory is the monitor radio's; without a
      * capture side there is none to sample and the batch omits it. */
@@ -1256,11 +1299,35 @@ static void emit_batch(time_t wall, uint64_t now_ms) {
         f_int(&l, "beacon_recall_quiet", sn->recall.quiet);
         if (sn->recall.quiet) f_int(&l, "beacon_recall_quiet_s", sn->recall.quiet_s);
     }
+    /* JSONL 2.23.0: only with --gpu; absent when the reader could not
+     * count them this sample. */
+    if (sn->gpu_on && sn->ngpu >= 0) f_int(&l, "gpus", sn->ngpu);
     jsonl_emit_fields("sys_status", wall, l.f, l.n);
 
     for (int i = 0; i < sn->ntemp; i++)  emit_reading("temp", &sn->temp[i], wall);
     for (int i = 0; i < sn->nvolt; i++)  emit_reading("volt", &sn->volt[i], wall);
     for (int i = 0; i < sn->npower; i++) emit_reading("power", &sn->power[i], wall);
+    for (int i = 0; sn->gpu_on && i < sn->ngpu; i++) {
+        const sys_gpu_t *x = &sn->gpu[i];
+        char id[16];
+        snprintf(id, sizeof(id), "gpu%d", i);
+        fl_t r = { .n = 0 };
+        f_int(&r, "seq", sn->seq);
+        f_str(&r, "id", id);
+        f_str(&r, "name", x->name);
+        if (x->has_util) {
+            f_int(&r, "util_pct", x->util_pct);
+            f_int(&r, "mem_util_pct", x->mem_util_pct);
+        }
+        if (x->has_mem) {
+            f_int(&r, "mem_total_mb", x->mem_total_mb);
+            f_int(&r, "mem_used_mb", x->mem_used_mb);
+        }
+        if (x->has_temp) f_int(&r, "temp_c", x->temp_c);
+        if (x->has_power) f_fix(&r, "power_w", x->power_w, 1);
+        if (x->has_limit) f_fix(&r, "power_limit_w", x->power_limit_w, 1);
+        jsonl_emit_fields("sys_gpu", wall, r.f, r.n);
+    }
     for (int i = 0; i < SYS_SRC_COUNT; i++)
         if (sn->src[i].name) emit_source(i, wall, now_ms);
     for (int i = 0; i < sn->nhw; i++) {
