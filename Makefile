@@ -421,7 +421,8 @@ LINUX_PLATFORM_SRCS = src/platform/linux_parse.c   \
                       src/platform/linux_dhcp.c    \
                       src/platform/linux_tcpdiag.c \
                       src/platform/linux_neigh.c   \
-                      src/platform/linux_self.c
+                      src/platform/linux_self.c    \
+                      src/platform/linux_nvml.c
 LINUX_WIFI_SRCS     = src/platform/linux_wifi.c
 
 # probe.c exists only with WITH_PCAP: without it probe.h's inline stubs
@@ -481,6 +482,11 @@ ifeq ($(WITH_NCURSES),1)
 endif
 
 LDFLAGS += -lpthread -lm
+# dlopen() for --gpu's NVML reader (src/platform/linux_nvml.c); in libc
+# itself from glibc 2.34, a separate library before it.
+ifeq ($(UNAME),Linux)
+    LDFLAGS += -ldl
+endif
 
 ifeq ($(WITH_PCAP),1)
     CFLAGS  += -DWITH_PCAP

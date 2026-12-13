@@ -1484,6 +1484,131 @@ static void test_wifi_shape_has_no_rf_row(void) {
 }
 
 /* The contract page names the four records. */
+/* ── The GPU (--gpu; owner ruling 2026-12-13) ─────────────────────────
+ * A reader stands in for NVML here: the figures are written by hand,
+ * not read from any card. */
+static int g_gpu_n;
+static sys_gpu_t g_gpu_rows[3];
+static int fake_gpu_count(void) { return g_gpu_n; }
+static int fake_gpu_read(int i, sys_gpu_t *out) {
+    if (i < 0 || i >= 3) return -1;
+    *out = g_gpu_rows[i];
+    return 0;
+}
+static const sys_gpu_reader_t FAKE_GPU = { fake_gpu_count, fake_gpu_read };
+
+static void gpu_rows_reset(void) {
+    memset(g_gpu_rows, 0, sizeof(g_gpu_rows));
+    sys_gpu_t *a = &g_gpu_rows[0];
+    snprintf(a->name, sizeof(a->name), "Example GPU 3090");
+    a->has_util = 1;  a->util_pct = 37; a->mem_util_pct = 12;
+    a->has_mem = 1;   a->mem_total_mb = 24576; a->mem_used_mb = 9110;
+    a->has_temp = 1;  a->temp_c = 61;
+    a->has_power = 1; a->power_w = 118.3;
+    a->has_limit = 1; a->power_limit_w = 350.0;
+    /* A card that answers nothing but its name, and a name with a
+     * control byte in it. */
+    snprintf(g_gpu_rows[1].name, sizeof(g_gpu_rows[1].name), "Bad\x01Name");
+    g_gpu_n = 2;
+}
+
+static void test_gpu_records(void) {
+    TEST_STATE(s);
+    fresh(&s);
+    gpu_rows_reset();
+    sys_status_set_gpu_reader(&FAKE_GPU);
+    jl_open();
+    tick(&s, 0);
+    char *b = jl_read();
+    const char *l = line_of(b, "sys_status", NULL);
+    ASSERT(strstr(l, "\"beacon_recall_quiet\":0,\"gpus\":2}") != NULL);
+    ASSERT_EQ(count_of(b, "\"type\":\"sys_gpu\""), 2);
+    l = line_of(b, "sys_gpu", "\"id\":\"gpu0\"");
+    ASSERT(strstr(l, "\"seq\":1,\"id\":\"gpu0\",\"name\":\"Example GPU 3090\","
+                     "\"util_pct\":37,\"mem_util_pct\":12,\"mem_total_mb\":24576,"
+                     "\"mem_used_mb\":9110,\"temp_c\":61,\"power_w\":118.3,"
+                     "\"power_limit_w\":350.0}") != NULL);
+    /* Nothing measured is nothing written, never a zero; the name is
+     * cleaned as a sysfs string is. Seen red with the has_* tests in
+     * emit_batch() removed. */
+    l = line_of(b, "sys_gpu", "\"id\":\"gpu1\"");
+    ASSERT(strstr(l, "\"seq\":1,\"id\":\"gpu1\",\"name\":\"Bad?Name\"}") != NULL);
+    sys_status_set_gpu_reader(NULL);
+    done();
+}
+
+static void test_gpu_out_of_range_is_absent(void) {
+    sys_gpu_t x;
+    memset(&x, 0, sizeof(x));
+    x.has_util = 1;  x.util_pct = 101; x.mem_util_pct = 5;
+    x.has_mem = 1;   x.mem_total_mb = 1000; x.mem_used_mb = 1001;
+    x.has_temp = 1;  x.temp_c = 151;
+    x.has_power = 1; x.power_w = -1.0;
+    x.has_limit = 1; x.power_limit_w = 0.0;
+    sys_gpu_bound(&x);
+    ASSERT_EQ(x.has_util, 0);
+    ASSERT_EQ(x.has_mem, 0);
+    ASSERT_EQ(x.has_temp, 0);
+    ASSERT_EQ(x.has_power, 0);
+    ASSERT_EQ(x.has_limit, 0);
+    /* The edges themselves are in range. */
+    memset(&x, 0, sizeof(x));
+    x.has_util = 1;  x.util_pct = 100; x.mem_util_pct = 0;
+    x.has_mem = 1;   x.mem_total_mb = 1000; x.mem_used_mb = 1000;
+    x.has_temp = 1;  x.temp_c = -40;
+    x.has_power = 1; x.power_w = 0.0;
+    x.has_limit = 1; x.power_limit_w = 5000.0;
+    sys_gpu_bound(&x);
+    ASSERT_EQ(x.has_util + x.has_mem + x.has_temp + x.has_power + x.has_limit, 5);
+}
+
+static int fail_count(void) { return -1; }
+static const sys_gpu_reader_t FAIL_GPU = { fail_count, fake_gpu_read };
+
+/* Without --gpu the batch is the one it was (the bare-host test holds
+ * its last members); a reader that cannot count says no number, never
+ * 0. Seen red with `gpus` written unconditionally (here and in the
+ * bare-host test) and with the ngpu >= 0 test removed; the range test
+ * above with the temperature's bound removed. */
+static void test_gpu_off_and_uncounted(void) {
+    TEST_STATE(s);
+    fresh(&s);
+    sys_status_set_gpu_reader(NULL);
+    jl_open();
+    tick(&s, 0);
+    char *b = jl_read();
+    ASSERT(strstr(line_of(b, "sys_status", NULL), "\"gpus\"") == NULL);
+    ASSERT_EQ(count_of(b, "\"type\":\"sys_gpu\""), 0);
+    done();
+
+    fresh(&s);
+    sys_status_set_gpu_reader(&FAIL_GPU);
+    jl_open();
+    tick(&s, 0);
+    b = jl_read();
+    ASSERT(strstr(line_of(b, "sys_status", NULL), "\"gpus\"") == NULL);
+    ASSERT_EQ(count_of(b, "\"type\":\"sys_gpu\""), 0);
+    sys_status_set_gpu_reader(NULL);
+    done();
+}
+
+#ifdef PLATFORM_LINUX
+#include "platform/linux_nvml.h"
+/* The loader's refusals, the only part a host without the driver can
+ * run: a library that is not there, and one without NVML's symbols
+ * (libm). Each leaves no reader and says why. */
+static void test_nvml_refusals(void) {
+    char why[160];
+    why[0] = '\0';
+    ASSERT(linux_nvml_open("libsloth-no-such-nvml.so.1", why, sizeof(why)) == NULL);
+    ASSERT(why[0] != '\0');
+    why[0] = '\0';
+    ASSERT(linux_nvml_open("libm.so.6", why, sizeof(why)) == NULL);
+    ASSERT(strcmp(why, "nvmlInit_v2 not in the library") == 0);
+    linux_nvml_close();
+}
+#endif
+
 static void test_schema_doc_names_the_records(void) {
     FILE *fp = fopen("docs/wiki/jsonl-schema.md", "r");
     ASSERT(fp != NULL);
@@ -1496,6 +1621,7 @@ static void test_schema_doc_names_the_records(void) {
     ASSERT(strstr(doc, "### `sys_sensor`") != NULL);
     ASSERT(strstr(doc, "### `source_status`") != NULL);
     ASSERT(strstr(doc, "### `receiver_hw`") != NULL);
+    ASSERT(strstr(doc, "### `sys_gpu`") != NULL);
 }
 
 void run_sys_status_tests(void) {
@@ -1526,6 +1652,12 @@ void run_sys_status_tests(void) {
     RUN_TEST(test_source_ties);
     RUN_TEST(test_no_path_outside_proc_and_sys);
     RUN_TEST(test_cadence_is_a_minute_not_a_firehose);
+    RUN_TEST(test_gpu_records);
+    RUN_TEST(test_gpu_out_of_range_is_absent);
+    RUN_TEST(test_gpu_off_and_uncounted);
+#ifdef PLATFORM_LINUX
+    RUN_TEST(test_nvml_refusals);
+#endif
     RUN_TEST(test_band_change_writes_a_batch_at_once);
     RUN_TEST(test_flapping_band_is_bounded);
     RUN_TEST(test_source_change_is_one_row);
