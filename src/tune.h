@@ -235,6 +235,10 @@ typedef enum {
        LLMNR/NBT-NS/mDNS names one responder must answer within the
        (fixed) 900s window to raise NR_POISON. */
     TUNE_NR_POISON_N,
+    /* sloth#256 step 2 (--site-move-km): metres between the last
+       position before a session and the first one in it that open a
+       new site epoch. Owner ruling 2026-11-28: default 1 km. */
+    TUNE_SITE_MOVE_M,
     TUNE_COUNT
 } tune_id_t;
 

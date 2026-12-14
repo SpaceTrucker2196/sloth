@@ -11,12 +11,12 @@ intelligence — Citizen SIGINT (`MISSION.md` §1) — for Linux, in C99.
 It reads what is already on the wire and in the air (Wi-Fi, Bluetooth
 and BLE, ADS-B, APRS, rtl_433, GNSS, SDR sweeps, the host network),
 characterises the emitters, flags hostile or anomalous activity aimed
-at the operator's own networks, and surfaces it through <!-- count:views -->38<!-- /count --> views and <!-- count:rules -->104<!-- /count --> alert rules. Since the cutover
+at the operator's own networks, and surfaces it through <!-- count:views -->38<!-- /count --> views and <!-- count:rules -->105<!-- /count --> alert rules. Since the cutover
 (#216, [ADR 0010](adr/0010-wifi-rf-daemons.md)) the sensor is two
 daemons: **`sloth-wifi`** (IP, 802.11, BLE and every view; `sloth` is a
-symlink to it), which raises <!-- count:rules-wifi -->99<!-- /count --> of the alert kinds, and the
+symlink to it), which raises <!-- count:rules-wifi -->100<!-- /count --> of the alert kinds, and the
 headless **`sloth-rf`** (ADS-B, APRS, rtl_433, Victron, the GNSS
-records), which raises <!-- count:rules-rf -->6<!-- /count -->; one kind is both's. It never
+records), which raises <!-- count:rules-rf -->7<!-- /count -->; one kind is both's. It never
 injects a frame onto a network it monitors; everything else that uses
 the network is opt-in and announced (`MISSION.md` §2). This page is the one-screen map of everything it does; each row links to the
 page that covers it in full.
@@ -79,13 +79,13 @@ one binary had until #216 is gone.
 
 The **Dashboard** `[o]` tiles seven bands into one screen; see [[dashboard]].
 
-## What it decides (<!-- count:rules -->104<!-- /count --> alert rules)
+## What it decides (<!-- count:rules -->105<!-- /count --> alert rules)
 
-Which daemon decides what: `sloth-wifi` raises <!-- count:rules-wifi -->99<!-- /count --> of the kinds
+Which daemon decides what: `sloth-wifi` raises <!-- count:rules-wifi -->100<!-- /count --> of the kinds
 (everything from the capture, the monitor radio and BLE, the host's
 under-voltage, a source of its own going down, and the sensor losing
 what its sources still deliver); `sloth-rf` raises
-<!-- count:rules-rf -->6<!-- /count --> (the four `GNSS_*`, `ADSB_EMERGENCY`, and a source of its own
+<!-- count:rules-rf -->7<!-- /count --> (the four `GNSS_*`, `ADSB_EMERGENCY`, and a source of its own
 going down). The list and its numbers are one for both.
 
 One rule per `ALERT_TYPE_*`, each with a cited basis (a CVE, CERT

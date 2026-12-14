@@ -512,11 +512,12 @@ static int dc_table_rows(const char *path, const char *only_missing_from) {
 
 static void test_counts_say_which_binary(void) {
     ASSERT_EQ((int)VIEW_COUNT, 38);
-    ASSERT_EQ((int)ALERT_TYPE_COUNT, 104);
-    ASSERT_EQ(dc_wifi_kinds(), 99);
-    ASSERT_EQ(dc_rf_kinds(), 6);
-    /* The one kind both raise is why 98 + 6 is not 103. */
-    ASSERT_EQ(dc_wifi_kinds() + dc_rf_kinds(), (int)ALERT_TYPE_COUNT + 1);
+    ASSERT_EQ((int)ALERT_TYPE_COUNT, 105);
+    ASSERT_EQ(dc_wifi_kinds(), 100);
+    ASSERT_EQ(dc_rf_kinds(), 7);
+    /* The two kinds both raise (SENSOR_SOURCE_DOWN and, #256 step 2,
+     * SENSOR_RELOCATED) are why 100 + 7 is not 105. */
+    ASSERT_EQ(dc_wifi_kinds() + dc_rf_kinds(), (int)ALERT_TYPE_COUNT + 2);
 
     /* Every sloth-rf row is one kind, by name. */
     for (int i = 0; i < g_alert_table_rf.count; i++) {

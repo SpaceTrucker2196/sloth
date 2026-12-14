@@ -91,6 +91,17 @@ static int           g_rd_pending;
 static int      g_over_ceiling_reported;
 static sqlite3_int64 g_session_id;        /* current survey session (#56) */
 static time_t        g_prev_session_end;  /* when the last visit ended */
+static void site_move_judge(time_t ts, double lat, double lon);
+/* The move detector (#256 step 2): the sensor's last position before
+ * this session, from sensor_positions, and the one judgement made on
+ * this session's first position. */
+static struct {
+    int       have_prev, judged, pending;
+    double    prev[2], now_pos[2], km;
+    time_t    session_start;
+    long long epoch;              /* the epoch a move opened, until taken */
+    double    epoch_km;
+} g_move;
 static uint32_t      g_cov_written;       /* coverage interval last written (#242) */
 static time_t        g_ph_drained;        /* probe counter last drained (v23) */
 static void db_probe_hist_flush(void);
@@ -1657,6 +1668,7 @@ int db_open(const char *path) {
     g_rd_cursor  = 0;
     g_rd_pending = 0;
     g_session_id = 0;
+    memset(&g_move, 0, sizeof(g_move));
     g_over_ceiling_reported = 0;
     g_inc_pend_n = 0;
     postrack_set_sink(1);   /* --gps samples now have somewhere to go */
@@ -2444,6 +2456,7 @@ static void write_positions(void) {
             if (sv[i].sats > 0) sqlite3_bind_int(st, 7, sv[i].sats);
             if (sv[i].hdop > 0) sqlite3_bind_double(st, 8, sv[i].hdop);
             step_reset(ST_SENSOR_POS);
+            site_move_judge(sv[i].ts, sv[i].lat, sv[i].lon);
         }
     }
 }
@@ -3485,20 +3498,28 @@ void db_site_sync(const char *label, time_t now) {
     if (!db_is_open() || !label || !label[0]) return;
     sqlite3_stmt *q = NULL;
     long long id = 0;
-    int has_label = 0, same = 0;
+    int has_label = 0, same = 0, as_before = 0;
     if (sqlite3_prepare_v2(g_db,
-            "SELECT id, label FROM sites WHERE ended IS NULL"
+            "SELECT id, label, (SELECT p.label FROM sites p WHERE"
+            " p.ended = sites.started AND p.id <> sites.id"
+            " ORDER BY p.started DESC, p.id DESC LIMIT 1)"
+            " FROM sites WHERE ended IS NULL"
             " ORDER BY started DESC, id DESC LIMIT 1", -1, &q, NULL)
             != SQLITE_OK) { db_fail("site read"); return; }
     if (sqlite3_step(q) == SQLITE_ROW) {
         id = sqlite3_column_int64(q, 0);
         const unsigned char *l = sqlite3_column_text(q, 1);
+        const unsigned char *p = sqlite3_column_text(q, 2);
         has_label = l && l[0];
         same = has_label && !strcmp((const char *)l, label);
+        as_before = !has_label && p && !strcmp((const char *)p, label);
     }
     sqlite3_finalize(q);
-    /* No epoch yet: db_session_begin() opens the first. */
-    if (id == 0 || same) return;
+    /* No epoch yet: db_session_begin() opens the first. An unnamed
+     * epoch the move detector opened (#256 step 2) does not take the
+     * label of the epoch it ended: the same --site-label after a move
+     * is the unit file's, not a name for the new place. */
+    if (id == 0 || same || as_before) return;
     if (has_label) {
         site_open(label, now, "label");
         fprintf(stderr, "sloth: site epoch: --site-label changed; a new"
@@ -3575,24 +3596,20 @@ static int site_label_ok(const char *l) {
     return 1;
 }
 
-int db_site_epoch(const char *path, time_t when, const char *label,
-                  char *err, size_t errsz) {
-#define SE_FAIL(...) do { snprintf(err, errsz, __VA_ARGS__); return -1; } while (0)
-    if (!err || !errsz) return -1;
-    err[0] = '\0';
-    if (g_db) SE_FAIL("runs as its own command, not in a running sensor");
-    if (!path || !path[0]) SE_FAIL("no database (--db)");
-    if (!site_label_ok(label))
-        SE_FAIL("the label is 1 to 64 printable characters");
-    if (when <= 0 || when > sloth_wall())
-        SE_FAIL("the start is a past time");
-    if (!db_open(path)) SE_FAIL("could not open %s", path);
-    int rc = -1;
+/* One epoch from `when`, placed among the ones the file has, in one
+ * BEGIN IMMEDIATE transaction on the open connection: --site-epoch's
+ * offline run and the move detector's (#256 step 2) are the same
+ * operation. `label` NULL is an unnamed epoch; `pos` the epoch's
+ * position or NULL. 0, 1 when an epoch already starts at `when` (the
+ * file unchanged), -1 with the reason in err. */
+static int site_epoch_tx(time_t when, const char *label, const char *how,
+                         const double *pos, long long *new_id,
+                         char *err, size_t errsz) {
     long long cut = 0, id = 0;
+    int rc = -1;
     sqlite3_stmt *st = NULL;
     if (!exec("BEGIN IMMEDIATE", "site epoch begin")) {
         snprintf(err, errsz, "the database is busy");
-        db_close();
         return -1;
     }
 #define SE_STEP(sql, bindings) do { \
@@ -3604,7 +3621,6 @@ int db_site_epoch(const char *path, time_t when, const char *label,
         st = NULL; \
         if (rc_ != SQLITE_DONE) goto bad; \
     } while (0)
-    if (scalar("SELECT COUNT(*) FROM sites") < 0) goto bad;
     {
         sqlite3_stmt *q = NULL;
         if (sqlite3_prepare_v2(g_db, "SELECT COUNT(*), COALESCE((SELECT id"
@@ -3621,16 +3637,24 @@ int db_site_epoch(const char *path, time_t when, const char *label,
         if (dup != 0) {
             snprintf(err, errsz, dup > 0 ? "an epoch already starts then"
                                          : "could not read the epochs");
+            rc = dup > 0 ? 1 : -1;
             goto out;
         }
     }
     SE_STEP("UPDATE sites SET ended = ?1 WHERE id = ?2",
             (sqlite3_bind_int64(st, 1, (sqlite3_int64)when),
              sqlite3_bind_int64(st, 2, cut)));
-    SE_STEP("INSERT INTO sites (label, started, ended, how) VALUES (?2, ?1,"
-            " (SELECT MIN(started) FROM sites WHERE started > ?1), 'operator')",
+    SE_STEP("INSERT INTO sites (label, started, ended, how, lat, lon)"
+            " VALUES (?2, ?1, (SELECT MIN(started) FROM sites WHERE"
+            " started > ?1), ?3, ?4, ?5)",
             (sqlite3_bind_int64(st, 1, (sqlite3_int64)when),
-             bind_txt(st, 2, label)));
+             label && *label ? bind_txt(st, 2, label)
+                             : (void)sqlite3_bind_null(st, 2),
+             bind_txt(st, 3, how),
+             pos ? (void)sqlite3_bind_double(st, 4, pos[0])
+                 : (void)sqlite3_bind_null(st, 4),
+             pos ? (void)sqlite3_bind_double(st, 5, pos[1])
+                 : (void)sqlite3_bind_null(st, 5)));
     id = sqlite3_last_insert_rowid(g_db);
     for (size_t i = 0; i < sizeof(SITE_EPOCH_SQL) / sizeof(SITE_EPOCH_SQL[0]); i++)
         SE_STEP(SITE_EPOCH_SQL[i],
@@ -3638,17 +3662,32 @@ int db_site_epoch(const char *path, time_t when, const char *label,
                  sqlite3_bind_int64(st, 2, id),
                  sqlite3_bind_int64(st, 3, cut)));
     if (!exec("COMMIT", "site epoch commit")) goto bad;
-    rc = 0;
-    goto done;
+    if (new_id) *new_id = id;
+    return 0;
 bad:
     sqlite3_finalize(st);
     snprintf(err, errsz, "%s", sqlite3_errmsg(g_db));
 out:
     sqlite3_exec(g_db, "ROLLBACK", NULL, NULL, NULL);
-done:
-    db_close();
     return rc;
 #undef SE_STEP
+}
+
+int db_site_epoch(const char *path, time_t when, const char *label,
+                  char *err, size_t errsz) {
+#define SE_FAIL(...) do { snprintf(err, errsz, __VA_ARGS__); return -1; } while (0)
+    if (!err || !errsz) return -1;
+    err[0] = '\0';
+    if (g_db) SE_FAIL("runs as its own command, not in a running sensor");
+    if (!path || !path[0]) SE_FAIL("no database (--db)");
+    if (!site_label_ok(label))
+        SE_FAIL("the label is 1 to 64 printable characters");
+    if (when <= 0 || when > sloth_wall())
+        SE_FAIL("the start is a past time");
+    if (!db_open(path)) SE_FAIL("could not open %s", path);
+    int rc = site_epoch_tx(when, label, "operator", NULL, NULL, err, errsz);
+    db_close();
+    return rc == 0 ? 0 : -1;
 #undef SE_FAIL
 }
 
@@ -3682,6 +3721,69 @@ void db_session_begin(const char *site_label, time_t now) {
     if (sqlite3_step(st) != SQLITE_DONE) db_fail("session begin");
     sqlite3_finalize(st);
     g_session_id = sqlite3_last_insert_rowid(g_db);
+
+    /* The last position of an earlier session: what this session's
+     * first position is judged against (#256 step 2). */
+    memset(&g_move, 0, sizeof(g_move));
+    g_move.session_start = now;
+    q = NULL;
+    if (sqlite3_prepare_v2(g_db,
+            "SELECT lat, lon FROM sensor_positions WHERE last_seen < ?1"
+            " ORDER BY last_seen DESC LIMIT 1", -1, &q, NULL) == SQLITE_OK) {
+        sqlite3_bind_int64(q, 1, (sqlite3_int64)now);
+        if (sqlite3_step(q) == SQLITE_ROW) {
+            g_move.prev[0] = sqlite3_column_double(q, 0);
+            g_move.prev[1] = sqlite3_column_double(q, 1);
+            g_move.have_prev = 1;
+        }
+        sqlite3_finalize(q);
+    }
+}
+
+/* The first sensor position this session (write_positions(), inside the
+ * tick's transaction): judged once against the last one before it. A
+ * move past site.move_m is left pending; the epoch is opened after the
+ * tick commits, in a transaction of its own (db_site_move_flush()). */
+static void site_move_judge(time_t ts, double lat, double lon) {
+    if (g_move.judged || ts < g_move.session_start) return;
+    g_move.judged = 1;
+    long limit_m = tune_val(TUNE_SITE_MOVE_M);
+    if (!g_move.have_prev || limit_m <= 0) return;
+    double d = gps_distance_m(g_move.prev[0], g_move.prev[1], lat, lon);
+    if (!(d > (double)limit_m)) return;
+    g_move.pending = 1;
+    g_move.now_pos[0] = lat;
+    g_move.now_pos[1] = lon;
+    g_move.km = d / 1000.0;
+}
+
+static void db_site_move_flush(void) {
+    if (!g_move.pending || !db_is_open()) return;
+    g_move.pending = 0;
+    char err[160] = "";
+    long long id = 0;
+    /* The move happened between the sessions: the new epoch starts
+     * where this session did, unnamed until a --site-label names it. */
+    int rc = site_epoch_tx(g_move.session_start, NULL, "move", g_move.now_pos,
+                           &id, err, sizeof(err));
+    if (rc == 0) {
+        g_move.epoch = id;
+        g_move.epoch_km = g_move.km;
+        fprintf(stderr, "sloth: site epoch: the sensor moved %.1f km since"
+                " the last session; a new epoch starts at %ld\n",
+                g_move.km, (long)g_move.session_start);
+    } else if (rc < 0) {
+        fprintf(stderr, "sloth: site epoch: a move of %.1f km was not"
+                " recorded: %s\n", g_move.km, err);
+    }
+}
+
+int db_site_moved(double *km, long long *epoch) {
+    if (!g_move.epoch) return 0;
+    if (km) *km = g_move.epoch_km;
+    if (epoch) *epoch = g_move.epoch;
+    g_move.epoch = 0;
+    return 1;
 }
 
 void db_session_end(time_t now) {
@@ -3921,6 +4023,7 @@ void db_tick(const sloth_state_t *s, time_t now) {
 
     /* After COMMIT: the query must see this tick's rows. */
     refresh_akm_regressions();
+    db_site_move_flush();
 
     /* Hourly, after the write so a maintenance stall never delays the
      * observation it was triggered by. A random-purge pass that

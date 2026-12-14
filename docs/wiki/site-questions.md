@@ -138,6 +138,7 @@ Q7 is priority 1 because every other answer depends on it: a `no_finding` from a
 | `SENSOR_SOURCE_DOWN` | Q7 |  |
 | `SENSOR_SUPPRESSED` | Q7 |  |
 | `SSID_WATCH` | — | the owner's own watch for a network name: its question is the owner's, not a default one |
+| `SENSOR_RELOCATED` | — | the sensor's own move between sessions: a new site epoch, not a finding about the site |
 
 ## 3. The judgement behind the table
 

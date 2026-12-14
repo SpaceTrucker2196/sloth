@@ -79,14 +79,14 @@ static void put_pi_alarm(const char *v) {
     fake_sys_put("/sys/class/hwmon/hwmon1/in0_lcrit_alarm", v);
 }
 
-/* The RF table is exactly these six, in this order. Spelled out, not
+/* The RF table is exactly these seven, in this order. Spelled out, not
  * derived: the list IS the table, and a diff to it is a change someone
  * has to mean. */
 static void test_rf_table_rows_and_order(void) {
     static const char *const want[] = {
         "rule_gnss_jamming", "rule_gnss_time_jump", "rule_gnss_position_jump",
         "rule_gnss_spoof_suspect", "rule_adsb_emergency",
-        "rule_sensor_source_down",
+        "rule_sensor_source_down", "rule_sensor_relocated",
     };
     int n = (int)(sizeof(want) / sizeof(want[0]));
     ASSERT_EQ(g_alert_table_rf.count, n);
@@ -98,6 +98,7 @@ static void test_rf_table_rows_and_order(void) {
     ASSERT(g_alert_table_rf.rules[0].fn == rule_gnss_jamming);
     ASSERT(g_alert_table_rf.rules[4].fn == rule_adsb_emergency);
     ASSERT(g_alert_table_rf.rules[5].fn == rule_sensor_source_down);
+    ASSERT(g_alert_table_rf.rules[6].fn == rule_sensor_relocated);
 }
 
 /* The two tables against each other since the cutover (#216). Until
@@ -105,7 +106,9 @@ static void test_rf_table_rows_and_order(void) {
  * rules and ADSB_EMERGENCY are in sloth-rf's only - not a row of
  * sloth-wifi's by name or by function - and the single row both run is
  * rule_sensor_source_down, with one body, which judges whichever source
- * rows its daemon reports.
+ * rows its daemon reports. Since #256 step 2 a second row is shared,
+ * rule_sensor_relocated: each daemon reports the epoch its own file
+ * opened.
  *
  * Seen red (2026-11-15) with R(rule_gnss_jamming) and then
  * R(rule_adsb_emergency) put back in src/alerts/rules_table.c: the
@@ -133,15 +136,16 @@ static void test_gnss_and_adsb_rules_are_the_rf_tables_alone(void) {
         int at = row_of(&g_alert_table_wifi, g_alert_table_rf.rules[i].name);
         if (at < 0) continue;
         shared++;
-        ASSERT_STR(g_alert_table_rf.rules[i].name, "rule_sensor_source_down");
+        ASSERT(strcmp(g_alert_table_rf.rules[i].name, "rule_sensor_source_down") == 0
+               || strcmp(g_alert_table_rf.rules[i].name, "rule_sensor_relocated") == 0);
         ASSERT(g_alert_table_wifi.rules[at].fn == g_alert_table_rf.rules[i].fn);
     }
-    ASSERT_EQ(shared, 1);
+    ASSERT_EQ(shared, 2);
     /* 93 rows before the cutover, less these five, and
      * rule_sensor_suppressed (#242 item 4),
-     * rule_dhcp_opt121_vpn_decloak (#263), rule_nr_poison (#220) and
-     * rule_ssid_watch (#264). */
-    ASSERT_EQ(g_alert_table_wifi.count, 92);
+     * rule_dhcp_opt121_vpn_decloak (#263), rule_nr_poison (#220),
+     * rule_ssid_watch (#264) and rule_sensor_relocated (#256 step 2). */
+    ASSERT_EQ(g_alert_table_wifi.count, 93);
     /* Neither table drops the other's history. */
     for (int i = 0; i < g_alert_table_wifi.forget_count; i++)
         ASSERT(g_alert_table_wifi.forget[i] != rules_gnss_forget &&

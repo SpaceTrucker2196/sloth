@@ -23,7 +23,11 @@ int cov_daemon_raises(cov_daemon_t d, alert_type_t t) {
     const cov_inputs_t *in = cov_inputs(t);
     if (!in) return 0;
     int rf_input = in->input == COV_IN_GNSS || in->input == COV_IN_ADSB;
-    if (d == COV_DAEMON_RF) return rf_input || t == ALERT_TYPE_SENSOR_SOURCE_DOWN;
+    /* SENSOR_SOURCE_DOWN and SENSOR_RELOCATED (#256 step 2) are both
+     * daemons': each reports its own sources and its own file's move. */
+    if (t == ALERT_TYPE_SENSOR_SOURCE_DOWN || t == ALERT_TYPE_SENSOR_RELOCATED)
+        return 1;
+    if (d == COV_DAEMON_RF) return rf_input;
     return !rf_input;
 }
 

@@ -32,6 +32,7 @@
 #include "cov_interval.h"
 #include "rule_coverage.h"
 #include "tune.h"
+#include "db.h"
 
 typedef struct {
     int      open;              /* this rule holds an incident open */
@@ -221,6 +222,38 @@ void rule_sensor_source_down(const sloth_state_t *s, time_t now) {
              "SENSOR_SOURCE_DOWN", msg, key, NULL, 0, now);
         h->open = 1;
     }
+}
+
+/* ── SENSOR_RELOCATED ────────────────────────────────────────────────
+ *
+ * sloth#256 step 2 (owner rulings 2026-11-28 and 2026-12-14). With --gps
+ * and --db, each daemon holds the first position its session writes
+ * against the last one its own file has from before the session; past
+ * site.move_m, src/db.c opens a new site epoch from the session's start
+ * ('move'). This rule reports that, once per epoch, LOW: it is a fact
+ * about the sensor, the baselines of the old site no longer apply, and
+ * no adversary is in it. The detail has the distance and the epoch's id
+ * and never a position: sites.lat/lon are personal (owner ruling
+ * 2026-11-28) and stay in the file. One-shot; the engine's quiet period
+ * closes it. */
+void rule_sensor_relocated(const sloth_state_t *s, time_t now) {
+    (void)s;
+    double km = 0.0;
+    long long epoch = 0;
+    if (!db_site_moved(&km, &epoch)) return;
+    char key[48];
+    akey_t ak;
+    akey_begin(&ak, key, sizeof(key), "relocated");
+    akey_u(&ak, (unsigned)epoch);
+    if (!akey_end(&ak)[0]) return;
+    const long limit_m = tune_val(TUNE_SITE_MOVE_M);
+    char msg[ALERT_DETAIL_LEN];
+    snprintf(msg, sizeof(msg),
+             "the sensor moved %.1f km since its last session (site.move_m"
+             " %ld m); site epoch %lld starts at this session's start",
+             km, limit_m, epoch);
+    fire(ALERT_TYPE_SENSOR_RELOCATED, ALERT_SEV_LOW, "SENSOR_RELOCATED",
+         msg, key, NULL, 0, now);
 }
 
 /* ── SENSOR_SUPPRESSED ───────────────────────────────────────────────

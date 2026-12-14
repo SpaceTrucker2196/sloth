@@ -24,6 +24,11 @@
  * range. */
 int daemon_flag_tune(const char *arg);
 
+/* --site-move-km KM (#256 step 2): site.move_m from a decimal km, 0 to
+ * 20000; 0 turns the move check off. `arg` as --tune's. 2 on a missing
+ * or bad value. */
+int daemon_flag_site_move_km(const char *arg);
+
 /* --value-period KIND=SECS (#245). `arg` as --tune's. 2 on a missing
  * value, an unknown kind, or SECS not in 1..30 days. */
 int daemon_flag_value_period(const char *arg);

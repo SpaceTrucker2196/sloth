@@ -36,6 +36,7 @@
 #include "alert_lifecycle.h"
 #include "questions.h"
 #include "probe_hist.h"
+#include "daemon_start.h"
 
 /* The current schema version as meta stores it: every "migrates to
  * current" test pins this, not a literal, so a bump moves one line. */
@@ -5513,6 +5514,197 @@ static void test_site_epoch_ignores_a_session_name(void) {
     unlink(db_path);
 }
 
+/* ── The move detector (#256 step 2) ──────────────────────────── */
+
+/* One session at a place: a fix at `t + 10`, written as the session's
+ * first sensor position. The daemon's restart between sessions is
+ * db_close(), postrack_clear() and db_open(), as main() does it. */
+static void move_session(const char *label, time_t t, double lat, double lon,
+                         sloth_state_t *s) {
+    db_close();
+    postrack_clear();
+    ASSERT_EQ(db_open(db_path), 1);
+    db_site_sync(label, t);
+    db_session_begin(label, t);
+    gpsd_msg_t m;
+    memset(&m, 0, sizeof(m));
+    m.cls = GPSD_CLS_TPV; m.mode = 3;
+    m.has_lat = m.has_lon = m.has_eph = 1;
+    m.lat = lat; m.lon = lon; m.eph = 5;
+    gps_location_feed_gpsd(&m, t + 10);
+    postrack_tick(s, t + 10);
+    db_tick(s, t + 10);
+}
+
+static int relocated_alerts(const sloth_state_t *s, char *detail, size_t n) {
+    int c = 0;
+    for (int i = 0; i < s->alert_count; i++) {
+        if (s->alerts[i].type != ALERT_TYPE_SENSOR_RELOCATED) continue;
+        c++;
+        if (detail) snprintf(detail, n, "%s", s->alerts[i].detail);
+    }
+    return c;
+}
+
+/* The sensor moved 2.2 km between two sessions with the same
+ * --site-label: an epoch opens from the second session's start, how
+ * 'move', with the new position and no label; the second session is in
+ * it, the first stays in the old one; db_site_moved() answers once, and
+ * SENSOR_RELOCATED fires once, LOW, keyed by the epoch, with no
+ * position in its detail. The unit file's label does not name the new
+ * epoch at the next start. Seen red with site_move_judge()'s call
+ * removed from write_positions() (one epoch), with db_site_move_flush()
+ * removed from db_tick() (no epoch, no alert), and with the
+ * db_site_sync() "as_before" test removed (the move epoch took
+ * 'Site A'). */
+TEST_STATE(g_mv);
+static void test_site_move_opens_an_epoch(void) {
+    fresh_db();
+    tune_reset();
+    gps_location_set_gps("gpsd:127.0.0.1:2947");
+    memset(&g_mv, 0, sizeof(g_mv));
+    const time_t t0 = 1700000000, t1 = 1700086400;
+    move_session("Site A", t0, 48.5, 11.25, &g_mv);
+    double km = 0;
+    long long ep = 0;
+    ASSERT_EQ(db_site_moved(&km, &ep), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sensor_positions"), 1);
+    db_session_end(t0 + 100);
+
+    /* 0.02 degrees of latitude is 2.22 km. */
+    move_session("Site A", t1, 48.52, 11.25, &g_mv);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 2);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites WHERE label='Site A' AND"
+                    " started=1700000000 AND ended=1700086400"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites WHERE how='move' AND"
+                    " label IS NULL AND started=1700086400 AND ended IS NULL"
+                    " AND CAST(ROUND(lat*100) AS INTEGER)=4852"
+                    " AND CAST(ROUND(lon*100) AS INTEGER)=1125"), 1);
+    long long mv = q_int("SELECT id FROM sites WHERE how='move'");
+    ASSERT_EQ(db_site_current(), mv);
+    char sql[256];
+    snprintf(sql, sizeof(sql), "SELECT (SELECT COUNT(*) FROM sessions WHERE"
+             " started=1700086400 AND site_id=%lld) * 10 + (SELECT COUNT(*)"
+             " FROM sessions WHERE started=1700000000 AND site_id<>%lld)",
+             mv, mv);
+    ASSERT_EQ(q_int(sql), 11);
+
+    alerts_clear();
+    alerts_update(&g_mv);
+    char detail[ALERT_DETAIL_LEN] = "";
+    ASSERT_EQ(relocated_alerts(&g_mv, detail, sizeof(detail)), 1);
+    ASSERT(strstr(detail, "moved 2.2 km") != NULL);
+    ASSERT(strstr(detail, "site.move_m 1000 m") != NULL);
+    ASSERT(strstr(detail, "48.") == NULL);
+    ASSERT(strstr(detail, "11.2") == NULL);
+    for (int i = 0; i < g_mv.alert_count; i++) {
+        if (g_mv.alerts[i].type != ALERT_TYPE_SENSOR_RELOCATED) continue;
+        char want[32];
+        snprintf(want, sizeof(want), "relocated:%lld", mv);
+        ASSERT_STR(g_mv.alerts[i].key, want);
+        ASSERT_EQ((int)g_mv.alerts[i].sev, (int)ALERT_SEV_LOW);
+    }
+    /* Once: the accessor is spent, and the next tick adds nothing. */
+    ASSERT_EQ(db_site_moved(&km, &ep), 0);
+    alerts_update(&g_mv);
+    ASSERT_EQ(relocated_alerts(&g_mv, NULL, 0), 1);
+
+    /* The next start with the unit file's label: the epoch stays
+     * unnamed, and no new one opens at the same place. */
+    db_session_end(t1 + 100);
+    move_session("Site A", t1 + 1000, 48.5201, 11.25, &g_mv);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 2);
+    ASSERT_EQ(q_int("SELECT label IS NULL FROM sites WHERE how='move'"), 1);
+    ASSERT_EQ(db_site_moved(&km, &ep), 0);
+    /* A new label names it. */
+    db_session_end(t1 + 1100);
+    move_session("Site B", t1 + 2000, 48.5201, 11.25, &g_mv);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 2);
+    ASSERT_EQ(q_int("SELECT label='Site B' FROM sites WHERE how='move'"), 1);
+
+    alerts_clear();
+    gps_location_reset();
+    db_close();
+    postrack_clear();
+    unlink(db_path);
+}
+
+/* What opens no epoch: a move of 0.9 km under the 1 km default; a file
+ * with no position from before the session; site.move_m 0; and a
+ * second position later in the session, however far, since the
+ * judgement is made once, on the first. Seen red with the judged-once
+ * test removed from site_move_judge() (the far second fix opened one),
+ * and with the "limit_m <= 0" test removed (the knob at 0 opened one). */
+static void test_site_move_opens_nothing_else(void) {
+    fresh_db();
+    tune_reset();
+    gps_location_set_gps("gpsd:127.0.0.1:2947");
+    memset(&g_mv, 0, sizeof(g_mv));
+    const time_t t0 = 1700000000;
+    double km = 0;
+    long long ep = 0;
+    /* No earlier position. */
+    move_session(NULL, t0, 48.5, 11.25, &g_mv);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 1);
+    db_session_end(t0 + 100);
+    /* 0.9 km from the last position: under the limit. */
+    move_session(NULL, t0 + 1000, 48.5081, 11.25, &g_mv);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 1);
+    ASSERT_EQ(db_site_moved(&km, &ep), 0);
+    /* Later in the same session, 11 km from the last position before
+     * it: not judged. The sampler writes a moved sensor at once. */
+    gpsd_msg_t m;
+    memset(&m, 0, sizeof(m));
+    m.cls = GPSD_CLS_TPV; m.mode = 3;
+    m.has_lat = m.has_lon = m.has_eph = 1;
+    m.lat = 48.6; m.lon = 11.25; m.eph = 5;
+    gps_location_feed_gpsd(&m, t0 + 1060);
+    postrack_tick(&g_mv, t0 + 1060);
+    db_tick(&g_mv, t0 + 1060);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sensor_positions"), 3);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 1);
+    db_session_end(t0 + 1100);
+    /* The knob at 0: off, whatever the distance. */
+    ASSERT_EQ(daemon_flag_site_move_km("0"), 0);
+    ASSERT_EQ(tune_val(TUNE_SITE_MOVE_M), 0);
+    move_session(NULL, t0 + 2000, 40.0, 11.25, &g_mv);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 1);
+    ASSERT_EQ(db_site_moved(&km, &ep), 0);
+    db_session_end(t0 + 2100);
+    /* And a smaller threshold catches what 1 km did not. */
+    ASSERT_EQ(daemon_flag_site_move_km("0.5"), 0);
+    ASSERT_EQ(tune_val(TUNE_SITE_MOVE_M), 500);
+    move_session(NULL, t0 + 3000, 40.008, 11.25, &g_mv);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 2);
+    ASSERT_EQ(db_site_moved(&km, &ep), 1);
+    ASSERT(km > 0.85 && km < 0.95);
+
+    tune_reset();
+    gps_location_reset();
+    db_close();
+    postrack_clear();
+    unlink(db_path);
+}
+
+/* --site-move-km's parse: km to metres, and the refusals. */
+static void test_site_move_km_flag(void) {
+    tune_reset();
+    ASSERT_EQ(daemon_flag_site_move_km("2.5"), 0);
+    ASSERT_EQ(tune_val(TUNE_SITE_MOVE_M), 2500);
+    ASSERT_EQ(daemon_flag_site_move_km(NULL), 2);
+    ASSERT_EQ(daemon_flag_site_move_km(""), 2);
+    ASSERT_EQ(daemon_flag_site_move_km("-1"), 2);
+    ASSERT_EQ(daemon_flag_site_move_km("1km"), 2);
+    ASSERT_EQ(daemon_flag_site_move_km("nan"), 2);
+    ASSERT_EQ(daemon_flag_site_move_km("20001"), 2);
+    ASSERT_EQ(tune_val(TUNE_SITE_MOVE_M), 2500);
+    ASSERT_EQ(daemon_flag_site_move_km("20000"), 0);
+    ASSERT_EQ(tune_val(TUNE_SITE_MOVE_M), 20000000);
+    tune_reset();
+    ASSERT_EQ(tune_val(TUNE_SITE_MOVE_M), 1000);
+}
+
 /* --site-epoch on a migrated file, the field case: one label at both
  * sites, the move known only to the operator. Two epochs are declared;
  * every session, alert and incident lands in the one its start falls
@@ -7456,6 +7648,9 @@ void run_db_tests(void) {
     RUN_TEST(test_v24_migration_failure_leaves_file_unchanged);
     RUN_TEST(test_site_epochs_follow_the_label);
     RUN_TEST(test_site_epoch_ignores_a_session_name);
+    RUN_TEST(test_site_move_opens_an_epoch);
+    RUN_TEST(test_site_move_opens_nothing_else);
+    RUN_TEST(test_site_move_km_flag);
     RUN_TEST(test_site_epoch_places_history);
     RUN_TEST(test_probe_history_rows);
     RUN_TEST(test_probe_history_ages_with_observations);
