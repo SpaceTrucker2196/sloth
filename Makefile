@@ -228,6 +228,7 @@ CORE_BASE_SRCS = \
        src/name_res.c        \
        src/name_res_feed.c   \
        src/ssid_pattern.c    \
+       src/ssid_watch.c      \
        src/remote_id.c       \
        src/probe_hist.c      \
        src/views/pnl.c       \

@@ -115,6 +115,7 @@
 #include "alert_pcap.h"
 #include "data_socket.h"
 #include "ownership.h"
+#include "ssid_watch.h"
 #include "inventory.h"
 #include "transit.h"
 #include "rf_quality.h"
@@ -388,6 +389,7 @@ static void print_usage(const char *argv0) {
             "       [--snapshot-out FILE] [--baseline-in FILE] [--site-label TEXT]\n"
             "       [--report-interval SECS] [--report-history]\n"
             "       [--my-ssid SSID] [--my-bssid BSSID]\n"
+            "       [--ssid-patterns FILE]\n"
             "       [--inventory FILE] [--site TEXT]\n"
             "       [--known-mac MAC] [--known-macs FILE]\n"
             "       [--headless] [--no-color] [--version] [--print-schema]\n"
@@ -918,6 +920,16 @@ static void print_usage(const char *argv0) {
             "                     escalate WARN -> CRIT, and a designated\n"
             "                     BSSID is never named the impostor half of an\n"
             "                     evil-twin pair.\n"
+            "  --ssid-patterns FILE\n"
+            "                     watch for Wi-Fi names of your choice (#264):\n"
+            "                     up to 8 lines, each a pattern and, after a\n"
+            "                     TAB, an optional label. Plain text matches\n"
+            "                     a prefix; * is any run and ? one character,\n"
+            "                     and then the whole name must match. A\n"
+            "                     beaconing match raises SSID_WATCH with the\n"
+            "                     name heard and the label. The file must be\n"
+            "                     yours or root's, mode 600; an error names\n"
+            "                     the line, never its text.\n"
             "  --inventory FILE   load the approved-inventory JSON: which\n"
             "                     BSSIDs are authorised for which SSID (#89).\n"
             "                     The only evil-twin trust input that does not\n"
@@ -1394,6 +1406,22 @@ int main(int argc, char **argv) {
             if (!ownership_add_ssid(argv[++i])) return 2;
         } else if (!strcmp(argv[i], "--my-bssid") && i + 1 < argc) {
             if (!ownership_add_bssid(argv[++i])) return 2;
+        } else if (!strcmp(argv[i], "--ssid-patterns") && i + 1 < argc) {
+            /* Hard failure, and no text of the file in the message: a
+             * pattern says what its owner is looking for (#264). */
+            int pat_line = 0;
+            ssidpat_err_t pat_err = SSIDPAT_OK;
+            const char *pat_path = argv[++i];
+            ssidwatch_err_t we = ssid_watch_load(pat_path, &pat_line, &pat_err);
+            if (we != SSIDWATCH_OK) {
+                if (pat_line > 0)
+                    fprintf(stderr, "sloth: --ssid-patterns %s: line %d: %s\n",
+                            pat_path, pat_line, ssid_watch_strerror(we, pat_err));
+                else
+                    fprintf(stderr, "sloth: --ssid-patterns %s: %s\n",
+                            pat_path, ssid_watch_strerror(we, pat_err));
+                return 2;
+            }
         } else if (!strcmp(argv[i], "--inventory") && i + 1 < argc) {
             /* Hard failure, like --known-macs. An operator who believes
              * their APs are approved while the file silently failed to

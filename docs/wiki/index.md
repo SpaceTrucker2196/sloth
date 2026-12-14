@@ -70,7 +70,7 @@ below):
 
 ## Engines
 
-- [[alerts]] — alert engine internals and the <!-- count:rules -->103<!-- /count --> rules, and which daemon raises which (`sloth-wifi` <!-- count:rules-wifi -->98<!-- /count --> of the kinds, `sloth-rf` <!-- count:rules-rf -->6<!-- /count -->).
+- [[alerts]] — alert engine internals and the <!-- count:rules -->104<!-- /count --> rules, and which daemon raises which (`sloth-wifi` <!-- count:rules-wifi -->99<!-- /count --> of the kinds, `sloth-rf` <!-- count:rules-rf -->6<!-- /count -->).
 - [[alert-remediation]] — how to investigate and fix every alert type, each step grounded in the research corpus; shown on slothweb's alert detail page.
 - [Alert assessments](alert-assessments/README.md) — one cited research assessment per alert type (the types not yet assessed are listed on that page): what the rule checks (file:line), how its count accumulates, the evidence that proves or refutes a firing, benign causes, severity and false-positive judgements, a noise verdict against reference-host firing data, and a bibliography; the material for the alert detail page.
 - [[beacon-detection]] — periodicity detector for C2 / implants.
@@ -116,7 +116,7 @@ below):
 - [[ubertooth]] — the over-the-air Bluetooth source: `--bt-capture` reading an Ubertooth's pcap file or FIFO, the allowed and forbidden tools and flags, jam mode and DISABLE_TX firmware (#144 slice 3).
 - [[mac-randomisation]] — the 802.11 seqnum deanonymisation primitive.
 - [[probe-features]] — the per-burst probe-request feature record (#229 slice A1): element extractor with its cited mask list, burst aggregator, directed SSIDs as keyed digests, pair distances in one band only, the three cannot-link rules; tested and fuzzed, called by nothing, no switch and no log (2026-11-28).
-- [[ssid-patterns]] — owner-defined SSID patterns (#264): the pattern language, its limits and the matcher; tested, called by nothing, no switch and no alert kind yet
+- [[ssid-patterns]] — owner-defined SSID patterns (#264): the pattern language, the `--ssid-patterns` file, the `SSID_WATCH` alert and what never leaves the sensor
 - [[remote-id]] — drone Remote ID decoders (#265 slice 1): Basic ID, Location and System messages from BLE service data 0xFFFA and the beacon vendor element, each field with its public source; tested, a fuzz target written, called by nothing (2026-12-01).
 - [[eap-tls-reassembly]] — TLS-record reassembly across fragmented EAP-TLS/TTLS/PEAP packets (#273 week 1): the flight model (RFC 5216 §3.1's S/M flags), the bounded `(station, bssid)` session table and its least-recently-fed eviction; tested and fuzzed, called by nothing (2026-12-12).
 - [[x509-leaf-decode]] — leaf-only X.509 certificate decode (#273 week 1, second module): a hand-rolled bounds-checked DER reader, no recursion; issuer/subject commonName, subjectAltName dNSName entries, serial number, validity dates, byte-for-byte self-signed check; tested, mutation-proven and fuzzed (the fuzzer's first run found a real "failure leaves `*out` non-zero" bug, since fixed), called by nothing (2026-12-13).

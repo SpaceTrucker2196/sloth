@@ -2515,3 +2515,50 @@ void rule_karma_probe_forge(const sloth_state_t *s, time_t now) {
                 "KARMA_PROBE_FORGE", detail, key, NULL, 0, now);
     }
 }
+
+/* ── SSID_WATCH (#264) ───────────────────────────────────────
+ *
+ * The owner's own watch list (--ssid-patterns, src/ssid_watch.h): a
+ * beaconing network whose name matches one of at most 8 patterns. It
+ * reports that a named network is on the air, which is the owner's
+ * question and no adversary's technique; the basis is the SSID element
+ * itself (IEEE 802.11-2020 9.4.2.2, research/ieee/802.11-2020-9.4.2.2-ssid.md).
+ *
+ * No hotspot guardrail and no own-network exception: the owner wrote
+ * the pattern, so a match is what was asked for, whatever the network.
+ * The detail carries the heard SSID and the pattern's label (owner
+ * ruling 2026-12-14), never the pattern's text. The kind is withheld
+ * from the fleet by sloth-mesh's allow-list: a label is personal.
+ *
+ * The include is here, not at the top: the assessments cite this
+ * file's rule functions by line, and a line added above them moves
+ * every one (agents/AGENTS.md, "Assessments cite rule_file lines").
+ */
+#include "ssid_watch.h"
+
+void rule_ssid_watch(const sloth_state_t *s, time_t now) {
+    const ssidpat_list_t *l = ssid_watch_list();
+    if (l->n == 0) return;
+    for (int i = 0; i < s->beacon_count; i++) {
+        const beacon_ap_t *a = &s->beacon_aps[i];
+        size_t len = strnlen(a->ssid, sizeof(a->ssid));
+        int row = ssidpat_find(l, (const uint8_t *)a->ssid, len);
+        if (row < 0) continue;
+
+        char bssid_str[20];
+        mac_to_str(a->bssid, bssid_str, sizeof(bssid_str));
+        const char *label = l->row[row].label;
+        const char *sep = label[0] ? ": " : "";
+
+        char key[ALERT_KEY_LEN];
+        char detail[ALERT_DETAIL_LEN];
+        /* Per BSSID: a watched network that stays in range is one alert
+         * with a rising count. */
+        snprintf(key, sizeof(key), "ssidwatch:%s", bssid_str);
+        snprintf(detail, sizeof(detail),
+                 "watched SSID %.32s BSSID %s ch %d matches pattern %d%s%.24s",
+                 a->ssid, bssid_str, a->channel, row + 1, sep, label);
+        fire(ALERT_TYPE_SSID_WATCH, ALERT_SEV_WARN,
+             "SSID_WATCH", detail, key, NULL, 0, now);
+    }
+}

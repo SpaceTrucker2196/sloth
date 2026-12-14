@@ -239,7 +239,21 @@ static void test_module_performs_no_output(void) {
         ASSERT_EQ(file_names(src, no[i]), 0);
 }
 
-static int dir_hits(const char *d, int *own) {
+/* The files that may name the module, now that it is wired (#264,
+ * owner ruling 2026-12-14): the watch list, its rule and the flag. A
+ * pattern is personal, so a new caller is a privacy decision; it is
+ * added here on purpose or the suite fails. */
+static int may_name(const char *path) {
+    static const char *const ok[] = { "src/ssid_pattern.c", "src/ssid_pattern.h",
+                                      "src/ssid_watch.c", "src/ssid_watch.h",
+                                      "src/alerts/rules_twin.c", "src/alerts/rules.h",
+                                      "src/alerts/rules_table.c", "src/main.c" };
+    for (size_t i = 0; i < sizeof(ok) / sizeof(ok[0]); i++)
+        if (!strcmp(path, ok[i])) return 1;
+    return 0;
+}
+
+static int dir_hits(const char *d, int *allowed) {
     DIR *dir = opendir(d);
     struct dirent *de;
     int hits = 0;
@@ -250,22 +264,21 @@ static int dir_hits(const char *d, int *own) {
         if (n < 3 || (strcmp(de->d_name + n - 2, ".c") &&
                       strcmp(de->d_name + n - 2, ".h"))) continue;
         snprintf(path, sizeof(path), "%s/%s", d, de->d_name);
-        if (strncmp(de->d_name, "ssid_pattern.", 13) == 0) { ++*own; continue; }
-        hits += file_names(path, "ssidpat_") || file_names(path, "ssid_pattern");
+        if (!(file_names(path, "ssidpat_") || file_names(path, "ssid_pattern") ||
+              file_names(path, "ssid_watch"))) continue;
+        if (may_name(path)) ++*allowed; else hits++;
     }
     closedir(dir);
     return hits;
 }
 
-/* The slice that wires the module removes this, after the owner has
- * ruled on where a match may be stored and shown. */
-static void test_nothing_calls_the_module(void) {
+static void test_only_the_watch_calls_the_module(void) {
     static const char *const dirs[] = { "include", "src", "src/capture", "src/rf",
                                         "src/platform", "src/alerts", "src/views" };
-    int own = 0;
+    int allowed = 0;
     for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
-        ASSERT_EQ(dir_hits(dirs[i], &own), 0);
-    ASSERT_EQ(own, 2);
+        ASSERT_EQ(dir_hits(dirs[i], &allowed), 0);
+    ASSERT_EQ(allowed, 8);
 }
 
 void run_ssid_pattern_tests(void) {
@@ -283,5 +296,5 @@ void run_ssid_pattern_tests(void) {
     RUN_TEST(test_hostile_input_is_bounded);
     RUN_TEST(test_agrees_with_a_naive_matcher);
     RUN_TEST(test_module_performs_no_output);
-    RUN_TEST(test_nothing_calls_the_module);
+    RUN_TEST(test_only_the_watch_calls_the_module);
 }

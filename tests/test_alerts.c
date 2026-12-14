@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <time.h>
+#include "ssid_watch.h"
 #include "attack_hw.h"
 #include "runner.h"
 #include "tui.h"
@@ -10500,6 +10501,93 @@ static void test_open_setup_ap_fires_once_per_bssid(void) {
     ASSERT_EQ(seen, 1);
 }
 
+/* ── SSID_WATCH: the owner's own patterns (#264) ───────────
+ *
+ * Hand-built beacon_ap rows and a list set through ssid_watch_set();
+ * every name is invented. */
+
+static void watch_list(const char *p1, const char *l1, const char *p2) {
+    ssidpat_list_t l;
+    memset(&l, 0, sizeof(l));
+    if (p1) ssidpat_add(&l, p1, l1);
+    if (p2) ssidpat_add(&l, p2, NULL);
+    ssid_watch_set(&l);
+}
+
+static void test_ssid_watch_fires_with_ssid_and_label(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t b[6] = {0x02,0x0a,0x0b,0x0c,0x0d,0x21};
+    uint8_t c[6] = {0x02,0x0a,0x0b,0x0c,0x0d,0x22};
+    uint8_t d[6] = {0x02,0x0a,0x0b,0x0c,0x0d,0x23};
+    watch_list("Heron", "the van", "*Marsh*");
+    add_beacon(&s, "Heron-5G", b, "WPA2");
+    add_beacon(&s, "Old Marsh Road", c, "OPEN");
+    add_beacon(&s, "heron-5G", d, "WPA2");          /* case counts */
+    alerts_update(&s);
+    alerts_update(&s);
+    int n = 0, i = -1, j = -1;
+    for (int k = 0; k < s.alert_count; k++) {
+        if (s.alerts[k].type != ALERT_TYPE_SSID_WATCH) continue;
+        n++;
+        if (!strcmp(s.alerts[k].key, "ssidwatch:02:0a:0b:0c:0d:21")) i = k;
+        if (!strcmp(s.alerts[k].key, "ssidwatch:02:0a:0b:0c:0d:22")) j = k;
+    }
+    ASSERT_EQ(n, 2);                                 /* one a BSSID, not one a poll */
+    ASSERT(i >= 0);
+    ASSERT(j >= 0);
+    if (i >= 0) {
+        ASSERT_EQ((int)s.alerts[i].sev, (int)ALERT_SEV_WARN);
+        ASSERT_EQ(s.alerts[i].count, 2);
+        ASSERT(strcmp(s.alerts[i].detail,
+                      "watched SSID Heron-5G BSSID 02:0a:0b:0c:0d:21 ch 6 "
+                      "matches pattern 1: the van") == 0);
+    }
+    if (j >= 0)                                      /* no label: none shown */
+        ASSERT(strcmp(s.alerts[j].detail,
+                      "watched SSID Old Marsh Road BSSID 02:0a:0b:0c:0d:22 ch 6 "
+                      "matches pattern 2") == 0);
+    ssid_watch_set(NULL);
+}
+
+/* The pattern is personal and the SSID is public: the alert holds the
+ * SSID heard, never the pattern's text. */
+static void test_ssid_watch_never_carries_the_pattern_text(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t b[6] = {0x02,0x0a,0x0b,0x0c,0x0d,0x24};
+    watch_list("Zq?x*V7", NULL, NULL);
+    add_beacon(&s, "Zq9x-lab-V7", b, "WPA2");
+    alerts_update(&s);
+    int i = find_alert(&s, ALERT_TYPE_SSID_WATCH);
+    ASSERT(i >= 0);
+    if (i >= 0) {
+        ASSERT(strstr(s.alerts[i].detail, "Zq9x-lab-V7") != NULL);
+        ASSERT(strstr(s.alerts[i].detail, "Zq?x") == NULL);
+        ASSERT(strstr(s.alerts[i].key, "Zq") == NULL);
+    }
+    ssid_watch_set(NULL);
+}
+
+static void test_ssid_watch_quiet_without_a_list_or_a_match(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t b[6] = {0x02,0x0a,0x0b,0x0c,0x0d,0x25};
+    uint8_t h[6] = {0x02,0x0a,0x0b,0x0c,0x0d,0x26};
+    add_beacon(&s, "Heron-5G", b, "WPA2");
+    add_beacon(&s, "", h, "WPA2");                   /* hidden */
+    ssid_watch_set(NULL);
+    alerts_update(&s);
+    ASSERT(find_alert(&s, ALERT_TYPE_SSID_WATCH) < 0);
+    watch_list("Marsh", NULL, "*Lake*");
+    alerts_update(&s);
+    ASSERT(find_alert(&s, ALERT_TYPE_SSID_WATCH) < 0);
+    watch_list("Heron", NULL, NULL);                 /* the control: it can fire */
+    alerts_update(&s);
+    ASSERT(find_alert(&s, ALERT_TYPE_SSID_WATCH) >= 0);
+    ssid_watch_set(NULL);
+}
+
 /* ── Camera setup-mode SoftAP by SSID (#106 slice 2) ──────
  *
  * Hand-built beacon_ap rows, no pcap fixtures (agents/AGENTS.md).
@@ -14612,6 +14700,9 @@ void run_alerts_tests(void) {
     RUN_TEST(test_open_setup_ap_quiet_on_empty_ssid);
     RUN_TEST(test_open_setup_ap_quiet_on_ordinary_open_ssid);
     RUN_TEST(test_open_setup_ap_fires_once_per_bssid);
+    RUN_TEST(test_ssid_watch_fires_with_ssid_and_label);
+    RUN_TEST(test_ssid_watch_never_carries_the_pattern_text);
+    RUN_TEST(test_ssid_watch_quiet_without_a_list_or_a_match);
     RUN_TEST(test_cam_setup_ssid_fires);
     RUN_TEST(test_cam_setup_ssid_covers_the_pattern_table);
     RUN_TEST(test_cam_setup_ssid_fires_when_encrypted);

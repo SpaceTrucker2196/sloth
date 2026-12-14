@@ -177,6 +177,7 @@ void rule_pmkid_harvest(const sloth_state_t *s, time_t now);
 void rule_handshake_harvest(const sloth_state_t *s, time_t now);
 void rule_open_setup_ap(const sloth_state_t *s, time_t now);
 void rule_cam_setup_ssid(const sloth_state_t *s, time_t now);
+void rule_ssid_watch(const sloth_state_t *s, time_t now);   /* #264 */
 void rule_evil_twin(const sloth_state_t *s, time_t now);
 void rule_ssid_confusion(const sloth_state_t *s, time_t now);
 void rule_evil_twin_proximity(const sloth_state_t *s, time_t now);
