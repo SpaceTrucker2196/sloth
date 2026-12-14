@@ -2199,7 +2199,7 @@ Sources: `docs/wiki/alerts.md`, `docs/wiki/jsonl-schema.md`
 
 **Vendor fix:** not applicable; this is the sensor's own position.
 
-Sources: `docs/wiki/sqlite-schema.md`, `docs/wiki/cli-reference.md`
+Sources: `docs/wiki/alerts.md`
 
 
 ## `SENSOR_SUPPRESSED`
