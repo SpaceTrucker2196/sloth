@@ -68,6 +68,20 @@ int eap_type_is_tls_based(int type);
 int tls_scan_handshake(const uint8_t *data, int len,
                        int *saw_server_hello, int *saw_certificate);
 
+/* Finds a Certificate handshake message in `data` (same one-record scan
+ * as tls_scan_handshake()) and returns 1 with der / der_len pointing at
+ * the first (leaf) certificate's raw DER bytes -- into the caller's
+ * buffer, valid only as long as it is. Returns 0, leaving der / der_len
+ * untouched, when no Certificate message is found, or when one is found
+ * but its length, its certificate_list, or its first entry does not fit
+ * entirely inside the record actually supplied (a chain big enough to
+ * split the handshake message itself across TLS records is not
+ * reassembled here, and is never read as a shorter, wrong cert). A
+ * sibling decoder reads TBSCertificate fields out of the bytes this
+ * returns. */
+int tls_extract_leaf_cert(const uint8_t *data, int len,
+                          const uint8_t **der, int *der_len);
+
 /* Parse an EAP packet starting at its Code byte. Returns 1 on success
  * (out populated), 0 if too short or malformed. */
 int eap_parse(const uint8_t *p, int len, eap_info_t *out);

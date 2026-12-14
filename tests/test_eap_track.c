@@ -112,6 +112,182 @@ static int tls_record(uint8_t *b, const uint8_t *hs_types, int n) {
     return o;
 }
 
+/* One TLS Handshake record whose body is a ServerHello (4-byte dummy
+ * body, same shape as tls_record()'s) followed by one Certificate
+ * message (handshake type 11) carrying `n_certs` chained entries. */
+static int tls_cert_record(uint8_t *b, int with_server_hello,
+                           const uint8_t *const *certs,
+                           const int *cert_lens, int n_certs) {
+    int list_len = 0;
+    for (int i = 0; i < n_certs; i++) list_len += 3 + cert_lens[i];
+    int cert_hs_body = 3 + list_len;
+    int sh_block      = with_server_hello ? 4 + 4 : 0;   /* hs hdr + body */
+    int body          = sh_block + 4 + cert_hs_body;
+
+    int o = 0;
+    b[o++] = 22; b[o++] = 0x03; b[o++] = 0x03;
+    b[o++] = (uint8_t)(body >> 8); b[o++] = (uint8_t)(body & 0xff);
+    if (with_server_hello) {
+        b[o++] = 2; b[o++] = 0x00; b[o++] = 0x00; b[o++] = 0x04;
+        b[o++] = 0xaa; b[o++] = 0xbb; b[o++] = 0xcc; b[o++] = 0xdd;
+    }
+    b[o++] = 11;   /* Certificate */
+    b[o++] = (uint8_t)(cert_hs_body >> 16);
+    b[o++] = (uint8_t)(cert_hs_body >> 8);
+    b[o++] = (uint8_t)(cert_hs_body & 0xff);
+    b[o++] = (uint8_t)(list_len >> 16);
+    b[o++] = (uint8_t)(list_len >> 8);
+    b[o++] = (uint8_t)(list_len & 0xff);
+    for (int i = 0; i < n_certs; i++) {
+        int cl = cert_lens[i];
+        b[o++] = (uint8_t)(cl >> 16);
+        b[o++] = (uint8_t)(cl >> 8);
+        b[o++] = (uint8_t)(cl & 0xff);
+        memcpy(b + o, certs[i], (size_t)cl);
+        o += cl;
+    }
+    return o;
+}
+
+/* Same record shape, but the handshake-length, certificate_list-length
+ * and leaf-entry-length fields are each given explicitly rather than
+ * derived from what is actually written -- for exercising the three
+ * bounds checks with a field that lies about the bytes present. */
+static int tls_cert_record_raw(uint8_t *b, int hlen_field,
+                               int list_len_field, int cert_len_field,
+                               const uint8_t *cert, int cert_bytes_n) {
+    int written      = 3 + 3 + cert_bytes_n;   /* list_len + entry hdr + cert */
+    int body         = 4 + written;
+    int o = 0;
+    b[o++] = 22; b[o++] = 0x03; b[o++] = 0x03;
+    b[o++] = (uint8_t)(body >> 8); b[o++] = (uint8_t)(body & 0xff);
+    b[o++] = 11;
+    b[o++] = (uint8_t)(hlen_field >> 16);
+    b[o++] = (uint8_t)(hlen_field >> 8);
+    b[o++] = (uint8_t)(hlen_field & 0xff);
+    b[o++] = (uint8_t)(list_len_field >> 16);
+    b[o++] = (uint8_t)(list_len_field >> 8);
+    b[o++] = (uint8_t)(list_len_field & 0xff);
+    b[o++] = (uint8_t)(cert_len_field >> 16);
+    b[o++] = (uint8_t)(cert_len_field >> 8);
+    b[o++] = (uint8_t)(cert_len_field & 0xff);
+    memcpy(b + o, cert, (size_t)cert_bytes_n);
+    o += cert_bytes_n;
+    return o;
+}
+
+static void test_leaf_cert_extracted_from_single_entry_list(void) {
+    static const uint8_t CERT[] = { 0xaa, 0xbb, 0xcc, 0xdd, 0xee };
+    const uint8_t *certs[1] = { CERT };
+    int lens[1] = { (int)sizeof CERT };
+    uint8_t rec[64];
+    int n = tls_cert_record(rec, 0, certs, lens, 1);
+
+    const uint8_t *der = NULL; int der_len = -1;
+    ASSERT_EQ(tls_extract_leaf_cert(rec, n, &der, &der_len), 1);
+    ASSERT_EQ(der_len, (int)sizeof CERT);
+    ASSERT_EQ(memcmp(der, CERT, sizeof CERT), 0);
+}
+
+static void test_leaf_cert_is_first_of_a_chain(void) {
+    static const uint8_t LEAF[] = { 0xaa, 0xbb, 0xcc, 0xdd, 0xee };
+    static const uint8_t INTERMEDIATE[] = { 0x11, 0x22, 0x33, 0x44 };
+    const uint8_t *certs[2] = { LEAF, INTERMEDIATE };
+    int lens[2] = { (int)sizeof LEAF, (int)sizeof INTERMEDIATE };
+    uint8_t rec[64];
+    int n = tls_cert_record(rec, 0, certs, lens, 2);
+
+    const uint8_t *der = NULL; int der_len = -1;
+    ASSERT_EQ(tls_extract_leaf_cert(rec, n, &der, &der_len), 1);
+    ASSERT_EQ(der_len, (int)sizeof LEAF);
+    ASSERT_EQ(memcmp(der, LEAF, sizeof LEAF), 0);
+}
+
+static void test_leaf_cert_found_after_a_server_hello(void) {
+    static const uint8_t CERT[] = { 0x01, 0x02, 0x03 };
+    const uint8_t *certs[1] = { CERT };
+    int lens[1] = { (int)sizeof CERT };
+    uint8_t rec[64];
+    int n = tls_cert_record(rec, 1, certs, lens, 1);
+
+    const uint8_t *der = NULL; int der_len = -1;
+    ASSERT_EQ(tls_extract_leaf_cert(rec, n, &der, &der_len), 1);
+    ASSERT_EQ(der_len, (int)sizeof CERT);
+    ASSERT_EQ(memcmp(der, CERT, sizeof CERT), 0);
+}
+
+static void test_leaf_cert_absent_server_hello_only_returns_0(void) {
+    uint8_t rec[32];
+    uint8_t hs[1] = { 2 };   /* ServerHello only, per tls_record() */
+    int n = tls_record(rec, hs, 1);
+
+    const uint8_t *der = (const uint8_t *)1; int der_len = 99;
+    ASSERT_EQ(tls_extract_leaf_cert(rec, n, &der, &der_len), 0);
+    ASSERT(der == NULL);
+    ASSERT_EQ(der_len, 0);
+}
+
+static void test_leaf_cert_empty_list_returns_0(void) {
+    uint8_t rec[32];
+    int n = tls_cert_record(rec, 0, NULL, NULL, 0);
+
+    const uint8_t *der = NULL; int der_len = -1;
+    ASSERT_EQ(tls_extract_leaf_cert(rec, n, &der, &der_len), 0);
+    ASSERT(der == NULL);
+    ASSERT_EQ(der_len, 0);
+}
+
+/* The handshake header claims more bytes than the record actually
+ * carries -- the chain spans past this record, which this function
+ * does not reassemble. Must not read the short bytes as a (wrong)
+ * complete cert. */
+static void test_leaf_cert_split_across_records_returns_0(void) {
+    static const uint8_t CERT[] = { 0xaa, 0xbb, 0xcc, 0xdd, 0xee };
+    uint8_t rec[64];
+    int n = tls_cert_record_raw(rec, /*hlen*/ 3 + 3 + (int)sizeof CERT + 100,
+                                /*list_len*/ 3 + (int)sizeof CERT,
+                                /*cert_len*/ (int)sizeof CERT,
+                                CERT, (int)sizeof CERT);
+    const uint8_t *der = NULL; int der_len = -1;
+    ASSERT_EQ(tls_extract_leaf_cert(rec, n, &der, &der_len), 0);
+    ASSERT(der == NULL);
+}
+
+/* certificate_list claims more bytes than the handshake message
+ * actually holds. */
+static void test_leaf_cert_list_longer_than_message_returns_0(void) {
+    static const uint8_t CERT[] = { 0xaa, 0xbb, 0xcc, 0xdd, 0xee };
+    uint8_t rec[64];
+    int n = tls_cert_record_raw(rec, /*hlen*/ 3 + 3 + (int)sizeof CERT,
+                                /*list_len*/ 3 + 50,
+                                /*cert_len*/ 50,
+                                CERT, (int)sizeof CERT);
+    const uint8_t *der = NULL; int der_len = -1;
+    ASSERT_EQ(tls_extract_leaf_cert(rec, n, &der, &der_len), 0);
+    ASSERT(der == NULL);
+}
+
+/* The leaf entry's own cert length claims more bytes than the
+ * certificate_list it sits inside. */
+static void test_leaf_cert_entry_longer_than_list_returns_0(void) {
+    static const uint8_t CERT[] = { 0xaa, 0xbb, 0xcc, 0xdd, 0xee };
+    uint8_t rec[64];
+    int n = tls_cert_record_raw(rec, /*hlen*/ 3 + 3 + (int)sizeof CERT,
+                                /*list_len*/ 3 + (int)sizeof CERT,
+                                /*cert_len*/ 50,
+                                CERT, (int)sizeof CERT);
+    const uint8_t *der = NULL; int der_len = -1;
+    ASSERT_EQ(tls_extract_leaf_cert(rec, n, &der, &der_len), 0);
+    ASSERT(der == NULL);
+}
+
+static void test_leaf_cert_non_tls_data_returns_0(void) {
+    uint8_t junk[32];
+    memset(junk, 0x30, sizeof junk);
+    const uint8_t *der = NULL; int der_len = -1;
+    ASSERT_EQ(tls_extract_leaf_cert(junk, (int)sizeof junk, &der, &der_len), 0);
+}
+
 static void test_tls_scan_finds_both_messages(void) {
     uint8_t rec[64];
     uint8_t hs[2] = { 2, 11 };            /* ServerHello, Certificate */
@@ -302,4 +478,14 @@ void run_eap_track_tests(void) {
     RUN_TEST(test_non_tls_method_is_not_tracked);
     RUN_TEST(test_sessions_are_per_client);
     RUN_TEST(test_bssid_table_full_evicts_oldest_and_tallies);
+    TEST_SUITE("Leaf-certificate extraction (#273 week 2, tls_extract_leaf_cert)");
+    RUN_TEST(test_leaf_cert_extracted_from_single_entry_list);
+    RUN_TEST(test_leaf_cert_is_first_of_a_chain);
+    RUN_TEST(test_leaf_cert_found_after_a_server_hello);
+    RUN_TEST(test_leaf_cert_absent_server_hello_only_returns_0);
+    RUN_TEST(test_leaf_cert_empty_list_returns_0);
+    RUN_TEST(test_leaf_cert_split_across_records_returns_0);
+    RUN_TEST(test_leaf_cert_list_longer_than_message_returns_0);
+    RUN_TEST(test_leaf_cert_entry_longer_than_list_returns_0);
+    RUN_TEST(test_leaf_cert_non_tls_data_returns_0);
 }

@@ -113,6 +113,62 @@ int tls_scan_handshake(const uint8_t *data, int len,
     return looked_like_tls;
 }
 
+/* Certificate handshake message body (TLS 1.2 RFC 5246 §7.4.2; TLS 1.3
+ * RFC 8446 §4.4.2 agrees up to the first entry's DER bytes, which is as
+ * far as this reads): a 3-byte certificate_list length, then one or
+ * more (3-byte cert length, cert DER bytes) entries. This returns the
+ * first (leaf) entry's DER bytes. */
+int tls_extract_leaf_cert(const uint8_t *data, int len,
+                          const uint8_t **der, int *der_len) {
+    if (der)     *der     = NULL;
+    if (der_len) *der_len = 0;
+    if (!data || len < 5 || !der || !der_len) return 0;
+
+    int off = 0;
+    while (off + 5 <= len) {
+        uint8_t ct   = data[off];
+        int     rlen = (data[off + 3] << 8) | data[off + 4];
+        if (ct < 20 || ct > 23 || data[off + 1] != 0x03) break;
+        const uint8_t *body = data + off + 5;
+        int avail = len - off - 5;
+        if (avail <= 0) break;
+        int use = rlen < avail ? rlen : avail;
+
+        if (ct == TLS_CT_HANDSHAKE) {
+            int h = 0;
+            while (h + 4 <= use) {
+                uint8_t hs   = body[h];
+                int     hlen = (body[h + 1] << 16) | (body[h + 2] << 8) |
+                                body[h + 3];
+                if (hs == TLS_HS_CERTIFICATE) {
+                    /* The whole Certificate message must be present in
+                     * this one record -- a message split across records
+                     * (a large chain) is not reassembled here, same
+                     * boundary as tls_scan_handshake(). Guessing from a
+                     * truncated message would risk reading a partial,
+                     * wrong leaf as a complete one. */
+                    if (hlen < 3 || h + 4 + hlen > use) return 0;
+                    const uint8_t *msg = body + h + 4;
+                    int list_len = (msg[0] << 16) | (msg[1] << 8) | msg[2];
+                    if (list_len < 3 || 3 + list_len > hlen) return 0;
+                    const uint8_t *entry = msg + 3;
+                    int cert_len = (entry[0] << 16) | (entry[1] << 8) |
+                                    entry[2];
+                    if (cert_len <= 0 || 3 + cert_len > list_len) return 0;
+                    *der     = entry + 3;
+                    *der_len = cert_len;
+                    return 1;
+                }
+                if (hlen < 0) break;
+                h += 4 + hlen;
+            }
+        }
+        off += 5 + rlen;
+        if (rlen <= 0) break;
+    }
+    return 0;
+}
+
 int eap_type_is_weak(int type) {
     return type == EAP_TYPE_MD5 || type == EAP_TYPE_GTC;
 }

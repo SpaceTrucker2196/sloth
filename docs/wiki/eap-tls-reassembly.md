@@ -1,16 +1,16 @@
 ---
 name: eap-tls-reassembly
-description: TLS-record reassembly across fragmented EAP-TLS/TTLS/PEAP packets (#273 week 1) — the flight model, bounds and eviction rule; built, tested and wired to nothing
+description: TLS-record reassembly across fragmented EAP-TLS/TTLS/PEAP packets (#273 week 1) — the flight model, bounds and eviction rule — plus the leaf-certificate extraction that bridges a flight to the DER decoder; built, tested and wired to nothing
 type: reference
 ---
 
 # EAP-TLS fragment reassembly
 
-**Summary**: `src/eap_tls_reassemble.c` stitches the TLS bytes of one "flight" (RFC 5216 terms it that way) back together across however many EAP-TLS/TTLS/PEAP packets the authenticator split it over, so a server certificate chain that doesn't fit in one fragment — the normal case for anything but a tiny self-signed leaf — can still be scanned whole. **Nothing calls it**: no switch, rule, record or call from the capture path; neither daemon links a symbol of it.
+**Summary**: `src/eap_tls_reassemble.c` stitches the TLS bytes of one "flight" (RFC 5216 terms it that way) back together across however many EAP-TLS/TTLS/PEAP packets the authenticator split it over, so a server certificate chain that doesn't fit in one fragment — the normal case for anything but a tiny self-signed leaf — can still be scanned whole. `src/eap_parse.c :: tls_extract_leaf_cert()` is the next step: given a flight (or any single record that already holds a whole Certificate message), it finds that message and returns the first certificate's raw DER bytes. **Nothing calls either**: no switch, rule, record or call from the capture path; neither daemon links a symbol of them.
 
-**Sources**: `src/eap_tls_reassemble.h`, `src/eap_tls_reassemble.c`, `tests/test_eap_tls_reassemble.c`, `tests/fuzz/fuzz_eap_tls_reassemble.c`, `src/eap_parse.{c,h}` (the existing single-packet TLS-handshake scan, `tls_scan_handshake()`, and the `eap_parse()` call that already extracts a fragment's Flags octet and TLS bytes), issue #273, RFC 5216 §3.1 (EAP-TLS fragmentation), RFC 5281 §3.3.3 (EAP-TTLS, same octet).
+**Sources**: `src/eap_tls_reassemble.h`, `src/eap_tls_reassemble.c`, `tests/test_eap_tls_reassemble.c`, `tests/fuzz/fuzz_eap_tls_reassemble.c`, `src/eap_parse.{c,h}` (the existing single-packet TLS-handshake scan, `tls_scan_handshake()`; the `eap_parse()` call that already extracts a fragment's Flags octet and TLS bytes; and `tls_extract_leaf_cert()`), `tests/test_eap_track.c` (the leaf-extraction tests sit beside `tls_scan_handshake()`'s own), issue #273, RFC 5216 §3.1 (EAP-TLS fragmentation), RFC 5281 §3.3.3 (EAP-TTLS, same octet), RFC 5246 §7.4.2 (TLS 1.2 Certificate message / `certificate_list` wire shape).
 
-**Last updated**: 2026-12-12 (new page; #273 week-1 slice).
+**Last updated**: 2026-12-14 (#273 week 2: `tls_extract_leaf_cert()`).
 
 ---
 
@@ -36,10 +36,24 @@ A fragment with no TLS bytes and no `S` bit (an empty fragment-ACK response, whi
 
 The inner EAP conversation carries no identifier of its own, so a session is keyed by `(station_mac, bssid)` — the capture context, not anything the exchange names. At most `EAP_TLS_REASM_MAX_SESSIONS` (128) pairs are held; a new pair past that evicts the **least-recently-fed** one (not FIFO by creation order) and counts it in `eap_tls_reasm_t.evictions`. A flight over `EAP_TLS_REASM_MAX_BYTES` (4 KiB) is kept up to the cap — the overrun bytes are dropped, never wrapped over the buffer's start — and `eap_tls_reasm_truncated()` reports it until the next flight on that pair starts clean.
 
+## Leaf-certificate extraction (`tls_extract_leaf_cert()`)
+
+A completed flight (or any buffer that opens on a TLS record boundary, same restriction as `tls_scan_handshake()`) is still just TLS-record bytes. `tls_extract_leaf_cert()` walks records the same way `tls_scan_handshake()` does, and inside a Handshake record's messages looks for type 11 (Certificate, RFC 5246 §7.4.2 / RFC 8446 §4.4.2 agree up to this point). That message's body is a 3-byte `certificate_list` length, then one or more `(3-byte length, DER bytes)` entries; this returns the **first** entry's DER span — the leaf — and ignores any intermediate or root certificates that follow it in the chain.
+
+Every length the message carries is checked against the bytes actually supplied before anything is read from them, and any mismatch returns 0 rather than reading a short or wrong buffer as a complete certificate:
+
+- the Certificate message's own declared length must fit inside the record actually present — a message whose chain is big enough to split across TLS records is not reassembled here, same boundary `tls_scan_handshake()` draws for fragments;
+- the `certificate_list` length must fit inside the message;
+- the leaf entry's length must fit inside the list.
+
+Each of those three checks is mutation-proven: removing it individually was confirmed to flip the matching test red (a too-short record no longer rejected, an oversized list no longer rejected, an oversized leaf entry no longer rejected) before being restored.
+
+The DER bytes this returns are exactly what a sibling decoder ([[x509-leaf-decode]]) reads TBSCertificate fields out of — nothing here parses ASN.1 itself.
+
 ## What is deliberately not here
 
-- **No certificate parsing.** The output of a completed flight is raw TLS-record bytes; reading a Certificate message's leaf fields is `src/x509_leaf.c`, issue #273 week 2.
-- **No wiring.** No `ALERT_TYPE_*`, no JSONL record, no call from `src/eapol_log.c` or anywhere else. `tests/test_eap_tls_reassemble.c :: test_nothing_calls_the_module` enforces this the same way `tests/test_ssid_pattern.c` and `tests/test_probe_feature.c` do, and is removed by whichever slice wires the module in.
+- **No certificate field parsing.** This returns a certificate's raw DER span; reading its fields is `src/x509_leaf.c`, issue #273 week 2's other half ([[x509-leaf-decode]]).
+- **No wiring.** No `ALERT_TYPE_*`, no JSONL record, no call from `src/eapol_log.c`, `src/x509_leaf.c` or anywhere else — `tls_extract_leaf_cert()` and `x509_leaf_parse()` are not yet connected to each other. `tests/test_eap_tls_reassemble.c :: test_nothing_calls_the_module` enforces the reassembly module's own isolation the same way `tests/test_ssid_pattern.c` and `tests/test_probe_feature.c` do, and is removed by whichever slice wires it in.
 - **No decryption.** A flight is the clear-text handshake only (ServerHello, Certificate, etc.); nothing past that point is attempted (`MISSION.md` §2).
 - **No `sensor_health` eviction counter.** `eap_tls_reasm_t.evictions` is this module's own field, the same pattern `src/probe_feature.c` uses while wired to nothing. It folds into `sh_evict_t` the day something actually calls `eap_tls_reasm_feed()`.
 
