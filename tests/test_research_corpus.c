@@ -267,6 +267,11 @@ static void test_uncitable_kinds_with_a_real_basis_are_still_cited(void) {
          * §9.4.2.16 are exactly what it detects from. */
         "ALERT_TYPE_TPC_ABSENT_HIGH_BAND",
         "ALERT_TYPE_CAM_SETUP_SSID",
+        /* #264. The owner's own watch for a network name: no adversary
+         * did anything, so no technique, but what it reads is the SSID
+         * element of IEEE 802.11-2020 §9.4.2.2, whose limits (0 to 32
+         * octets, no fixed character set) shape the matcher. */
+        "ALERT_TYPE_SSID_WATCH",
         /* #101 slice A. Both heuristics with no public advisory —
          * the issue says so for each — but each is built on a clause:
          * IEEE 802.11d's Country element for the first, the 47 CFR

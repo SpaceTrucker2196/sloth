@@ -83,7 +83,7 @@ static void test_input_census(void) {
      * one input to another is a deliberate edit of two files; the
      * figures are counted from the rule files, by the state each rule
      * function reads. */
-    ASSERT_EQ(count_input(COV_IN_DOT11), 58);
+    ASSERT_EQ(count_input(COV_IN_DOT11), 59);
     ASSERT_EQ(count_input(COV_IN_IP), 28);
     ASSERT_EQ(count_input(COV_IN_HOST), 5);
     ASSERT_EQ(count_input(COV_IN_BLE_ADV), 3);
@@ -158,7 +158,7 @@ static void test_rf_daemon_kinds(void) {
 }
 
 static void test_daemon_split(void) {
-    /* The counts docs-counts prints from the two rule tables: 98 kinds
+    /* The counts docs-counts prints from the two rule tables: 99 kinds
      * in sloth-wifi's, 6 in sloth-rf's, SENSOR_SOURCE_DOWN in both. */
     int wifi = 0, rf = 0, both = 0;
     for (int t = 0; t < ALERT_TYPE_COUNT; t++) {
@@ -168,7 +168,7 @@ static void test_daemon_split(void) {
         wifi += w; rf += r;
         if (w && r) { both++; ASSERT_EQ(t, (int)ALERT_TYPE_SENSOR_SOURCE_DOWN); }
     }
-    ASSERT_EQ(wifi, 98);
+    ASSERT_EQ(wifi, 99);
     ASSERT_EQ(rf, 6);
     ASSERT_EQ(both, 1);
     /* The host has one supply; the daemon with the capture reports it. */
@@ -204,7 +204,7 @@ static void test_no_monitor_radio_blinds_every_wifi_rule(void) {
             ASSERT_EQ((int)st, (int)COV_OBSERVABLE);
         }
     }
-    ASSERT_EQ(wifi, 58);
+    ASSERT_EQ(wifi, 59);
     ASSERT_EQ(wifi + other, (int)ALERT_TYPE_COUNT);
 
     /* Configured and gone is a different word from never configured. */

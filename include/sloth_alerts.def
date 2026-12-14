@@ -401,3 +401,10 @@ X(DHCP_OPT121_VPN_DECLOAK, "T1557") /* AiTM via DHCP Option 121 (RFC 3442), CVE-
  * known name) is a confidence mark on top of this per the same ruling
  * and is not built yet. */
 X(NR_POISON, "T1557.001") /* AiTM: LLMNR/NBT-NS/mDNS poisoning and SMB relay, CISA AA23-278A/AA23-349A */
+/* #264, owner ruling 2026-12-14: a beaconing SSID matches one of the
+ * owner's own patterns (--ssid-patterns). The owner's question, not an
+ * adversary's technique, so no ATT&CK ID; the basis is the SSID element,
+ * research/ieee/802.11-2020-9.4.2.2-ssid.md. Never fleet-shared: the
+ * detail carries the owner's label. */
+/* beaconing SSID matches an owner-defined pattern — IEEE 802.11-2020 9.4.2.2 (#264) */
+X(SSID_WATCH, "") /* owner-defined watch, not adversary technique (#264) */

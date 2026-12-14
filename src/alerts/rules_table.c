@@ -54,6 +54,7 @@ static const alert_rule_t wifi_rules[] = {
     R(rule_karma_probe_forge),
     R(rule_open_setup_ap),
     R(rule_cam_setup_ssid),
+    R(rule_ssid_watch),
     R(rule_cam_setup_oui),
     R(rule_cam_mdns_service),
     R(rule_cam_ssdp_device),
