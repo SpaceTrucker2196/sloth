@@ -65,8 +65,11 @@ void daemon_strict_socket_refusal(const char *spec);
  * as. Each returns 0, or 1 with the reason printed. `preferred` is the
  * unix: spec a loopback-TCP listener is told to prefer. */
 int daemon_open_jsonl(const char *path);
-int daemon_open_db(const char *path, const char *site_label,
-                   time_t session_start);
+/* `session_label` names the session (a sweep's own name, else the
+ * site's); `site_label` is --site-label, which a site epoch follows
+ * (db_site_sync(), #256). */
+int daemon_open_db(const char *path, const char *session_label,
+                   const char *site_label, time_t session_start);
 int daemon_open_data_socket(const char *spec, int allow_remote,
                             const char *preferred);
 

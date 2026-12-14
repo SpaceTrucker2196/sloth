@@ -1,6 +1,6 @@
 ---
 name: sqlite-schema
-description: The --db SQLite sink — why it exists, the schema and its v1 → v24 migration chain, findings and their per-incident rows, survey sessions, retention tiers, MISSION §2 guardrails, and query recipes
+description: The --db SQLite sink — why it exists, the schema and its v1 → v25 migration chain, findings and their per-incident rows, survey sessions, retention tiers, MISSION §2 guardrails, and query recipes
 type: reference
 ---
 
@@ -14,7 +14,7 @@ month of operation costs megabytes instead of a terabyte.
 **Sources**: `src/db.h`, `src/db.c`, `src/db_schema.c`,
 `tests/test_db.c`, issues #42, #56, #154, #170 and #239.
 
-**Last updated**: 2026-12-09 ([[aprs]] § Slice 4, #254: schema v24, `aprs_stations` gains `is_igate` and `messages`, `aprs_packets` gains `tocall`, `path`, `is_igate`, `msg_kind`, `msg_addressee` and the ten `wx_*` weather columns, the fields the AGW path reads off the AX.25 frame that Dire Wolf's CSV log never carried; the v23 → v24 step — a real `ALTER`, unlike v23's stamp, since both tables predate it — and its two tests), 2026-11-27 (owner request, the Probes tab's waterfall: schema v23, `probe_history`, directed probes counted per MAC, SSID and 10-minute bucket, observation tier, drained every 60 s; the v22 → v23 step and its two tests; the random-address purge keeps a device with a `probe_history` row), 2026-11-25 (#244: schema v22, the `question_status` table, one row each time a site question's answer changes, observation tier), 2026-11-25 (#245: schema v21 (built as v20, renumbered over #228's v20 on 2026-11-27), `alert_incidents` gains `state`, `prelim_at`, `confirmed_at` and `withdraw_why`, and a preliminary or withdrawn incident is a row there, never an `alerts` row; the v20 → v21 step and its two tests), 2026-11-26 (#228 step 5, owner ruling 2026-11-25: schema v20, `twin_evidence_snapshots`, the evidence vector behind an `EVIL_TWIN` pair's confidence for a future labelled-training pass, on the finding tier and deliberately not latched like the rest of this file; the v19 → v20 step and its two tests), 2026-11-24 (#250 review: `alert_incidents` and `coverage_intervals` name their offline readers, `--handoff` and `--interference-report`, and what of each they parse), 2026-11-23 (#246: schema v19, the quality columns of `alert_incidents`, `complete`, `complete_why`, `latency_ms`, `corroboration` and `src_state`, their order-free upsert; the v18 → v19 step and its two tests), 2026-11-23 (#242 item 2 review: v18 and slothweb's `WEB_SDB_SCHEMA_MAX`, still 17 in sloth-mesh, so the current slothweb refuses a v18 file whole; the deploy order; `radio_ms` and the overflowed channels), 2026-11-23 (#242 item 2: schema v18, `coverage_intervals`, one row per minute of what the monitor radios did, the `coverage_interval` record's figures, on the observation tier; the v17 → v18 step and its two tests); 2026-11-20 (#239, owner ruling of that day: schema v17, `random_devices_daily`, the count per UTC day and `sources` of the random addresses the retention step purges from `devices` after a week, the v16 → v17 step and its two tests; planner statistics: `PRAGMA analysis_limit=400; PRAGMA optimize` in the hourly maintenance, and what `sqlite_stat1` holds, § Planner statistics); 2026-11-16 ([[victron]]: schema v16, `victron_readings` gains `ac_voltage_v`, `ac_current_a` and `ac_apparent_va`, the inverter record's AC output; the three-ALTER v15 → v16 step and its two tests); 2026-11-15 (#216, the cutover: which daemon writes which table; no schema change, `DB_SCHEMA_VERSION` stays 15 in both files); 2026-11-15 ([[victron]]: schema v15, `victron_devices`
+**Last updated**: 2026-12-14 (#256 step 1, owner rulings 2026-11-28: schema v25, site epochs: `sites` and `device_sites`, `site_id` on `sessions`, `alerts` and `alert_incidents`, the offline `--site-epoch`; § Site epochs), 2026-12-09 ([[aprs]] § Slice 4, #254: schema v24, `aprs_stations` gains `is_igate` and `messages`, `aprs_packets` gains `tocall`, `path`, `is_igate`, `msg_kind`, `msg_addressee` and the ten `wx_*` weather columns, the fields the AGW path reads off the AX.25 frame that Dire Wolf's CSV log never carried; the v23 → v24 step — a real `ALTER`, unlike v23's stamp, since both tables predate it — and its two tests), 2026-11-27 (owner request, the Probes tab's waterfall: schema v23, `probe_history`, directed probes counted per MAC, SSID and 10-minute bucket, observation tier, drained every 60 s; the v22 → v23 step and its two tests; the random-address purge keeps a device with a `probe_history` row), 2026-11-25 (#244: schema v22, the `question_status` table, one row each time a site question's answer changes, observation tier), 2026-11-25 (#245: schema v21 (built as v20, renumbered over #228's v20 on 2026-11-27), `alert_incidents` gains `state`, `prelim_at`, `confirmed_at` and `withdraw_why`, and a preliminary or withdrawn incident is a row there, never an `alerts` row; the v20 → v21 step and its two tests), 2026-11-26 (#228 step 5, owner ruling 2026-11-25: schema v20, `twin_evidence_snapshots`, the evidence vector behind an `EVIL_TWIN` pair's confidence for a future labelled-training pass, on the finding tier and deliberately not latched like the rest of this file; the v19 → v20 step and its two tests), 2026-11-24 (#250 review: `alert_incidents` and `coverage_intervals` name their offline readers, `--handoff` and `--interference-report`, and what of each they parse), 2026-11-23 (#246: schema v19, the quality columns of `alert_incidents`, `complete`, `complete_why`, `latency_ms`, `corroboration` and `src_state`, their order-free upsert; the v18 → v19 step and its two tests), 2026-11-23 (#242 item 2 review: v18 and slothweb's `WEB_SDB_SCHEMA_MAX`, still 17 in sloth-mesh, so the current slothweb refuses a v18 file whole; the deploy order; `radio_ms` and the overflowed channels), 2026-11-23 (#242 item 2: schema v18, `coverage_intervals`, one row per minute of what the monitor radios did, the `coverage_interval` record's figures, on the observation tier; the v17 → v18 step and its two tests); 2026-11-20 (#239, owner ruling of that day: schema v17, `random_devices_daily`, the count per UTC day and `sources` of the random addresses the retention step purges from `devices` after a week, the v16 → v17 step and its two tests; planner statistics: `PRAGMA analysis_limit=400; PRAGMA optimize` in the hourly maintenance, and what `sqlite_stat1` holds, § Planner statistics); 2026-11-16 ([[victron]]: schema v16, `victron_readings` gains `ac_voltage_v`, `ac_current_a` and `ac_apparent_va`, the inverter record's AC output; the three-ALTER v15 → v16 step and its two tests); 2026-11-15 (#216, the cutover: which daemon writes which table; no schema change, `DB_SCHEMA_VERSION` stays 15 in both files); 2026-11-15 ([[victron]]: schema v15, `victron_devices`
 in the entity tier and `victron_readings` in the observation tier, at
 most one reading row a minute per device, the stamp-only v14 → v15 step
 and its two tests; slothweb's Victron tab charts `victron_readings`).
@@ -181,14 +181,14 @@ These are what make the file trustworthy rather than merely present.
 | One row per finding; `count` sums incidents, `reopens` counts them | `alerts` | A write continues the key's newest row, so evict-and-refire, a quiet-period reopen and a restart all advance one row (#170). See *Findings and incidents* below. |
 | One row per incident: span widens, `peak_sev`/`count`/`observations` only rise, a close once recorded stays; `sev` the latest | `alert_incidents` | Written each tick from the hook's queue and then from the snapshot, and by a full queue's own flush between ticks. Every column but `sev` comes out the same whatever the order; `sev` is the last write's, and the snapshot, the newest view, is written last (#175). See *Per-incident rows* below. |
 
-## Schema — 60 tables, v1 → v24
+## Schema — 62 tables, v1 → v25
 
-`meta` holds `schema_version`, currently **24**. `db_open()` checks it
+`meta` holds `schema_version`, currently **25**. `db_open()` checks it
 *before* applying the rest of the schema, so a mismatch produces the
 clear version message rather than whatever SQL error the schema happens
-to hit first. Since #154 the chain covers the full **v1 → v24**: any
+to hit first. Since #154 the chain covers the full **v1 → v25**: any
 file this build has ever written opens and migrates forward. Only a
-file from a *newer* build (`schema_version` above 24) is refused.
+file from a *newer* build (`schema_version` above 25) is refused.
 
 (The table count above is measured — `grep -oE "CREATE TABLE IF NOT
 EXISTS [a-zA-Z_0-9]+" src/db_schema.c | sort -u | wc -l` — not carried
@@ -446,6 +446,33 @@ sloth-mesh's `WEB_SDB_SCHEMA_MAX` has to reach 24, with a contract
 re-pin, and be installed before this sloth is — not done in this
 change, since sloth-mesh is a separate repository this session had no
 access to; flagged for whoever ships that side.
+
+**v25** (2026-12-14, #256 step 1, the owner's rulings of 2026-11-28):
+site epochs. Two tables, `sites` and `device_sites`, and a nullable
+`site_id` on `sessions`, `alerts` and `alert_incidents`; no other table
+or value changes. § Site epochs below says what they hold. Not additive
+for slothweb, for the reason v18 gives: sloth-mesh's
+`WEB_SDB_SCHEMA_MAX` has to reach 25, with a contract re-pin, and be
+installed before this sloth is. The install of this version on a sensor
+waits for the owner's OK (ruling 1).
+
+**The v24 → v25 migration.** `db_schema_migrate_v24_sql()` is the two
+`CREATE TABLE IF NOT EXISTS` with their indexes; the three `ALTER TABLE
+ADD COLUMN site_id` run from `migrate_sited()` in `src/db.c`, one for
+each of the three tables the file has, in the same `BEGIN IMMEDIATE`
+transaction with the stamp. Per table, not all or nothing as the other
+steps' `tables` gate is: a file from before v11 has `sessions` and
+`alerts` and no `alert_incidents`, the unconditional schema then makes
+`alert_incidents` with the column, and the two that exist must still
+gain it (the v8 to v12 migration tests went red on exactly that while
+this step was written). Every existing row reads `site_id` NULL, which
+is what it recorded; the step makes no site. Tested on a v24 file (a
+current file with the two tables dropped and the three tables rebuilt
+without the column by `pre_v25()` in `tests/test_db.c`, rows riding
+along; `test_v24_file_migrates_additively`) and on one whose stamp a
+trigger refuses (`test_v24_migration_failure_leaves_file_unchanged`).
+Every older-version fixture built from a current file runs `pre_v25()`
+first.
 
 **The v23 → v24 migration.** `db_schema_migrate_v23_sql()` is the
 eighteen `ALTER TABLE ADD COLUMN` statements in the step's one `BEGIN
@@ -1203,6 +1230,44 @@ separated by one bit and a rate. Counters upsert with `MAX` rather than
 `excluded`, because the in-memory table is LRU-evicted and a pair that
 ages out and returns restarts at 1 — taking the fresh value would erase
 the steering that justified an alert still sitting in `alerts`.
+
+## Site epochs
+
+A sensor that moves keeps one file, and its history is then two places'
+worth of rows that nothing tells apart (#256). A **site epoch** is one
+stay at one place: a row of `sites` (`label`, `started`, `ended`, `how`,
+and `lat`/`lon`, which no code writes yet). At most one epoch is open
+(`ended` NULL). `lat` and `lon` are personal and never enter a fleet
+export (owner ruling 7).
+
+- **`site_id`** on `sessions`, `alerts` and `alert_incidents` is the
+  epoch that was open when the row was first written. It is set on
+  insert only; an upsert never moves a row to a later epoch. NULL means
+  the row is from before the file knew a site.
+- **`device_sites`** `(mac, site_id, first_seen, last_seen, exact)` is
+  a device's span at each epoch, upserted beside every `devices` write
+  for sightings at or after the open epoch's start. `exact` 1 is a row
+  the writer kept; 0 is a span `--site-epoch` derived from the device's
+  one first/last pair, which says the device was heard on both sides of
+  the cut and not when in between. It rides the entity retention tier.
+- **Who opens an epoch.** The first session of a file opens one (`how`
+  `first`). A session whose `--site-label` differs from the open
+  epoch's label ends it and opens the next (`label`); an epoch with no
+  label takes the first one given. A sweep's session name is not a site
+  label and opens nothing. The operator opens one after the fact with
+  `--site-epoch DB WHEN=LABEL` (`operator`).
+- **`--site-epoch`** is offline and one `BEGIN IMMEDIATE` transaction:
+  it ends the epoch `WHEN` falls in, inserts the new one up to the next
+  epoch's start, restamps `sessions`, `alerts` and `alert_incidents` by
+  their start time, splits or moves the `device_sites` rows of the cut
+  epoch, and fills `device_sites` from `devices` for what the writer
+  never recorded. It refuses a time of 0 or in the future, an empty
+  label and a second epoch at the same start, and leaves the file as it
+  was.
+
+Not built yet, each its own step by ruling 1: the automatic detector
+(`--site-move-km`, between sessions only), the baseline reset on a new
+epoch, and sloth-mesh's site filter.
 
 ## Survey sessions
 

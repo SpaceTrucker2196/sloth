@@ -144,8 +144,8 @@ int daemon_open_jsonl(const char *path) {
     return 0;
 }
 
-int daemon_open_db(const char *path, const char *site_label,
-                   time_t session_start) {
+int daemon_open_db(const char *path, const char *session_label,
+                   const char *site_label, time_t session_start) {
     if (!db_open(path)) {
         /* Diagnostic already printed. A DB the operator explicitly
          * asked for and which cannot be opened is a startup error,
@@ -159,7 +159,11 @@ int daemon_open_db(const char *path, const char *site_label,
     /* Record the visit so a later run can answer "what is new since
      * last time" (#56). --site-label already carries the operator's
      * name for the site, so reuse it rather than inventing one. */
-    db_session_begin(site_label, session_start);
+    /* The site epoch first (#256): a changed --site-label opens a new
+     * one, and the session below is stamped with whichever is open. A
+     * sweep's session carries its own name, so the two are separate. */
+    db_site_sync(site_label, session_start);
+    db_session_begin(session_label, session_start);
     if (db_previous_session_end() > 0)
         fprintf(stderr, "sloth: previous visit ended %ld\n",
                 (long)db_previous_session_end());

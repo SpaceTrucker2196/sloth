@@ -395,7 +395,7 @@ static void print_usage(const char *argv0) {
             "       [--headless] [--no-color] [--version] [--print-schema]\n"
             "       [--with-research research.db]\n"
             "       [--db FILE] [--db-interval-secs N]\n"
-            "       [--db-compact-alerts SRC DST]\n"
+            "       [--db-compact-alerts SRC DST] [--site-epoch DB WHEN=LABEL]\n"
             "       [--db-retain-days N] [--db-max-mb N]\n"
             "       [--replay FILE[,FILE]] [--ticks N]\n"
             "       [--preflight [--json]] [--handoff DIR]\n"
@@ -790,6 +790,13 @@ static void print_usage(const char *argv0) {
             "                     the row counts and exits. Swapping DST in\n"
             "                     for SRC is left to the operator. Not\n"
             "                     available on macOS.\n"
+            "  --site-epoch DB WHEN=LABEL\n"
+            "                     offline: the sensor moved. Start a site\n"
+            "                     epoch named LABEL at WHEN (UTC\n"
+            "                     YYYY-MM-DDTHH:MM[:SS], or epoch seconds) in\n"
+            "                     the database DB, and place its sessions,\n"
+            "                     alerts, incidents and devices by time. Run\n"
+            "                     it as the account that owns DB. Exits.\n"
             "  --db-interval-secs N\n"
             "                     seconds between database write ticks.\n"
             "                     Default 1. Raise it on slow storage.\n"
@@ -1298,6 +1305,40 @@ int main(int argc, char **argv) {
             no_discovery = 1;
         } else if (!strcmp(argv[i], "--db") && i + 1 < argc) {
             db_path = argv[++i];
+        } else if (!strcmp(argv[i], "--site-epoch") && i + 2 < argc) {
+            /* Offline and immediate, like --db-compact-alerts: one file,
+             * one epoch, nothing else on the command line applies (#256). */
+#ifdef WITH_SQLITE
+            const char *spec = argv[i + 2], *eq = strchr(spec, '=');
+            char when_s[40], serr[256];
+            time_t when = 0;
+            if (!eq || eq == spec || (size_t)(eq - spec) >= sizeof(when_s)) {
+                fprintf(stderr, "sloth: --site-epoch DB WHEN=LABEL: WHEN is"
+                        " UTC (YYYY-MM-DDTHH:MM[:SS]) or epoch seconds\n");
+                return 2;
+            }
+            memcpy(when_s, spec, (size_t)(eq - spec));
+            when_s[eq - spec] = '\0';
+            if (site_db_parse_time(when_s, &when) != 0) {
+                fprintf(stderr, "sloth: --site-epoch: cannot read the time"
+                        " '%s'; UTC (YYYY-MM-DDTHH:MM[:SS]) or epoch"
+                        " seconds\n", when_s);
+                return 2;
+            }
+            if (db_site_epoch(argv[i + 1], when, eq + 1, serr,
+                              sizeof(serr)) != 0) {
+                fprintf(stderr, "sloth: --site-epoch: %s; %s is unchanged\n",
+                        serr, argv[i + 1]);
+                return 1;
+            }
+            printf("sloth: site epoch '%s' starts at %ld in %s\n", eq + 1,
+                   (long)when, argv[i + 1]);
+            return 0;
+#else
+            fprintf(stderr, "sloth: --site-epoch needs a build with"
+                    " SQLite (WITH_SQLITE=1)\n");
+            return 2;
+#endif
         } else if (!strcmp(argv[i], "--db-compact-alerts") && i + 2 < argc) {
             /* Offline and immediate, like --tune-list: it reads one file
              * and writes another, and nothing else on the command line
@@ -2381,7 +2422,7 @@ int main(int argc, char **argv) {
     /* sys_status reports the filesystem its output lands on: the
      * database's, else the JSONL file's. */
     sys_status_set_disk_path(db_path ? db_path : jsonl_path, db_path ? "db" : "jsonl");
-    if (db_path && daemon_open_db(db_path, sweep_label ? sweep_session : site_label,
+    if (db_path && daemon_open_db(db_path, sweep_label ? sweep_session : site_label, site_label,
                                   session_start) != 0)
         return 1;
     if (data_socket) {
