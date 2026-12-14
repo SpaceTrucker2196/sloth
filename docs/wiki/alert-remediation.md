@@ -10,7 +10,7 @@ by `web/tools/alertkb.c`, never copied by hand).
 step's basis; each section names its own), `docs/wiki/alerts.md` and
 `docs/views/alerts.md` (what each rule fires on).
 
-**Last updated**: 2026-12-01 (#263: DHCP_OPT121_VPN_DECLOAK, the TunnelVision DHCP option 121 route shapes, CVE-2024-3661). 2026-11-24 (SENSOR_SUPPRESSED cites pages the sloth contract ships, `alerts.md` and `jsonl-schema.md`, so sloth-mesh's knowledge base can hold it to them; [[coverage-assessment]] stays the reference). 2026-11-23 (#242 item 4 review: SENSOR_SUPPRESSED on the own-state list). 2026-11-23 (#242 item 4: SENSOR_SUPPRESSED). 2026-11-11 (SENSOR_UNDERVOLT, SENSOR_SOURCE_DOWN). 2026-11-11 (#172: PMKID_HARVEST, HANDSHAKE_HARVEST). 2026-11-11 (#187 S2: KARMA_PROBE_FORGE). 2026-11-08 (#186: ADSB_EMERGENCY). 2026-11-03 (#173: FRAG_PLAINTEXT reads the station pair from the view; PM_FORGE's 900 s report window). 2026-11-03 (the four GNSS types). 2026-10-26 (the last two unconditioned "locate and
+**Last updated**: 2026-12-14 (#220: NR_POISON, its investigate and fix steps from research/tools/responder.md). 2026-12-01 (#263: DHCP_OPT121_VPN_DECLOAK, the TunnelVision DHCP option 121 route shapes, CVE-2024-3661). 2026-11-24 (SENSOR_SUPPRESSED cites pages the sloth contract ships, `alerts.md` and `jsonl-schema.md`, so sloth-mesh's knowledge base can hold it to them; [[coverage-assessment]] stays the reference). 2026-11-23 (#242 item 4 review: SENSOR_SUPPRESSED on the own-state list). 2026-11-23 (#242 item 4: SENSOR_SUPPRESSED). 2026-11-11 (SENSOR_UNDERVOLT, SENSOR_SOURCE_DOWN). 2026-11-11 (#172: PMKID_HARVEST, HANDSHAKE_HARVEST). 2026-11-11 (#187 S2: KARMA_PROBE_FORGE). 2026-11-08 (#186: ADSB_EMERGENCY). 2026-11-03 (#173: FRAG_PLAINTEXT reads the station pair from the view; PM_FORGE's 900 s report window). 2026-11-03 (the four GNSS types). 2026-10-26 (the last two unconditioned "locate and
 remove" steps made conditional on the premises, as the rest are;
 review: WEAK_TLS aimed at the client
 that offered the old version; every on-device step conditional on the
@@ -281,6 +281,34 @@ DHCP-pushed route cannot outrank the tunnel's own; TunnelVision's
 disclosure names no DHCP-side control.
 
 Sources: `research/cve/2024-3661.md`
+
+## `NR_POISON`
+
+**Investigate**
+
+1. Read the detail: it names the responder address, how many distinct
+   names it answered and the window (900 s by default).
+2. Check whether that address is a DNS, DHCP, print or NAS server the
+   site already knows, or an mDNS proxy: RFC 1001 lets a NetBIOS node
+   answer for several names, and RFC 6762 lets an mDNS proxy answer
+   for other hosts.
+3. If it is none of those, treat it as a candidate Responder or Inveigh
+   run: find the laptop or single-board computer on the segment that
+   answers names it was never configured for.
+
+**Fix**
+
+1. If the responder is not the site's, take it off the segment and
+   report it to whoever runs the network; treat any NTLM credential
+   used on the segment in that window as exposed.
+2. If it is a known multi-name host, raise `nr.poison_n` with `--tune`
+   ([[cli-reference]]) for that site rather than turning the rule off.
+
+**Vendor fix:** turn off LLMNR and NBT-NS where they are not required
+(CISA AA23-278A lists both as insecure legacy protocols); this removes
+what the poisoner answers.
+
+Sources: `research/tools/responder.md`
 
 ## `ROGUE_RA`
 
