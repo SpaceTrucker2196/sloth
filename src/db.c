@@ -143,6 +143,9 @@ static const char *const TIER_OBSERVATION[] = {
  * outlives the individual observations that established it. */
 static const char *const TIER_ENTITY[] = {
     "devices", "pnl_clients", "pnl_ssids", "probe_clients",
+    /* Site epochs (#256, schema v25): a device's span at each site,
+     * kept as long as the devices row beside it. */
+    "device_sites",
     "beacon_aps", "beacon_ap_ssids", "ssid_akm_history",
     "wifi_aps", "wifi_stas",
     "assocs", "assoc_reqs", "wifi_merged", "arp", "dhcp_leases", "top_hosts",
@@ -197,7 +200,7 @@ static void db_fail(const char *what) {
 /* ── prepared statements ─────────────────────────────────── */
 
 enum {
-    ST_DEVICE, ST_PNL_CLIENT, ST_PNL_SSID, ST_PROBE_CLIENT,
+    ST_DEVICE, ST_DEVICE_SITE, ST_PNL_CLIENT, ST_PNL_SSID, ST_PROBE_CLIENT,
     ST_BEACON_AP, ST_BEACON_SSID, ST_SSID_AKM,
     ST_WIFI_AP, ST_WIFI_STA, ST_ASSOC,
     ST_ASSOC_REQ, ST_BTM_REQ,
@@ -280,7 +283,26 @@ void db_set_rf_side(const db_rf_side_t *rf) { g_rf_side = rf; }
  * moves the start of the entity's history, and last_seen uses MAX so
  * an out-of-order tick cannot rewind it. Both matter because the whole
  * point of the sink is that the time range is trustworthy. */
+/* The open site epoch (#256): the one row of `sites` with no end. A
+ * subquery in each writer, not a cached id, so an epoch that
+ * --site-epoch opens from another process is the next row's. */
+#define SQL_OPEN_SITE \
+    "(SELECT id FROM sites WHERE ended IS NULL" \
+    " ORDER BY started DESC, id DESC LIMIT 1)"
+
 static const char *const SQL[ST_COUNT] = {
+/* A device's span at the open site (#256), beside its devices row. A
+ * sighting older than the epoch (a device carried in memory across a
+ * --site-epoch) writes nothing: it was not seen here. */
+[ST_DEVICE_SITE] =
+    "INSERT INTO device_sites (mac,site_id,first_seen,last_seen,exact)"
+    " SELECT ?1, id, ?2, ?2, 1 FROM"
+    "  (SELECT id, started FROM sites WHERE ended IS NULL"
+    "   ORDER BY started DESC, id DESC LIMIT 1)"
+    " WHERE ?2 >= started"
+    " ON CONFLICT(mac,site_id) DO UPDATE SET"
+    "  first_seen=MIN(device_sites.first_seen,excluded.first_seen),"
+    "  last_seen=MAX(device_sites.last_seen,excluded.last_seen)",
 [ST_DEVICE] =
     "INSERT INTO devices (mac,ip,hostname,vendor,last_ssid,is_ap,signal_dbm,"
     "probe_count,sources,risk_signals,risk_level,first_seen,last_seen,"
@@ -677,9 +699,11 @@ static const char *const SQL[ST_COUNT] = {
 [ST_ALERT] =
     "INSERT INTO alerts (key,first_seen,last_seen,type,sev,title,detail,"
     "technique,match_ip,match_port,count,incident_id,incident_count,"
-    "incident_first_seen,lat,lon,alt_m,acc_m,loc_src,loc_ts)"
+    "incident_first_seen,lat,lon,alt_m,acc_m,loc_src,loc_ts,site_id)"
     " VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?11,?13,"
-    "?14,?15,?16,?17,?18,?19)"
+    "?14,?15,?16,?17,?18,?19," SQL_OPEN_SITE ")"
+    /* site_id (#256) is the insert's alone: the epoch the row was first
+     * written in, never moved by a later write. */
     " ON CONFLICT(key,first_seen) DO UPDATE SET"
     "  last_seen=MAX(alerts.last_seen,excluded.last_seen),"
     /* The finding's peak severity, and the detail of the latest write
@@ -902,9 +926,9 @@ static const char *const SQL[ST_COUNT] = {
     "INSERT INTO alert_incidents (key,incident_id,type,first_seen,last_seen,"
     "sev,peak_sev,count,observations,closed_at,reason,"
     "complete,complete_why,latency_ms,corroboration,src_state,"
-    "state,prelim_at,confirmed_at,withdraw_why)"
+    "state,prelim_at,confirmed_at,withdraw_why,site_id)"
     " VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,"
-    "?17,?18,?19,?20)"
+    "?17,?18,?19,?20," SQL_OPEN_SITE ")"
     " ON CONFLICT(key,incident_id) DO UPDATE SET"
     "  first_seen=MIN(alert_incidents.first_seen,excluded.first_seen),"
     "  last_seen=MAX(alert_incidents.last_seen,excluded.last_seen),"
@@ -1307,6 +1331,8 @@ static const char *const TABLES_BEACON_APS[] = { "beacon_aps", NULL };
 static const char *const TABLES_VICTRON_READINGS[] = { "victron_readings", NULL };
 static const char *const TABLES_ALERT_INCIDENTS[] = { "alert_incidents", NULL };
 static const char *const TABLES_APRS[] = { "aprs_stations", "aprs_packets", NULL };
+static const char *const TABLES_SITED[] =
+    { "sessions", "alerts", "alert_incidents", NULL };
 
 static const db_step_t g_steps[] = {
     { 1, db_schema_migrate_v1_sql, TABLES_PROBE_CLIENTS,
@@ -1366,6 +1392,9 @@ static const db_step_t g_steps[] = {
       "aprs_stations gained is_igate and messages; aprs_packets gained"
       " tocall, path, is_igate, msg_kind, msg_addressee and the wx_*"
       " weather fields (#254 slice 4)" },
+    { 24, db_schema_migrate_v24_sql, TABLES_SITED,
+      "sites and device_sites created; sessions, alerts and"
+      " alert_incidents gained site_id (#256)" },
 };
 #define DB_STEP_N ((int)(sizeof(g_steps) / sizeof(g_steps[0])))
 /* The oldest version db_open() upgrades from. */
@@ -1393,10 +1422,29 @@ static int have_table(const char *name, int *out) {
     return 1;
 }
 
+/* v24 -> v25: site_id on each of TABLES_SITED the file has. Per table,
+ * not all or nothing as the other steps are: a file from before v13 has
+ * sessions and alerts and no alert_incidents, the unconditional schema
+ * then makes alert_incidents with the column, and the two tables that
+ * exist must still gain it or every later INSERT is refused. */
+static int migrate_sited(void) {
+    for (const char *const *t = TABLES_SITED; *t; t++) {
+        int have = 0;
+        char sql[96];
+        if (!have_table(*t, &have)) return 0;
+        if (!have) continue;
+        snprintf(sql, sizeof(sql),
+                 "ALTER TABLE %s ADD COLUMN site_id INTEGER", *t);
+        if (!exec(sql, "schema migration")) return 0;
+    }
+    return 1;
+}
+
 static int migrate_step(const db_step_t *step) {
     int ready = 1;
+    int sited = step->tables == TABLES_SITED;
     char stamp[96];
-    for (const char *const *t = step->tables; *t; t++) {
+    for (const char *const *t = step->tables; *t && !sited; t++) {
         int have = 0;
         if (!have_table(*t, &have)) return 0;
         if (!have) { ready = 0; break; }
@@ -1406,6 +1454,7 @@ static int migrate_step(const db_step_t *step) {
              step->from + 1);
     if (!exec("BEGIN IMMEDIATE", "migration begin")) return 0;
     if ((ready && !exec(step->sql(), "schema migration")) ||
+        (sited && !migrate_sited()) ||
         !exec(stamp, "migration stamp") ||
         !exec("COMMIT", "migration commit")) {
         exec("ROLLBACK", "migration rollback");
@@ -1708,6 +1757,10 @@ static void write_devices(const sloth_state_t *s, time_t now) {
         bind_txt(st, 23, d->dhcp_prl);
         bind_txt(st, 24, d->dhcp_vci);
         step_reset(ST_DEVICE);
+        sqlite3_stmt *ss = g_st[ST_DEVICE_SITE];
+        bind_txt(ss, 1, mac);
+        sqlite3_bind_int64(ss, 2, (sqlite3_int64)(d->last_seen ? d->last_seen : now));
+        step_reset(ST_DEVICE_SITE);
     }
 }
 
@@ -3177,6 +3230,7 @@ static const char *const RD_DELETE_SQL[] = {
     "DELETE FROM device_positions WHERE mac IN"
     " (SELECT mac FROM temp.rd_batch)",
     "DELETE FROM wifi_merged WHERE entity IN (SELECT mac FROM temp.rd_batch)",
+    "DELETE FROM device_sites WHERE mac IN (SELECT mac FROM temp.rd_batch)",
     "DELETE FROM devices WHERE rowid IN (SELECT rid FROM temp.rd_batch)",
 };
 
@@ -3389,6 +3443,215 @@ void db_maintain(time_t now) {
 
 /* ── survey sessions and the "new since last visit" query (#56) ── */
 
+/* ── site epochs (#256) ──────────────────────────────────── */
+
+long long db_site_current(void) {
+    if (!db_is_open()) return 0;
+    long long id = scalar("SELECT COALESCE(" SQL_OPEN_SITE ", 0)");
+    return id > 0 ? id : 0;
+}
+
+/* A new open epoch from `now`; whatever was open ends there. */
+static void site_open(const char *label, time_t now, const char *how) {
+    static const char *const sql[2] = {
+        "UPDATE sites SET ended = ?1 WHERE ended IS NULL",
+        "INSERT INTO sites (label, started, how) VALUES (?2, ?1, ?3)",
+    };
+    if (!exec("BEGIN IMMEDIATE", "site begin")) return;
+    int ok = 1;
+    for (int i = 0; i < 2 && ok; i++) {
+        sqlite3_stmt *st = NULL;
+        ok = sqlite3_prepare_v2(g_db, sql[i], -1, &st, NULL) == SQLITE_OK;
+        if (ok) {
+            sqlite3_bind_int64(st, 1, (sqlite3_int64)now);
+            if (i == 1) {
+                /* An unnamed epoch is NULL, not "": bind_txt() has no
+                 * NULL, and "no name yet" must not read as a name. */
+                if (label && *label) bind_txt(st, 2, label);
+                else sqlite3_bind_null(st, 2);
+                bind_txt(st, 3, how);
+            }
+            ok = sqlite3_step(st) == SQLITE_DONE;
+        }
+        sqlite3_finalize(st);
+    }
+    if (!ok || !exec("COMMIT", "site commit")) {
+        db_fail("site epoch");
+        sqlite3_exec(g_db, "ROLLBACK", NULL, NULL, NULL);
+    }
+}
+
+void db_site_sync(const char *label, time_t now) {
+    if (!db_is_open() || !label || !label[0]) return;
+    sqlite3_stmt *q = NULL;
+    long long id = 0;
+    int has_label = 0, same = 0;
+    if (sqlite3_prepare_v2(g_db,
+            "SELECT id, label FROM sites WHERE ended IS NULL"
+            " ORDER BY started DESC, id DESC LIMIT 1", -1, &q, NULL)
+            != SQLITE_OK) { db_fail("site read"); return; }
+    if (sqlite3_step(q) == SQLITE_ROW) {
+        id = sqlite3_column_int64(q, 0);
+        const unsigned char *l = sqlite3_column_text(q, 1);
+        has_label = l && l[0];
+        same = has_label && !strcmp((const char *)l, label);
+    }
+    sqlite3_finalize(q);
+    /* No epoch yet: db_session_begin() opens the first. */
+    if (id == 0 || same) return;
+    if (has_label) {
+        site_open(label, now, "label");
+        fprintf(stderr, "sloth: site epoch: --site-label changed; a new"
+                " epoch starts at %ld\n", (long)now);
+        return;
+    }
+    /* An epoch that never had a name takes this one: the same stay,
+     * now named. */
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(g_db, "UPDATE sites SET label = ?1 WHERE id = ?2",
+                           -1, &st, NULL) != SQLITE_OK) {
+        db_fail("site label");
+        return;
+    }
+    bind_txt(st, 1, label);
+    sqlite3_bind_int64(st, 2, id);
+    if (sqlite3_step(st) != SQLITE_DONE) db_fail("site label");
+    sqlite3_finalize(st);
+}
+
+/* --site-epoch: the statements after the epoch row is in, each a whole
+ * placement by time among the epochs the file now has. ?1 the new
+ * epoch's start, ?2 its id, ?3 the id of the epoch it was cut from (0
+ * none). */
+static const char *const SITE_EPOCH_SQL[] = {
+    "UPDATE sessions SET site_id = (SELECT id FROM sites"
+    "  WHERE sites.started <= sessions.started"
+    "  ORDER BY sites.started DESC, sites.id DESC LIMIT 1)",
+    "UPDATE alerts SET site_id = (SELECT id FROM sites"
+    "  WHERE sites.started <= alerts.first_seen"
+    "  ORDER BY sites.started DESC, sites.id DESC LIMIT 1)",
+    "UPDATE alert_incidents SET site_id = (SELECT id FROM sites"
+    "  WHERE sites.started <= alert_incidents.first_seen"
+    "  ORDER BY sites.started DESC, sites.id DESC LIMIT 1)",
+    /* The cut epoch's device rows. One that crosses the cut is known at
+     * the old epoch by its first sighting alone and at the new by its
+     * last; one wholly after it moves. */
+    "INSERT INTO device_sites (mac, site_id, first_seen, last_seen, exact)"
+    " SELECT mac, ?2, last_seen, last_seen, 0 FROM device_sites"
+    "  WHERE site_id = ?3 AND first_seen < ?1 AND last_seen >= ?1",
+    "UPDATE device_sites SET last_seen = first_seen, exact = 0"
+    " WHERE site_id = ?3 AND first_seen < ?1 AND last_seen >= ?1",
+    "UPDATE device_sites SET site_id = ?2"
+    " WHERE site_id = ?3 AND first_seen >= ?1",
+    /* A device with no row where its devices row says it was: the whole
+     * span when it lies in one epoch, else the two ends. A row the
+     * writer kept is never replaced. */
+    "INSERT OR IGNORE INTO device_sites (mac, site_id, first_seen,"
+    "  last_seen, exact)"
+    " SELECT mac, s1, first_seen,"
+    "  CASE WHEN s1 = s2 THEN last_seen ELSE first_seen END, s1 = s2"
+    " FROM (SELECT mac, first_seen, last_seen,"
+    "   (SELECT id FROM sites WHERE started <= devices.first_seen"
+    "     ORDER BY started DESC, id DESC LIMIT 1) AS s1,"
+    "   (SELECT id FROM sites WHERE started <= devices.last_seen"
+    "     ORDER BY started DESC, id DESC LIMIT 1) AS s2 FROM devices)"
+    " WHERE s1 IS NOT NULL",
+    "INSERT OR IGNORE INTO device_sites (mac, site_id, first_seen,"
+    "  last_seen, exact)"
+    " SELECT mac, s2, last_seen, last_seen, 0"
+    " FROM (SELECT mac, first_seen, last_seen,"
+    "   (SELECT id FROM sites WHERE started <= devices.first_seen"
+    "     ORDER BY started DESC, id DESC LIMIT 1) AS s1,"
+    "   (SELECT id FROM sites WHERE started <= devices.last_seen"
+    "     ORDER BY started DESC, id DESC LIMIT 1) AS s2 FROM devices)"
+    " WHERE s2 IS NOT NULL AND (s1 IS NULL OR s1 <> s2)",
+};
+
+static int site_label_ok(const char *l) {
+    size_t n = l ? strlen(l) : 0;
+    if (n == 0 || n > 64) return 0;
+    for (size_t i = 0; i < n; i++)
+        if ((unsigned char)l[i] < 0x20 || (unsigned char)l[i] == 0x7f) return 0;
+    return 1;
+}
+
+int db_site_epoch(const char *path, time_t when, const char *label,
+                  char *err, size_t errsz) {
+#define SE_FAIL(...) do { snprintf(err, errsz, __VA_ARGS__); return -1; } while (0)
+    if (!err || !errsz) return -1;
+    err[0] = '\0';
+    if (g_db) SE_FAIL("runs as its own command, not in a running sensor");
+    if (!path || !path[0]) SE_FAIL("no database (--db)");
+    if (!site_label_ok(label))
+        SE_FAIL("the label is 1 to 64 printable characters");
+    if (when <= 0 || when > sloth_wall())
+        SE_FAIL("the start is a past time");
+    if (!db_open(path)) SE_FAIL("could not open %s", path);
+    int rc = -1;
+    long long cut = 0, id = 0;
+    sqlite3_stmt *st = NULL;
+    if (!exec("BEGIN IMMEDIATE", "site epoch begin")) {
+        snprintf(err, errsz, "the database is busy");
+        db_close();
+        return -1;
+    }
+#define SE_STEP(sql, bindings) do { \
+        st = NULL; \
+        if (sqlite3_prepare_v2(g_db, sql, -1, &st, NULL) != SQLITE_OK) goto bad; \
+        bindings; \
+        int rc_ = sqlite3_step(st); \
+        sqlite3_finalize(st); \
+        st = NULL; \
+        if (rc_ != SQLITE_DONE) goto bad; \
+    } while (0)
+    if (scalar("SELECT COUNT(*) FROM sites") < 0) goto bad;
+    {
+        sqlite3_stmt *q = NULL;
+        if (sqlite3_prepare_v2(g_db, "SELECT COUNT(*), COALESCE((SELECT id"
+                " FROM sites WHERE started < ?1 ORDER BY started DESC,"
+                " id DESC LIMIT 1), 0) FROM sites WHERE started = ?1", -1, &q,
+                NULL) != SQLITE_OK) goto bad;
+        sqlite3_bind_int64(q, 1, (sqlite3_int64)when);
+        long long dup = -1;
+        if (sqlite3_step(q) == SQLITE_ROW) {
+            dup = sqlite3_column_int64(q, 0);
+            cut = sqlite3_column_int64(q, 1);
+        }
+        sqlite3_finalize(q);
+        if (dup != 0) {
+            snprintf(err, errsz, dup > 0 ? "an epoch already starts then"
+                                         : "could not read the epochs");
+            goto out;
+        }
+    }
+    SE_STEP("UPDATE sites SET ended = ?1 WHERE id = ?2",
+            (sqlite3_bind_int64(st, 1, (sqlite3_int64)when),
+             sqlite3_bind_int64(st, 2, cut)));
+    SE_STEP("INSERT INTO sites (label, started, ended, how) VALUES (?2, ?1,"
+            " (SELECT MIN(started) FROM sites WHERE started > ?1), 'operator')",
+            (sqlite3_bind_int64(st, 1, (sqlite3_int64)when),
+             bind_txt(st, 2, label)));
+    id = sqlite3_last_insert_rowid(g_db);
+    for (size_t i = 0; i < sizeof(SITE_EPOCH_SQL) / sizeof(SITE_EPOCH_SQL[0]); i++)
+        SE_STEP(SITE_EPOCH_SQL[i],
+                (sqlite3_bind_int64(st, 1, (sqlite3_int64)when),
+                 sqlite3_bind_int64(st, 2, id),
+                 sqlite3_bind_int64(st, 3, cut)));
+    if (!exec("COMMIT", "site epoch commit")) goto bad;
+    rc = 0;
+    goto done;
+bad:
+    sqlite3_finalize(st);
+    snprintf(err, errsz, "%s", sqlite3_errmsg(g_db));
+out:
+    sqlite3_exec(g_db, "ROLLBACK", NULL, NULL, NULL);
+done:
+    db_close();
+    return rc;
+#undef SE_STEP
+#undef SE_FAIL
+}
+
 void db_session_begin(const char *site_label, time_t now) {
     if (!db_is_open()) return;
 
@@ -3406,9 +3669,13 @@ void db_session_begin(const char *site_label, time_t now) {
         sqlite3_finalize(q);
     }
 
+    /* A file with no site epoch gets its first (#256). */
+    if (db_site_current() == 0) site_open(site_label, now, "first");
+
     sqlite3_stmt *st = NULL;
     if (sqlite3_prepare_v2(g_db,
-            "INSERT INTO sessions (started, site_label) VALUES (?1, ?2)",
+            "INSERT INTO sessions (started, site_label, site_id)"
+            " VALUES (?1, ?2, " SQL_OPEN_SITE ")",
             -1, &st, NULL) != SQLITE_OK) { db_fail("session begin"); return; }
     sqlite3_bind_int64(st, 1, (sqlite3_int64)now);
     bind_txt(st, 2, site_label);
@@ -3705,16 +3972,20 @@ static const char COMPACT_SQL[] =
     " SELECT g.key, g.fs, g.ls, x.type, g.sv, x.title, p.detail,"
     "  x.technique, x.match_ip, x.match_port, g.cnt, g.ro, x.incident_id,"
     "  x.incident_count, COALESCE(x.incident_first_seen, x.first_seen) AS ifs,"
-    "  x.lat, x.lon, x.alt_m, x.acc_m, x.loc_src, x.loc_ts"
+    "  x.lat, x.lon, x.alt_m, x.acc_m, x.loc_src, x.loc_ts,"
+    /* The finding's site (#256) is its first row's, as the live row's
+     * is the first write's. */
+    "  (SELECT b.site_id FROM alerts b WHERE b.key = g.key"
+    "    ORDER BY b.first_seen LIMIT 1) AS sid"
     " FROM compact_agg g JOIN alerts x ON x.rowid = g.rid"
     " JOIN alerts p ON p.rowid = g.pid;\n"
     "DELETE FROM alerts;\n"
     "INSERT INTO alerts (key,first_seen,last_seen,type,sev,title,detail,"
     " technique,match_ip,match_port,count,reopens,incident_id,incident_count,"
-    " incident_first_seen,lat,lon,alt_m,acc_m,loc_src,loc_ts)"
+    " incident_first_seen,lat,lon,alt_m,acc_m,loc_src,loc_ts,site_id)"
     " SELECT key, fs, ls, type, sv, title, detail, technique, match_ip,"
     "  match_port, cnt, ro, incident_id, incident_count, ifs,"
-    "  lat, lon, alt_m, acc_m, loc_src, loc_ts"
+    "  lat, lon, alt_m, acc_m, loc_src, loc_ts, sid"
     " FROM compact_alerts;\n"
     "DROP TABLE compact_alerts;\n"
     "DROP TABLE compact_agg;\n";

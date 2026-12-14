@@ -134,7 +134,7 @@ int main(int argc, char **argv) {
      * database's, else the JSONL file's. */
     sys_status_set_disk_path(a.db_path ? a.db_path : a.jsonl_path,
                              a.db_path ? "db" : "jsonl");
-    if (a.db_path && daemon_open_db(a.db_path, a.site_label, session_start) != 0)
+    if (a.db_path && daemon_open_db(a.db_path, a.site_label, a.site_label, session_start) != 0)
         return 1;
     /* Never advertised: sloth publishes a routable socket over mDNS for
      * its phone client, which does not read this stream. */

@@ -206,6 +206,9 @@ static void test_schema_tables_have_seen_columns(void) {
     /* gnss_fixes / gnss_sightings (2026-11-02) likewise: one pass's time
      * per row, named last_seen for the same sweep. */
     static const char *const exempt[] = { "meta (", "sessions (",
+                                          /* sites (#256, v25): one stay
+                                           * per row, started and ended. */
+                                          "sites (",
                                           "device_positions (",
                                           "sensor_positions (",
                                           "gnss_fixes (", "gnss_sightings (",
@@ -536,13 +539,13 @@ static void test_assoc_reqs_partial_index_exists(void) {
  * failure METRICS #56 records from #53. Bump it by hand. */
 static void test_every_table_has_a_retention_tier(void) {
     fresh_db();
-    /* meta and sessions are bookkeeping, not observation data, and are
+    /* meta, sessions and sites are bookkeeping, not observation data, and are
      * deliberately never aged out. */
     long long untiered = q_int(
         "SELECT COUNT(*) FROM sqlite_master m"
         " WHERE m.type='table'"
         "   AND m.name NOT LIKE 'sqlite_%'"
-        "   AND m.name NOT IN ('meta','sessions')"
+        "   AND m.name NOT IN ('meta','sessions','sites')"
         "   AND NOT EXISTS (SELECT 1 FROM pragma_table_info(m.name)"
         "                   WHERE name IN ('last_seen','bucket_ts','ts',"
         "                                  'run_ts','first_seen'))");
@@ -3741,8 +3744,9 @@ static void test_v9_file_migrates_additively(void) {
                     " WHERE first_seen=1600000011"), 515);
     q_text("SELECT loc_src FROM alerts WHERE first_seen=1600000011", v, sizeof(v));
     ASSERT_STR(v, "gps");
-    /* The alerts table is untouched by the step: still 21 columns. */
-    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('alerts')"), 21);
+    /* The alerts table is untouched by the step: its 21 columns, and
+     * site_id from the v24 -> v25 step further on (#256). */
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('alerts')"), 22);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master WHERE type='table'"
                     " AND name IN ('gnss_fixes','gnss_sightings')"), 2);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master WHERE type='index'"
@@ -3813,7 +3817,7 @@ static void test_v10_file_migrates_additively(void) {
     ASSERT_STR(v, DB_VER_STR);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM alerts"), 4);
     ASSERT_EQ(q_int("SELECT SUM(count) FROM alerts"), 21);
-    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('alerts')"), 21);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('alerts')"), 22);
     q_text("SELECT loc_src FROM alerts WHERE first_seen=1600000011", v, sizeof(v));
     ASSERT_STR(v, "gps");
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master WHERE type='table'"
@@ -3821,8 +3825,9 @@ static void test_v10_file_migrates_additively(void) {
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master WHERE type='index'"
                     " AND name IN ('idx_alert_incidents_key',"
                     "'idx_alert_incidents_last_seen')"), 2);
-    /* Eleven from v11, five more from v19 (#246), four from v21 (#245). */
-    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('alert_incidents')"), 20);
+    /* Eleven from v11, five more from v19 (#246), four from v21 (#245),
+     * site_id from v25 (#256). */
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('alert_incidents')"), 21);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM alert_incidents"), 0);
     db_close();
     ASSERT_EQ(db_open(db_path), 1);
@@ -4186,6 +4191,74 @@ static void test_v13_migration_failure_leaves_file_unchanged(void) {
     "DROP INDEX idx_question_status_qid;" \
     "DROP TABLE question_status;"
 
+/* A file before v25 (#256) has no sites and device_sites tables and no
+ * site_id on sessions, alerts and alert_incidents. Every older-version
+ * fixture built from a current file runs it before its own SQL. The
+ * three tables are rebuilt from their own DDL with the column cut out
+ * and their rows copied, not with ALTER TABLE DROP COLUMN (sloth's
+ * SQLite floor is 3.31.0; see the comment on write_v18_file() below).
+ * A table that has no site_id is left as it is. */
+static int pre_v25_table(sqlite3 *h, const char *tbl) {
+    char q[256], ddl[8192], idx[4][512], cols[2048];
+    int nidx = 0;
+    sqlite3_stmt *st = NULL;
+    ddl[0] = cols[0] = '\0';
+    snprintf(q, sizeof(q), "SELECT type, sql FROM sqlite_master"
+             " WHERE tbl_name='%s' AND sql IS NOT NULL", tbl);
+    if (sqlite3_prepare_v2(h, q, -1, &st, NULL) != SQLITE_OK) return SQLITE_ERROR;
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        const char *ty = (const char *)sqlite3_column_text(st, 0);
+        const char *sq = (const char *)sqlite3_column_text(st, 1);
+        if (strcmp(ty, "table") == 0) snprintf(ddl, sizeof(ddl), "%s", sq);
+        else if (strcmp(ty, "index") == 0 && nidx < 4)
+            snprintf(idx[nidx++], sizeof(idx[0]), "%s", sq);
+    }
+    sqlite3_finalize(st);
+    char *c = strstr(ddl, "site_id");
+    if (!c) return SQLITE_OK;
+    char *e = c + strlen("site_id");
+    while (*e == ' ') e++;
+    if (strncmp(e, "INTEGER", 7) != 0) return SQLITE_ERROR;
+    e += 7;
+    char *t = e;
+    while (*t == ' ' || *t == '\n') t++;
+    if (*t == ',') {
+        memmove(c, t + 1, strlen(t + 1) + 1);
+    } else {                           /* the last column: cut its comma */
+        while (c > ddl && c[-1] != ',') c--;
+        if (c == ddl) return SQLITE_ERROR;
+        memmove(c - 1, e, strlen(e) + 1);
+    }
+    snprintf(q, sizeof(q), "ALTER TABLE %s RENAME TO pre_v25_old", tbl);
+    if (sqlite3_exec(h, q, NULL, NULL, NULL) != SQLITE_OK) return SQLITE_ERROR;
+    /* RENAME rewrote nothing in ddl: it was read before. */
+    if (sqlite3_exec(h, ddl, NULL, NULL, NULL) != SQLITE_OK) return SQLITE_ERROR;
+    snprintf(q, sizeof(q), "SELECT name FROM pragma_table_info('%s')", tbl);
+    if (sqlite3_prepare_v2(h, q, -1, &st, NULL) != SQLITE_OK) return SQLITE_ERROR;
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        size_t n = strlen(cols);
+        snprintf(cols + n, sizeof(cols) - n, "%s\"%s\"", n ? "," : "",
+                 (const char *)sqlite3_column_text(st, 0));
+    }
+    sqlite3_finalize(st);
+    char cp[4400];
+    snprintf(cp, sizeof(cp), "INSERT INTO %s (%s) SELECT %s FROM pre_v25_old;"
+             "DROP TABLE pre_v25_old;", tbl, cols, cols);
+    if (sqlite3_exec(h, cp, NULL, NULL, NULL) != SQLITE_OK) return SQLITE_ERROR;
+    for (int i = 0; i < nidx; i++)
+        if (sqlite3_exec(h, idx[i], NULL, NULL, NULL) != SQLITE_OK)
+            return SQLITE_ERROR;
+    return SQLITE_OK;
+}
+
+static int pre_v25(sqlite3 *h) {
+    if (sqlite3_exec(h, "DROP TABLE IF EXISTS sites; DROP TABLE IF EXISTS device_sites;",
+                     NULL, NULL, NULL) != SQLITE_OK) return SQLITE_ERROR;
+    if (pre_v25_table(h, "sessions") != SQLITE_OK) return SQLITE_ERROR;
+    if (pre_v25_table(h, "alerts") != SQLITE_OK) return SQLITE_ERROR;
+    return pre_v25_table(h, "alert_incidents");
+}
+
 /* A file before v24 (#254 slice 4) has aprs_stations and aprs_packets
  * at their v13 shape: neither is_igate nor messages, none of tocall,
  * path, is_igate, msg_kind, msg_addressee or the wx_* columns. Rebuilt
@@ -4261,6 +4334,7 @@ static void write_v14_file(void) {
     db_close();
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(pre_v25(h), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(h,
         "DROP TABLE victron_devices; DROP TABLE victron_readings;"
         PRE_V19_INCIDENTS_SQL
@@ -4335,6 +4409,7 @@ static void write_v15_file(void) {
     db_close();
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(pre_v25(h), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(h,
         "DROP TABLE victron_readings;"
         PRE_V19_INCIDENTS_SQL
@@ -4411,6 +4486,7 @@ static void write_v16_file(void) {
     db_close();
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(pre_v25(h), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(h,
         "DROP TABLE random_devices_daily;"
         PRE_V19_INCIDENTS_SQL
@@ -4483,6 +4559,7 @@ static void write_v17_file(void) {
     db_close();
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(pre_v25(h), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(h,
         "DROP INDEX idx_coverage_intervals_last_seen;"
         "DROP TABLE coverage_intervals;"
@@ -4573,6 +4650,7 @@ static void write_v18_file(void) {
     db_close();
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(pre_v25(h), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(h,
         PRE_V19_INCIDENTS_SQL
         PRE_V22_SQL PRE_V23_SQL PRE_V24_SQL
@@ -4658,6 +4736,7 @@ static void write_v19_file(void) {
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
     char sql[4096];
+    ASSERT_EQ(pre_v25(h), SQLITE_OK);
     snprintf(sql, sizeof sql, "%s%s%s",
              PRE_V19_INCIDENTS_SQL PRE_V22_SQL PRE_V23_SQL PRE_V24_SQL,
              db_schema_migrate_v18_sql(),
@@ -4822,6 +4901,7 @@ static void write_v20_file(void) {
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
     char sql[4096];
+    ASSERT_EQ(pre_v25(h), SQLITE_OK);
     snprintf(sql, sizeof sql, "%s%s%s",
              PRE_V19_INCIDENTS_SQL PRE_V22_SQL PRE_V23_SQL PRE_V24_SQL,
              db_schema_migrate_v18_sql(),
@@ -4901,6 +4981,7 @@ static void write_v21_file(void) {
     db_close();
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(pre_v25(h), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(h,
         PRE_V22_SQL PRE_V23_SQL PRE_V24_SQL
         "INSERT INTO devices (mac,first_seen,last_seen,sources)"
@@ -5042,6 +5123,7 @@ static void write_v22_file(void) {
     db_close();
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(pre_v25(h), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(h,
         PRE_V23_SQL PRE_V24_SQL
         "INSERT INTO devices (mac,first_seen,last_seen,sources)"
@@ -5125,6 +5207,7 @@ static void write_v23_file(void) {
     db_close();
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(pre_v25(h), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(h,
         PRE_V24_SQL
         "INSERT INTO aprs_stations (call,first_seen,last_seen,visit_first,"
@@ -5201,6 +5284,349 @@ static void test_v23_migration_failure_leaves_file_unchanged(void) {
                     " WHERE name='tocall'"), 0);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM aprs_stations"), 1);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM aprs_packets"), 1);
+    unlink(db_path);
+}
+
+/* ── Schema v25: site epochs (#256) ─────────────────────────────── */
+
+/* A v24 file: a current file with the site tables and columns taken
+ * out (pre_v25()) and the stamp set to 24. One session, one alert,
+ * one incident and one device ride along. */
+static void write_v24_file(void) {
+    fresh_db();
+    db_close();
+    sqlite3 *h = NULL;
+    ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(pre_v25(h), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(h,
+        "DELETE FROM sessions;"
+       
+        "INSERT INTO sessions (started, ended, site_label)"
+        " VALUES (1600000000, 1600000900, 'Site A');"
+        "INSERT INTO alerts (key,first_seen,last_seen,type,sev,title,count)"
+        " VALUES ('portscan:10.0.0.9',1600000100,1600000200,1,1,'PORT_SCAN',4);"
+        "INSERT INTO alert_incidents (key,incident_id,type,first_seen,last_seen,"
+        "sev,peak_sev,count,observations)"
+        " VALUES ('portscan:10.0.0.9','00000000000000aa',1,1600000100,"
+        "1600000200,1,1,4,1);"
+        "INSERT INTO devices (mac,first_seen,last_seen)"
+        " VALUES ('00:11:22:00:00:01',1600000050,1600000800);"
+        "UPDATE meta SET value='24' WHERE key='schema_version';",
+        NULL, NULL, NULL), SQLITE_OK);
+    sqlite3_close(h);
+}
+
+/* v24 -> v25: the two tables and the three columns arrive, every row
+ * that was there reads as it was with site_id NULL, and the step makes
+ * no site. Seen to fail with the { 24, ... } step removed from
+ * g_steps[] (the static chain check refuses the build). */
+static void test_v24_file_migrates_additively(void) {
+    write_v24_file();
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master WHERE name IN"
+                    " ('sites','device_sites')"), 0);
+    ASSERT_EQ(db_open(db_path), 1);
+    char v[64];
+    q_text("SELECT value FROM meta WHERE key='schema_version'", v, sizeof(v));
+    ASSERT_STR(v, DB_VER_STR);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master WHERE type='table'"
+                    " AND name IN ('sites','device_sites')"), 2);
+    ASSERT_EQ(q_int("SELECT (SELECT COUNT(*) FROM pragma_table_info('sessions')"
+                    " WHERE name='site_id') + (SELECT COUNT(*) FROM"
+                    " pragma_table_info('alerts') WHERE name='site_id') +"
+                    " (SELECT COUNT(*) FROM pragma_table_info('alert_incidents')"
+                    " WHERE name='site_id')"), 3);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM device_sites"), 0);
+    ASSERT_EQ(q_int("SELECT site_id IS NULL AND started=1600000000 AND"
+                    " ended=1600000900 AND site_label='Site A' FROM sessions"), 1);
+    ASSERT_EQ(q_int("SELECT site_id IS NULL AND count=4 AND last_seen=1600000200"
+                    " FROM alerts"), 1);
+    ASSERT_EQ(q_int("SELECT site_id IS NULL AND count=4 FROM alert_incidents"), 1);
+    ASSERT_EQ(q_int("SELECT first_seen=1600000050 AND last_seen=1600000800"
+                    " FROM devices"), 1);
+    db_close();
+    ASSERT_EQ(db_open(db_path), 1);
+    db_close();
+    unlink(db_path);
+}
+
+/* A v24 file whose stamp cannot be written stays v24 with neither the
+ * tables nor the columns: the DDL and the stamp are one transaction.
+ * Seen red with migrate_step() running the step's SQL and
+ * migrate_sited() before its BEGIN IMMEDIATE (the tables and columns
+ * stayed beside a v24 stamp). */
+static void test_v24_migration_failure_leaves_file_unchanged(void) {
+    write_v24_file();
+    sqlite3 *h = NULL;
+    ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(h,
+        "CREATE TRIGGER refuse_v25 BEFORE UPDATE ON meta"
+        " WHEN NEW.key='schema_version' AND NEW.value='25'"
+        " BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        NULL, NULL, NULL), SQLITE_OK);
+    sqlite3_close(h);
+    ASSERT_EQ(db_open(db_path), 0);
+    ASSERT_EQ(db_is_open(), 0);
+    char v[32];
+    q_text("SELECT value FROM meta WHERE key='schema_version'", v, sizeof(v));
+    ASSERT_STR(v, "24");
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master WHERE name IN"
+                    " ('sites','device_sites')"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('sessions')"
+                    " WHERE name='site_id'"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('alerts')"
+                    " WHERE name='site_id'"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sessions"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM alerts"), 1);
+    unlink(db_path);
+}
+
+static void site_alert(sloth_state_t *s, const char *key, time_t t) {
+    alert_t *a = &s->alerts[s->alert_count++];
+    memset(a, 0, sizeof(*a));
+    snprintf(a->key, sizeof(a->key), "%s", key);
+    snprintf(a->title, sizeof(a->title), "PORT_SCAN");
+    snprintf(a->incident_id, sizeof(a->incident_id), "%016llx",
+             (unsigned long long)t);
+    a->type = ALERT_TYPE_PORT_SCAN;
+    a->sev = ALERT_SEV_LOW;
+    a->count = 1;
+    a->first_seen = a->last_seen = a->first_detected = t;
+}
+
+/* The writer's side: the first session of a file opens the first epoch
+ * and names it; a session with the same label stays in it; a changed
+ * --site-label ends it and opens the next; and a session, an alert, an
+ * incident and a device's span each carry the epoch that was open. The
+ * devices row keeps the whole span. Seen red with db_site_sync()'s
+ * site_open() call removed (one epoch, every row in it), and with
+ * ST_DEVICE_SITE's "?2 >= started" removed (the device carried over
+ * from site A got a row at site B from its old sighting). */
+TEST_STATE(g_se);
+static void test_site_epochs_follow_the_label(void) {
+    fresh_db();
+    const time_t t0 = 1700000000, t1 = 1700090000;
+    ASSERT_EQ(db_site_current(), 0);
+    db_site_sync("Site A", t0);
+    ASSERT_EQ(db_site_current(), 0);          /* the session opens it */
+    db_session_begin("Site A", t0);
+    long long a_id = db_site_current();
+    ASSERT_GT(a_id, 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites WHERE label='Site A' AND"
+                    " started=1700000000 AND ended IS NULL AND how='first'"
+                    " AND lat IS NULL AND lon IS NULL"), 1);
+    memset(&g_se, 0, sizeof(g_se));
+    seed_device(&g_se, 0x11, "10.0.0.5", t0 + 10);
+    seed_device(&g_se, 0x12, "10.0.0.6", t0 + 20);
+    site_alert(&g_se, "portscan:10.0.0.9", t0 + 30);
+    db_tick(&g_se, t0 + 40);
+    g_se.devices[0].last_seen = t0 + 500;
+    db_tick(&g_se, t0 + 500);
+    db_session_end(t0 + 600);
+    /* The same label again: the same epoch. */
+    db_site_sync("Site A", t0 + 700);
+    db_session_begin("Site A", t0 + 700);
+    ASSERT_EQ(db_site_current(), a_id);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 1);
+    db_session_end(t0 + 800);
+    /* No label on the command line: no change. */
+    db_site_sync(NULL, t0 + 900);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 1);
+    /* The label changed: the sensor moved. */
+    db_site_sync("Site B", t1);
+    db_session_begin("Site B", t1);
+    long long b_id = db_site_current();
+    ASSERT_GT(b_id, a_id);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites WHERE label='Site A' AND"
+                    " ended=1700090000"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites WHERE label='Site B' AND"
+                    " started=1700090000 AND ended IS NULL AND how='label'"), 1);
+    /* Device 0x12 is still in memory with its site A sighting; device
+     * 0x11 is heard again here; a third is new. */
+    g_se.devices[0].last_seen = t1 + 10;
+    seed_device(&g_se, 0x13, "10.0.0.7", t1 + 20);
+    site_alert(&g_se, "portscan:10.0.0.77", t1 + 30);
+    db_tick(&g_se, t1 + 40);
+    char sql[512];
+    snprintf(sql, sizeof(sql), "SELECT (SELECT COUNT(*) FROM sessions WHERE"
+             " site_id=%lld) * 10 + (SELECT COUNT(*) FROM sessions WHERE"
+             " site_id=%lld)", a_id, b_id);
+    ASSERT_EQ(q_int(sql), 21);
+    snprintf(sql, sizeof(sql), "SELECT COUNT(*) FROM alerts WHERE"
+             " (key='portscan:10.0.0.9' AND site_id=%lld) OR"
+             " (key='portscan:10.0.0.77' AND site_id=%lld)", a_id, b_id);
+    ASSERT_EQ(q_int(sql), 2);
+    snprintf(sql, sizeof(sql), "SELECT COUNT(*) FROM alert_incidents WHERE"
+             " (key='portscan:10.0.0.9' AND site_id=%lld) OR"
+             " (key='portscan:10.0.0.77' AND site_id=%lld)", a_id, b_id);
+    ASSERT_EQ(q_int(sql), 2);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM device_sites"), 4);
+    snprintf(sql, sizeof(sql), "SELECT COUNT(*) FROM device_sites WHERE"
+             " mac=(SELECT mac FROM devices ORDER BY first_seen LIMIT 1) AND"
+             " ((site_id=%lld AND first_seen=1700000010 AND last_seen=1700000500)"
+             " OR (site_id=%lld AND first_seen=1700090010 AND"
+             " last_seen=1700090010)) AND exact=1", a_id, b_id);
+    ASSERT_EQ(q_int(sql), 2);
+    /* Seen at site A only: one row, at A. */
+    snprintf(sql, sizeof(sql), "SELECT COUNT(*) FROM device_sites d WHERE"
+             " d.first_seen=1700000020 AND d.site_id=%lld AND NOT EXISTS"
+             " (SELECT 1 FROM device_sites e WHERE e.mac=d.mac AND"
+             " e.site_id=%lld)", a_id, b_id);
+    ASSERT_EQ(q_int(sql), 1);
+    /* The devices row is the whole file's span, as before. */
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM devices WHERE first_seen=1700000010"
+                    " AND last_seen=1700090010"), 1);
+    /* A finding that fires again at B keeps the site of its first row;
+     * its incident there carries B. */
+    g_se.alerts[0].last_seen = t1 + 50;
+    g_se.alerts[0].count = 2;
+    db_tick(&g_se, t1 + 50);
+    snprintf(sql, sizeof(sql), "SELECT site_id=%lld FROM alerts WHERE"
+             " key='portscan:10.0.0.9'", a_id);
+    ASSERT_EQ(q_int(sql), 1);
+    db_close();
+    unlink(db_path);
+}
+
+/* A sweep's session carries the sweep's own name; the site is still the
+ * operator's, so no epoch opens for it. */
+static void test_site_epoch_ignores_a_session_name(void) {
+    fresh_db();
+    db_site_sync("Site A", 1700000000);
+    db_session_begin("Site A", 1700000000);
+    db_session_end(1700000100);
+    db_site_sync("Site A", 1700000200);
+    db_session_begin("sweep:kitchen", 1700000200);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(DISTINCT site_id) FROM sessions"), 1);
+    /* An epoch that had no name takes the first one given. */
+    db_close();
+    unlink(db_path);
+    fresh_db();
+    db_session_begin(NULL, 1700000000);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites WHERE label IS NULL"), 1);
+    db_site_sync("Site A", 1700000500);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites WHERE label='Site A' AND"
+                    " started=1700000000 AND how='first'"), 1);
+    db_close();
+    unlink(db_path);
+}
+
+/* --site-epoch on a migrated file, the field case: one label at both
+ * sites, the move known only to the operator. Two epochs are declared;
+ * every session, alert and incident lands in the one its start falls
+ * in; a device seen at one site only has its whole span there; one seen
+ * at both has its first sighting at A and its last at B, each marked
+ * not exact, because the file cannot say more. Then the open epoch is
+ * cut again: a writer's exact row that crosses the cut is split the
+ * same way. Seen red with the three UPDATE ... SET site_id statements
+ * dropped (every row stayed NULL), and with the cut's "last_seen =
+ * first_seen" statement dropped (site A kept a span that reaches into
+ * site B). */
+static void test_site_epoch_places_history(void) {
+    fresh_db();
+    db_close();
+    sqlite3 *h = NULL;
+    ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(h,
+        "INSERT INTO sessions (started, ended, site_label) VALUES"
+        " (1600000000,1600000900,'rig'),(1600100000,1600100900,'rig'),"
+        " (1500000000,1500000100,'rig');"
+        "INSERT INTO alerts (key,first_seen,last_seen,type,sev,title,count)"
+        " VALUES ('a:1',1600000100,1600000200,1,1,'PORT_SCAN',1),"
+        " ('a:2',1600100100,1600100200,1,1,'PORT_SCAN',1);"
+        "INSERT INTO alert_incidents (key,incident_id,type,first_seen,last_seen,"
+        "sev,peak_sev,count,observations) VALUES"
+        " ('a:1','00000000000000aa',1,1600000100,1600000200,1,1,1,1),"
+        " ('a:1','00000000000000ab',1,1600100150,1600100200,1,1,1,1);"
+        "INSERT INTO devices (mac,first_seen,last_seen) VALUES"
+        " ('00:11:22:00:00:01',1600000050,1600000800),"
+        " ('00:11:22:00:00:02',1600100050,1600100800),"
+        " ('00:11:22:00:00:03',1600000060,1600100700),"
+        " ('00:11:22:00:00:04',1500000010,1500000020);",
+        NULL, NULL, NULL), SQLITE_OK);
+    sqlite3_close(h);
+    char err[256];
+    ASSERT_EQ(db_site_epoch(db_path, 1599990000, "site A", err, sizeof(err)), 0);
+    ASSERT_EQ(db_site_epoch(db_path, 1600050000, "site B", err, sizeof(err)), 0);
+    ASSERT_EQ(db_is_open(), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites WHERE how='operator'"), 2);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites WHERE label='site A' AND"
+                    " started=1599990000 AND ended=1600050000"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites WHERE label='site B' AND"
+                    " started=1600050000 AND ended IS NULL"), 1);
+#define SID(l) "(SELECT id FROM sites WHERE label='" l "')"
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sessions WHERE"
+                    " (started=1600000000 AND site_id=" SID("site A") ") OR"
+                    " (started=1600100000 AND site_id=" SID("site B") ") OR"
+                    " (started=1500000000 AND site_id IS NULL)"), 3);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM alerts WHERE"
+                    " (key='a:1' AND site_id=" SID("site A") ") OR"
+                    " (key='a:2' AND site_id=" SID("site B") ")"), 2);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM alert_incidents WHERE"
+                    " (incident_id='00000000000000aa' AND site_id=" SID("site A") ")"
+                    " OR (incident_id='00000000000000ab' AND site_id="
+                    SID("site B") ")"), 2);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM device_sites"), 4);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM device_sites WHERE"
+                    " mac='00:11:22:00:00:01' AND site_id=" SID("site A")
+                    " AND first_seen=1600000050 AND last_seen=1600000800 AND exact=1"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM device_sites WHERE"
+                    " mac='00:11:22:00:00:02' AND site_id=" SID("site B")
+                    " AND first_seen=1600100050 AND last_seen=1600100800 AND exact=1"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM device_sites WHERE"
+                    " mac='00:11:22:00:00:03' AND exact=0 AND"
+                    " ((site_id=" SID("site A") " AND first_seen=1600000060 AND"
+                    " last_seen=1600000060) OR (site_id=" SID("site B") " AND"
+                    " first_seen=1600100700 AND last_seen=1600100700))"), 2);
+    /* Before the first epoch: no site says where. */
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM device_sites WHERE"
+                    " mac='00:11:22:00:00:04'"), 0);
+    /* The devices rows are as they were. */
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM devices WHERE mac='00:11:22:00:00:03'"
+                    " AND first_seen=1600000060 AND last_seen=1600100700"), 1);
+    /* Refusals leave the file as it was. */
+    ASSERT_EQ(db_site_epoch(db_path, 1600050000, "again", err, sizeof(err)), -1);
+    ASSERT_STR(err, "an epoch already starts then");
+    ASSERT_EQ(db_site_epoch(db_path, 1600060000, "", err, sizeof(err)), -1);
+    ASSERT_EQ(db_site_epoch(db_path, 1600060000, "bad\nlabel", err, sizeof(err)), -1);
+    ASSERT_EQ(db_site_epoch(db_path, 0, "zero", err, sizeof(err)), -1);
+    ASSERT_EQ(db_site_epoch(db_path, time(NULL) + 3600, "later", err, sizeof(err)), -1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites"), 2);
+    /* A third epoch cuts site B, which holds one whole-span row (device
+     * 2, 1600100050..1600100800) across the cut and one instant after
+     * it (device 3). */
+    ASSERT_EQ(db_site_epoch(db_path, 1600100400, "site C", err, sizeof(err)), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites WHERE label='site B' AND"
+                    " ended=1600100400"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM device_sites WHERE"
+                    " mac='00:11:22:00:00:02' AND exact=0 AND"
+                    " ((site_id=" SID("site B") " AND first_seen=1600100050 AND"
+                    " last_seen=1600100050) OR (site_id=" SID("site C") " AND"
+                    " first_seen=1600100800 AND last_seen=1600100800))"), 2);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM device_sites WHERE"
+                    " mac='00:11:22:00:00:03' AND site_id=" SID("site C")
+                    " AND first_seen=1600100700"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM device_sites WHERE"
+                    " mac='00:11:22:00:00:03' AND site_id=" SID("site B")), 0);
+    ASSERT_EQ(q_int("SELECT site_id=" SID("site B") " FROM alert_incidents"
+                    " WHERE incident_id='00000000000000ab'"), 1);
+    /* An epoch declared between two others ends where the next begins. */
+    ASSERT_EQ(db_site_epoch(db_path, 1600020000, "site A2", err, sizeof(err)), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites WHERE label='site A2' AND"
+                    " ended=1600050000"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites WHERE label='site A' AND"
+                    " ended=1600020000"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sites WHERE ended IS NULL"), 1);
+#undef SID
+    /* The sensor starts on the placed file: the open epoch is C. */
+    ASSERT_EQ(db_open(db_path), 1);
+    db_session_begin("rig", 1600200000);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sessions s JOIN sites t ON"
+                    " t.id=s.site_id WHERE s.started=1600200000 AND"
+                    " t.label='site C'"), 1);
+    db_close();
     unlink(db_path);
 }
 
@@ -7026,6 +7452,11 @@ void run_db_tests(void) {
     RUN_TEST(test_v22_migration_failure_leaves_file_unchanged);
     RUN_TEST(test_v23_file_migrates_additively);
     RUN_TEST(test_v23_migration_failure_leaves_file_unchanged);
+    RUN_TEST(test_v24_file_migrates_additively);
+    RUN_TEST(test_v24_migration_failure_leaves_file_unchanged);
+    RUN_TEST(test_site_epochs_follow_the_label);
+    RUN_TEST(test_site_epoch_ignores_a_session_name);
+    RUN_TEST(test_site_epoch_places_history);
     RUN_TEST(test_probe_history_rows);
     RUN_TEST(test_probe_history_ages_with_observations);
     RUN_TEST(test_random_purge_keeps_a_probe_history_device);

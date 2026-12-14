@@ -181,6 +181,47 @@
     "CREATE INDEX IF NOT EXISTS idx_probe_history_ssid" \
     "  ON probe_history(ssid, bucket);\n"
 
+/* Schema v25 (#256, owner rulings 2026-11-28): site epochs. A sensor
+ * moves; `sites` holds one row per stay, in order, the open one with
+ * `ended` NULL. `how` says what opened it: 'first' (the first session
+ * of a file with no site), 'label' (--site-label changed between two
+ * sessions) or 'operator' (--site-epoch). `lat` and `lon` are for the
+ * move detector (a later step) and stay NULL until it fills them; they
+ * are the operator's own position, personal, and never in a fleet
+ * export (ruling 7).
+ *
+ * sessions, alerts and alert_incidents carry `site_id` (their own
+ * column comments). `device_sites` is a device's first and last seen at
+ * each site, beside the devices row, whose span stays the whole file's.
+ * `exact` is 1 for a row the writer kept while the site was open, and 0
+ * for one --site-epoch derived from the devices row's two ends, where
+ * only that one sighting at the site is known.
+ *
+ * Shared by the unconditional schema and the v24 -> v25 step. */
+#define SITES_DDL \
+    "CREATE TABLE IF NOT EXISTS sites (" \
+    "  id      INTEGER PRIMARY KEY AUTOINCREMENT," \
+    "  label   TEXT," \
+    "  started INTEGER NOT NULL," \
+    "  ended   INTEGER," \
+    "  lat     REAL," \
+    "  lon     REAL," \
+    "  how     TEXT NOT NULL" \
+    ");\n" \
+    "CREATE INDEX IF NOT EXISTS idx_sites_started ON sites(started);\n" \
+    "CREATE TABLE IF NOT EXISTS device_sites (" \
+    "  mac        TEXT NOT NULL," \
+    "  site_id    INTEGER NOT NULL," \
+    "  first_seen INTEGER NOT NULL," \
+    "  last_seen  INTEGER NOT NULL," \
+    "  exact      INTEGER NOT NULL DEFAULT 1," \
+    "  PRIMARY KEY (mac, site_id)" \
+    ");\n" \
+    "CREATE INDEX IF NOT EXISTS idx_device_sites_last_seen" \
+    "  ON device_sites(last_seen);\n" \
+    "CREATE INDEX IF NOT EXISTS idx_device_sites_site" \
+    "  ON device_sites(site_id, last_seen);\n"
+
 static const char SCHEMA_SQL[] =
     /* ── meta ────────────────────────────────────────────── */
     "CREATE TABLE IF NOT EXISTS meta ("
@@ -196,9 +237,15 @@ static const char SCHEMA_SQL[] =
     "  id         INTEGER PRIMARY KEY AUTOINCREMENT,"
     "  started    INTEGER NOT NULL,"
     "  ended      INTEGER,"
-    "  site_label TEXT"
+    "  site_label TEXT,"
+    /* v25 (#256): the site epoch the session ran in (sites.id), NULL
+     * for a session from before site epochs that no --site-epoch has
+     * placed. */
+    "  site_id    INTEGER"
     ");\n"
     "CREATE INDEX IF NOT EXISTS idx_sessions_started ON sessions(started);\n"
+
+    SITES_DDL
 
     /* ── devices — synthesised profiles keyed by MAC ──────── */
     "CREATE TABLE IF NOT EXISTS devices ("
@@ -726,6 +773,12 @@ static const char SCHEMA_SQL[] =
     "  acc_m   REAL,"
     "  loc_src TEXT,"
     "  loc_ts  INTEGER,"
+    /* v25 (#256): the site epoch open when the row was first written
+     * (sites.id). A finding whose key fires again at a later site keeps
+     * this; each of its incidents carries its own in alert_incidents.
+     * NULL on a row from before site epochs that no --site-epoch has
+     * placed. */
+    "  site_id INTEGER,"
     "  PRIMARY KEY (key, first_seen)"
     ");\n"
     "CREATE INDEX IF NOT EXISTS idx_alerts_last_seen ON alerts(last_seen);\n"
@@ -802,6 +855,10 @@ static const char SCHEMA_SQL[] =
     "  prelim_at     INTEGER,"
     "  confirmed_at  INTEGER,"
     "  withdraw_why  TEXT,"
+    /* v25 (#256): the site epoch the incident opened in, by the same
+     * rule as alerts.site_id. Before the key, in MIGRATE_V24_SQL's
+     * order, as the v19 and v21 columns are. */
+    "  site_id       INTEGER,"
     "  PRIMARY KEY (key, incident_id)"
     ");\n"
     /* A key's incidents in order (the alert page, the per-key bound)
@@ -1497,6 +1554,18 @@ static const char MIGRATE_V23_SQL[] =
     "ALTER TABLE aprs_packets ADD COLUMN wx_pressure_dmbar INTEGER;\n"
     "ALTER TABLE aprs_packets ADD COLUMN wx_luminosity_wm2 INTEGER;\n";
 
+/* v24 -> v25 (#256, 2026-12-14): site epochs. `sites` and
+ * `device_sites` are created (the same DDL the unconditional schema
+ * carries) and sessions, alerts and alert_incidents gain `site_id`.
+ * Additive only: every existing row reads site_id NULL, which is what
+ * it recorded, since nothing knew a site before. No site is made here:
+ * the first session of the upgraded build opens one, and the operator
+ * places the history with --site-epoch. The three ALTERs are not in
+ * this text: db.c runs one for each of the three tables the file has
+ * (migrate_sited()), because a file from before alert_incidents has
+ * two of them and the all-or-nothing table guard would skip all three. */
+static const char MIGRATE_V24_SQL[] = SITES_DDL;
+
 const char *db_schema_sql(void)        { return SCHEMA_SQL; }
 const char *db_schema_meta_sql(void)   { return META_SQL; }
 int db_schema_version(void)            { return DB_SCHEMA_VERSION; }
@@ -1523,6 +1592,7 @@ const char *db_schema_migrate_v20_sql(void) { return MIGRATE_V20_SQL; }
 const char *db_schema_migrate_v21_sql(void) { return MIGRATE_V21_SQL; }
 const char *db_schema_migrate_v22_sql(void) { return MIGRATE_V22_SQL; }
 const char *db_schema_migrate_v23_sql(void) { return MIGRATE_V23_SQL; }
+const char *db_schema_migrate_v24_sql(void) { return MIGRATE_V24_SQL; }
 
 /* --print-schema (#185 item 4). The statements a new file gets, in the
  * order db_open() applies them, then the version row check_version()

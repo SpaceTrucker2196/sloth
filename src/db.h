@@ -172,7 +172,11 @@
  * msg_kind, msg_addressee and the ten wx_* weather columns. Additive
  * only: a v23 row reads every new column at its default (0/NULL),
  * which is what it recorded - nothing decoded any of this before. */
-#define DB_SCHEMA_VERSION 24
+/* Bumped to 25 (#256, owner rulings 2026-11-28): site epochs. New
+ * tables `sites` and `device_sites`; sessions, alerts and
+ * alert_incidents gain `site_id`. Additive only: a v24 row reads
+ * site_id NULL (no site was known), and the step makes no site. */
+#define DB_SCHEMA_VERSION 25
 
 /* The least time between two drains of the probe counter into
  * probe_history (src/probe_hist.h), and a drain at db_close(). Each
@@ -365,8 +369,45 @@ long long db_size_bytes(void);
  * timestamp and only genuinely new ones fall inside this run. What was
  * missing is the boundary: a record of when the visits were. */
 
-/* Record the start of a survey session. `site_label` may be NULL. */
+/* Record the start of a survey session. `site_label` may be NULL. The
+ * session is stamped with the open site epoch; a file with none gets
+ * its first here, with the session's label. */
 void db_session_begin(const char *site_label, time_t now);
+
+/* ── site epochs (#256) ────────────────────────────────────────
+ *
+ * A sensor moves, and a site epoch is one stay: a `sites` row, the open
+ * one with `ended` NULL. Sessions, alerts and incidents are stamped with
+ * the epoch open when they were first written, and device_sites keeps a
+ * device's first and last seen at each site. This step has the
+ * operator's two ways to open one; the detector (--site-move-km) is a
+ * later step. */
+
+/* --site-label, between sessions: when the open epoch has a label and
+ * `label` is another, the open one ends at `now` and a new one starts
+ * ('label'). A NULL label changes nothing; an open epoch with no label
+ * takes it. Call before db_session_begin(). */
+void db_site_sync(const char *label, time_t now);
+
+/* The open epoch's sites.id, 0 when the file has none (or no database
+ * is open). */
+long long db_site_current(void);
+
+/* --site-epoch WHEN=LABEL, one shot on a file no daemon need stop for:
+ * an epoch that starts at `when` ('operator'). The epoch `when` falls
+ * in ends there, the new one ends where the next begins (open when
+ * there is none), and every session, alert and incident is placed by
+ * its start among the epochs the file then has (one that began before
+ * the first epoch keeps NULL). device_sites is rebuilt for the rows it
+ * can no longer vouch for: a device whose whole span lies in one epoch
+ * gets that span, exact; one whose span crosses epochs gets its first
+ * sighting at the epoch that holds it and its last at the epoch that
+ * holds that, each a single instant marked exact 0, and nothing at an
+ * epoch between, where the file cannot say. One BEGIN IMMEDIATE
+ * transaction; a failure leaves the file as it was. 0, or -1 with the
+ * reason in err. */
+int  db_site_epoch(const char *path, time_t when, const char *label,
+                   char *err, size_t errsz);
 
 /* Stamp the current session's end. Safe if none was begun. */
 void db_session_end(time_t now);
@@ -528,6 +569,8 @@ typedef struct {
 
 static inline void db_session_begin(const char *l, time_t n) { (void)l; (void)n; }
 static inline void db_session_end(time_t n)                  { (void)n; }
+static inline void db_site_sync(const char *l, time_t n)     { (void)l; (void)n; }
+static inline long long db_site_current(void)                { return 0; }
 static inline time_t db_previous_session_end(void)           { return 0; }
 static inline int db_new_since(db_new_kind_t k, time_t s,
                                db_new_entity_t *o, int m)
@@ -630,6 +673,10 @@ const char *db_schema_migrate_v22_sql(void);
  * aprs_stations and aprs_packets - see the DB_SCHEMA_VERSION comment
  * above. */
 const char *db_schema_migrate_v23_sql(void);
+/* v24 -> v25 (#256): CREATE TABLE IF NOT EXISTS sites and device_sites,
+ * and ALTER TABLE ADD COLUMN site_id on sessions, alerts and
+ * alert_incidents. */
+const char *db_schema_migrate_v24_sql(void);
 
 /* victron_readings' value column `i` (0 from voltage_v, in the writer's
  * bind order), NULL past the last. From DB_VICTRON_FIRST_ENUM on, an enumeration
