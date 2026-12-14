@@ -54,6 +54,10 @@ ssidwatch_err_t ssid_watch_load(const char *path, int *line,
 
     memset(&l, 0, sizeof(l));
     memset(&g_watch, 0, sizeof(g_watch));
+    /* Nothing reads it before read() fills it (have is 0); cppcheck
+     * 2.13 does not follow that and calls the first memchr() a read of
+     * an uninitialised buffer. */
+    memset(buf, 0, sizeof(buf));
     if (line) *line = 0;
     if (err) *err = SSIDPAT_OK;
     if (!path) return SSIDWATCH_EOPEN;
