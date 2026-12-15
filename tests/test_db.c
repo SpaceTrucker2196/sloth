@@ -36,6 +36,7 @@
 #include "alert_lifecycle.h"
 #include "questions.h"
 #include "probe_hist.h"
+#include "drone.h"
 #include "daemon_start.h"
 
 /* The current schema version as meta stores it: every "migrates to
@@ -231,7 +232,11 @@ static void test_schema_tables_have_seen_columns(void) {
                                           /* question_status (#244, v22):
                                            * one answer, as it changed,
                                            * per row, a sample. */
-                                          "question_status (" };
+                                          "question_status (",
+                                          /* drone_track (#265 slice 3,
+                                           * v26): one point of a path
+                                           * per row, a sample. */
+                                          "drone_track (" };
 
     int tables = 0, entities = 0, with_both = 0;
     for (const char *p = strstr(sql, "CREATE TABLE"); p;
@@ -4252,7 +4257,14 @@ static int pre_v25_table(sqlite3 *h, const char *tbl) {
     return SQLITE_OK;
 }
 
+/* A file before v26 (#265 slice 3) has no drone tables. Every fixture
+ * older than v25 runs pre_v25(), which runs this first. */
+#define PRE_V26_SQL \
+    "DROP TABLE IF EXISTS drones; DROP TABLE IF EXISTS drone_track;"
+
 static int pre_v25(sqlite3 *h) {
+    if (sqlite3_exec(h, PRE_V26_SQL, NULL, NULL, NULL) != SQLITE_OK)
+        return SQLITE_ERROR;
     if (sqlite3_exec(h, "DROP TABLE IF EXISTS sites; DROP TABLE IF EXISTS device_sites;",
                      NULL, NULL, NULL) != SQLITE_OK) return SQLITE_ERROR;
     if (pre_v25_table(h, "sessions") != SQLITE_OK) return SQLITE_ERROR;
@@ -5379,6 +5391,178 @@ static void test_v24_migration_failure_leaves_file_unchanged(void) {
                     " WHERE name='site_id'"), 0);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM sessions"), 1);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM alerts"), 1);
+    unlink(db_path);
+}
+
+/* ── Schema v26: drones heard by Remote ID (#265 slice 3) ───────── */
+
+/* A v25 file: a current file with the drone tables dropped and the
+ * stamp set to 25. A device and a site ride along. */
+static void write_v25_file(void) {
+    fresh_db();
+    db_close();
+    sqlite3 *h = NULL;
+    ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(h,
+        PRE_V26_SQL
+        "INSERT INTO devices (mac,first_seen,last_seen)"
+        " VALUES ('00:11:22:00:00:26',1600000050,1600000800);"
+        "UPDATE meta SET value='25' WHERE key='schema_version';",
+        NULL, NULL, NULL), SQLITE_OK);
+    sqlite3_close(h);
+}
+
+/* v25 -> v26: the two tables and their indexes arrive empty, and the
+ * rows that were there read as they were. Seen to fail with the
+ * { 25, ... } step removed from g_steps[] (the static chain check
+ * refuses the build). */
+static void test_v25_file_migrates_additively(void) {
+    write_v25_file();
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master WHERE name IN"
+                    " ('drones','drone_track')"), 0);
+    ASSERT_EQ(db_open(db_path), 1);
+    char v[64];
+    q_text("SELECT value FROM meta WHERE key='schema_version'", v, sizeof(v));
+    ASSERT_STR(v, DB_VER_STR);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('drones')"), 25);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('drone_track')"), 8);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('drone_track')"
+                    " WHERE pk > 0"), 2);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master WHERE type='index'"
+                    " AND name IN ('idx_drones_last_seen',"
+                    "'idx_drone_track_last_seen')"), 2);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM drones"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM drone_track"), 0);
+    ASSERT_EQ(q_int("SELECT first_seen=1600000050 AND last_seen=1600000800"
+                    " FROM devices WHERE mac='00:11:22:00:00:26'"), 1);
+    db_close();
+    ASSERT_EQ(db_open(db_path), 1);
+    db_close();
+    unlink(db_path);
+}
+
+/* A v25 file whose stamp cannot be written stays v25 without the
+ * tables: the CREATE and the stamp are one transaction, migrate_step()'s
+ * BEGIN IMMEDIATE, the same code the v22 and v24 tests saw red. */
+static void test_v25_migration_failure_leaves_file_unchanged(void) {
+    write_v25_file();
+    sqlite3 *h = NULL;
+    ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(h,
+        "CREATE TRIGGER refuse_v26 BEFORE UPDATE ON meta"
+        " WHEN NEW.key='schema_version' AND NEW.value='26'"
+        " BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        NULL, NULL, NULL), SQLITE_OK);
+    sqlite3_close(h);
+    ASSERT_EQ(db_open(db_path), 0);
+    ASSERT_EQ(db_is_open(), 0);
+    char v[32];
+    q_text("SELECT value FROM meta WHERE key='schema_version'", v, sizeof(v));
+    ASSERT_STR(v, "25");
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master WHERE name IN"
+                    " ('drones','drone_track','idx_drones_last_seen',"
+                    "'idx_drone_track_last_seen')"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM devices"), 1);
+    unlink(db_path);
+}
+
+/* The F3411 messages of tests/test_remote_id.c, hand-built there per
+ * the standard: Basic ID "TEST0001" (serial, multirotor); Location at
+ * 10.0, -20.5, geodetic 50.5 m, height -5.0 m over ground, 4.25 m/s,
+ * track 215, climb -1.5 m/s; System with the operator at 10.0, -20.5,
+ * 25.0 m, live. The positions are an invented place. */
+static const uint8_t DR_BASIC[25] = {
+    0x02, 0x11,
+    'T','E','S','T','0','0','0','1', 0,0,0,0, 0,0,0,0, 0,0,0,0,
+    0, 0, 0
+};
+static const uint8_t DR_LOC[25] = {
+    0x12, 0x26, 35, 17, 0xFD,
+    0x00,0xE1,0xF5,0x05, 0xC0,0xF2,0xC7,0xF3,
+    0x34,0x08, 0x35,0x08, 0xC6,0x07,
+    0x4A, 0x13, 0x1B,0x0E, 0xF2, 0x00
+};
+static const uint8_t DR_SYS[25] = {
+    0x42, 0x05,
+    0x00,0xE1,0xF5,0x05, 0xC0,0xF2,0xC7,0xF3,
+    0x2C,0x01, 7, 0x98,0x08, 0xD0,0x07, 0x25, 0x02,0x08,
+    0x04,0x03,0x02,0x01, 0x00
+};
+static const uint8_t DR_MAC[6] = { 0x02, 0x00, 0x5E, 0x00, 0x53, 0x26 };
+
+static int dr_note(const uint8_t msg[25], int8_t rssi, time_t ts) {
+    uint8_t b[27] = { 0x0D, 0x01 };
+    memcpy(b + 2, msg, 25);
+    return drone_note_ble(DR_MAC, 0xFFFA, b, sizeof(b), 0, 1, rssi, ts);
+}
+
+/* The writer: sloth-wifi's tick writes the drone table's row with its
+ * Basic ID, Location and operator position, and one drone_track point
+ * per second of a new Location. A later tick that hears only a Basic ID
+ * keeps the row's Location and operator values, and adds no point. */
+static void test_drone_rows_written(void) {
+    fresh_db();
+    drone_clear();
+    sloth_state_t s;
+    memset(&s, 0, sizeof(s));
+    ASSERT_EQ(dr_note(DR_BASIC, -61, 1700000000), 1);
+    ASSERT_EQ(dr_note(DR_LOC, -58, 1700000001), 1);
+    ASSERT_EQ(dr_note(DR_SYS, -57, 1700000002), 1);
+    db_tick(&s, 1700000002);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM drones"), 1);
+    ASSERT_EQ(q_int("SELECT via=1 AND first_seen=1700000000 AND"
+                    " last_seen=1700000002 AND frames=3 AND rssi=-57 AND"
+                    " id_type=1 AND ua_type=1 AND uas_id='TEST0001'"
+                    " FROM drones WHERE mac='02:00:5e:00:53:26'"), 1);
+    ASSERT_EQ(q_int("SELECT abs(lat-10.0)<1e-9 AND abs(lon+20.5)<1e-9 AND"
+                    " abs(alt_geo_m-50.5)<1e-9 AND abs(alt_baro_m-50.0)<1e-9"
+                    " AND abs(height_m+5.0)<1e-9 AND height_ref=1 AND"
+                    " abs(speed_mps-4.25)<1e-9 AND track_deg=215 AND"
+                    " abs(vspeed_mps+1.5)<1e-9 AND status=2 AND"
+                    " loc_seen=1700000001 FROM drones"), 1);
+    ASSERT_EQ(q_int("SELECT op_loc_type=1 AND abs(op_lat-10.0)<1e-9 AND"
+                    " abs(op_lon+20.5)<1e-9 AND abs(op_alt_m-25.0)<1e-9 AND"
+                    " op_seen=1700000002 FROM drones"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM drone_track"), 1);
+    ASSERT_EQ(q_int("SELECT last_seen=1700000001 AND abs(lat-10.0)<1e-9 AND"
+                    " abs(lon+20.5)<1e-9 AND abs(alt_geo_m-50.5)<1e-9 AND"
+                    " track_deg=215 FROM drone_track"), 1);
+    /* Only a Basic ID since: the row keeps its Location and operator. */
+    ASSERT_EQ(dr_note(DR_BASIC, -60, 1700000010), 1);
+    db_tick(&s, 1700000010);
+    ASSERT_EQ(q_int("SELECT last_seen=1700000010 AND frames=4 AND rssi=-60"
+                    " AND loc_seen=1700000001 AND abs(lat-10.0)<1e-9 AND"
+                    " op_seen=1700000002 AND abs(op_lon+20.5)<1e-9"
+                    " FROM drones"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM drone_track"), 1);
+    /* A new Location a second later is a second point. */
+    ASSERT_EQ(dr_note(DR_LOC, -59, 1700000011), 1);
+    db_tick(&s, 1700000011);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM drone_track"), 2);
+    ASSERT_EQ(q_int("SELECT loc_seen FROM drones"), 1700000011);
+    drone_clear();
+    db_close();
+    unlink(db_path);
+}
+
+/* A Location without a position writes NULLs and no track point: never
+ * a 0,0 the message did not give. Seen red with the track's have_pos
+ * test removed (a 0,0 point was written). */
+static void test_drone_no_position_no_point(void) {
+    fresh_db();
+    drone_clear();
+    sloth_state_t s;
+    memset(&s, 0, sizeof(s));
+    uint8_t loc[25];
+    memcpy(loc, DR_LOC, 25);
+    memset(loc + 5, 0, 8);           /* lat and lon 0: "unknown" [FMT] */
+    ASSERT_EQ(dr_note(loc, -58, 1700000100), 1);
+    db_tick(&s, 1700000100);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM drones WHERE lat IS NULL AND"
+                    " lon IS NULL AND loc_seen=1700000100"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM drone_track"), 0);
+    drone_clear();
+    db_close();
     unlink(db_path);
 }
 
@@ -7646,6 +7830,10 @@ void run_db_tests(void) {
     RUN_TEST(test_v23_migration_failure_leaves_file_unchanged);
     RUN_TEST(test_v24_file_migrates_additively);
     RUN_TEST(test_v24_migration_failure_leaves_file_unchanged);
+    RUN_TEST(test_v25_file_migrates_additively);
+    RUN_TEST(test_v25_migration_failure_leaves_file_unchanged);
+    RUN_TEST(test_drone_rows_written);
+    RUN_TEST(test_drone_no_position_no_point);
     RUN_TEST(test_site_epochs_follow_the_label);
     RUN_TEST(test_site_epoch_ignores_a_session_name);
     RUN_TEST(test_site_move_opens_an_epoch);

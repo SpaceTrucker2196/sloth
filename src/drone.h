@@ -11,12 +11,15 @@
  * sloth-wifi's BLE path (ble_hci.c) and its beacon path
  * (capture/probe.c) hand each Remote ID frame here; src/remote_id.c
  * decodes it and this table keeps, per transmitter, the newest Basic ID
- * and Location. In memory only: no record, store or view yet.
+ * and Location. sloth-wifi's db_tick() writes the table to sloth.db's
+ * `drones` and `drone_track` (schema v26, slice 3); no record or view
+ * yet.
  *
  * The System message carries the operator's position: where a person
  * stands. The owner's ruling of 2026-12-15 ("Store it, never share"):
  * sloth.db keeps it like other heard rows, and the fleet export always
- * withholds it. This slice keeps it in memory only.
+ * withholds it. sloth.db keeps it on the `drones` row; slothweb's fleet
+ * export reads no drone table.
  *
  * Every frame is a claim by whatever sent it; nothing is
  * authenticated. */
@@ -36,8 +39,10 @@ typedef struct {
     char     id[REMOTE_ID_UAS_ID + 1];   /* printable or empty */
     uint8_t  have_location;
     remote_id_location_t loc;
+    time_t   loc_seen;        /* when `loc` was last decoded */
     uint8_t  have_system;
     remote_id_system_t sys;   /* operator position: personal, never shared */
+    time_t   sys_seen;        /* when `sys` was last decoded */
 } drone_t;
 
 /* A BLE Service Data body after its UUID. `clipped` set: the advert

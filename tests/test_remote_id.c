@@ -491,6 +491,8 @@ static void walk(const char *dir, walk_t *w) {
             !strcmp(path, "include/remote_id.h") ||
             !strcmp(path, "src/drone.c") || !strcmp(path, "src/drone.h"))
             w->own++;
+        else if (!strcmp(path, "src/db.c"))
+            ;   /* slice 3: reads the drone table's decoded fields */
         else if (!S_ISREG(st.st_mode) || file_names(path, "remote_id_") ||
                  file_names(path, "remote_id.h"))
             w->hits++;
@@ -507,7 +509,8 @@ static void walk(const char *dir, walk_t *w) {
 static int drone_allowed(const char *path) {
     return !strcmp(path, "src/drone.c") || !strcmp(path, "src/drone.h") ||
            !strcmp(path, "src/ble_hci.c") || !strcmp(path, "src/capture/probe.c") ||
-           !strcmp(path, "src/reset_all.c");   /* drone_clear() only */
+           !strcmp(path, "src/reset_all.c") ||  /* drone_clear() only */
+           !strcmp(path, "src/db.c");           /* slice 3: sloth.db */
 }
 
 typedef struct { int files, hits, callers; } dwalk_t;
@@ -551,7 +554,7 @@ static void test_only_two_paths_feed_the_drone_table(void) {
     dwalk("include", &w);
     dwalk("src", &w);
     ASSERT_GT(w.files, 300);
-    ASSERT_EQ(w.callers, 5);
+    ASSERT_EQ(w.callers, 6);
     ASSERT_EQ(w.hits, 0);
 }
 

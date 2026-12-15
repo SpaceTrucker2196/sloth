@@ -176,7 +176,13 @@
  * tables `sites` and `device_sites`; sessions, alerts and
  * alert_incidents gain `site_id`. Additive only: a v24 row reads
  * site_id NULL (no site was known), and the step makes no site. */
-#define DB_SCHEMA_VERSION 25
+/* Bumped to 26 (#265 slice 3, owner ruling 2026-12-15 "Store it, never
+ * share"): drones and drone_track are new tables, the Remote ID
+ * transmitters sloth-wifi heard and their paths, on the observation
+ * tier (src/db_schema.c, DRONES_DDL). The v25 -> v26 step creates them
+ * and their indexes with the stamp in one transaction. No existing
+ * table or value changes. */
+#define DB_SCHEMA_VERSION 26
 
 /* The least time between two drains of the probe counter into
  * probe_history (src/probe_hist.h), and a drain at db_close(). Each
@@ -690,6 +696,9 @@ const char *db_schema_migrate_v23_sql(void);
  * and ALTER TABLE ADD COLUMN site_id on sessions, alerts and
  * alert_incidents. */
 const char *db_schema_migrate_v24_sql(void);
+/* v25 -> v26 (#265 slice 3): CREATE TABLE IF NOT EXISTS drones and
+ * drone_track and their indexes. */
+const char *db_schema_migrate_v25_sql(void);
 
 /* victron_readings' value column `i` (0 from voltage_v, in the writer's
  * bind order), NULL past the last. From DB_VICTRON_FIRST_ENUM on, an enumeration

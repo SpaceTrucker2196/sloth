@@ -48,10 +48,12 @@ static void keep_locked(const uint8_t mac[6], const remote_id_frame_t *f,
         case REMOTE_ID_T_LOCATION:
             d->have_location = 1;
             d->loc = m->u.location;
+            d->loc_seen = ts;
             break;
         case REMOTE_ID_T_SYSTEM:
             d->have_system = 1;
             d->sys = m->u.system;
+            d->sys_seen = ts;
             break;
         default:
             break;

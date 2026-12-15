@@ -222,6 +222,76 @@
     "CREATE INDEX IF NOT EXISTS idx_device_sites_site" \
     "  ON device_sites(site_id, last_seen);\n"
 
+/* Schema v26 (#265 slice 3, owner ruling 2026-12-15 "Store it, never
+ * share"): drones heard by their ASTM F3411 Remote ID, from sloth-wifi's
+ * drone table (src/drone.c). Every value is a claim by the transmitter;
+ * nothing in Remote ID is authenticated.
+ *
+ * `drones` is one row per transmitter address, its newest state.
+ * `via` is a bit set: 1 BLE service data, 2 Wi-Fi beacon. `rssi` is the
+ * last frame's, NULL when not known. `id_type`, `ua_type` and `uas_id`
+ * are the Basic ID message's ([ODID] ODID_idtype, ODID_uatype; the ID
+ * as text for types 1 and 2 only, else NULL); NULL with no Basic ID
+ * heard. The Location columns are NULL with no Location heard, each one
+ * also NULL when its message said "unknown": lat/lon degrees, alt_geo_m
+ * and alt_baro_m metres, height_m metres over `height_ref` (1 ground,
+ * 0 takeoff), speed_mps ground speed, track_deg 0-359, vspeed_mps up
+ * positive, `status` the raw ODID_status; `loc_seen` when the newest
+ * Location was heard. The op_* columns are the System message's
+ * operator position: where a person stands. sloth.db keeps it like
+ * other heard rows, and it is never in a fleet export (the owner's
+ * ruling); `op_loc_type` 0 takeoff, 1 live, 2 fixed; `op_seen` when the
+ * newest System message was heard.
+ *
+ * `drone_track` is one row per transmitter and second in which a
+ * Location with a position was the newest: the path, never the
+ * operator. No row has a 0,0 position that the message did not give.
+ *
+ * Both tables are on the observation tier. Shared by the unconditional
+ * schema and the v25 -> v26 step. */
+#define DRONES_DDL \
+    "CREATE TABLE IF NOT EXISTS drones (" \
+    "  mac         TEXT PRIMARY KEY," \
+    "  via         INTEGER NOT NULL," \
+    "  first_seen  INTEGER NOT NULL," \
+    "  last_seen   INTEGER NOT NULL," \
+    "  frames      INTEGER NOT NULL," \
+    "  rssi        INTEGER," \
+    "  id_type     INTEGER," \
+    "  ua_type     INTEGER," \
+    "  uas_id      TEXT," \
+    "  status      INTEGER," \
+    "  lat         REAL," \
+    "  lon         REAL," \
+    "  alt_geo_m   REAL," \
+    "  alt_baro_m  REAL," \
+    "  height_m    REAL," \
+    "  height_ref  INTEGER," \
+    "  speed_mps   REAL," \
+    "  track_deg   INTEGER," \
+    "  vspeed_mps  REAL," \
+    "  loc_seen    INTEGER," \
+    "  op_loc_type INTEGER," \
+    "  op_lat      REAL," \
+    "  op_lon      REAL," \
+    "  op_alt_m    REAL," \
+    "  op_seen     INTEGER" \
+    ");\n" \
+    "CREATE INDEX IF NOT EXISTS idx_drones_last_seen ON drones(last_seen);\n" \
+    "CREATE TABLE IF NOT EXISTS drone_track (" \
+    "  mac        TEXT NOT NULL," \
+    "  last_seen  INTEGER NOT NULL," \
+    "  lat        REAL NOT NULL," \
+    "  lon        REAL NOT NULL," \
+    "  alt_geo_m  REAL," \
+    "  height_m   REAL," \
+    "  speed_mps  REAL," \
+    "  track_deg  INTEGER," \
+    "  PRIMARY KEY (mac, last_seen)" \
+    ");\n" \
+    "CREATE INDEX IF NOT EXISTS idx_drone_track_last_seen" \
+    "  ON drone_track(last_seen);\n"
+
 static const char SCHEMA_SQL[] =
     /* ── meta ────────────────────────────────────────────── */
     "CREATE TABLE IF NOT EXISTS meta ("
@@ -1302,7 +1372,8 @@ static const char SCHEMA_SQL[] =
 
     COVERAGE_INTERVALS_DDL
     QUESTION_STATUS_DDL
-    PROBE_HISTORY_DDL;
+    PROBE_HISTORY_DDL
+    DRONES_DDL;
 
 /* Applied before the version check — see db.h. */
 static const char META_SQL[] =
@@ -1566,6 +1637,10 @@ static const char MIGRATE_V23_SQL[] =
  * two of them and the all-or-nothing table guard would skip all three. */
 static const char MIGRATE_V24_SQL[] = SITES_DDL;
 
+/* v25 -> v26 (#265 slice 3, 2026-12-15): drones and drone_track, two
+ * new tables and their indexes. No existing table or value changes. */
+static const char MIGRATE_V25_SQL[] = DRONES_DDL;
+
 const char *db_schema_sql(void)        { return SCHEMA_SQL; }
 const char *db_schema_meta_sql(void)   { return META_SQL; }
 int db_schema_version(void)            { return DB_SCHEMA_VERSION; }
@@ -1593,6 +1668,7 @@ const char *db_schema_migrate_v21_sql(void) { return MIGRATE_V21_SQL; }
 const char *db_schema_migrate_v22_sql(void) { return MIGRATE_V22_SQL; }
 const char *db_schema_migrate_v23_sql(void) { return MIGRATE_V23_SQL; }
 const char *db_schema_migrate_v24_sql(void) { return MIGRATE_V24_SQL; }
+const char *db_schema_migrate_v25_sql(void) { return MIGRATE_V25_SQL; }
 
 /* --print-schema (#185 item 4). The statements a new file gets, in the
  * order db_open() applies them, then the version row check_version()
