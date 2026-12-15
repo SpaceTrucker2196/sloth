@@ -554,10 +554,11 @@ endif
 CFLAGS += $(EXTRA_CFLAGS)
 
 # ── Intelligence pack (#231, Stage 2 of #184) ──────────────────────────────
-# The rows of sloth's six intelligence tables (src/oui.c,
+# The rows of sloth's seven intelligence tables (src/oui.c,
 # src/wifi_oui_attacker.c, src/camera_vendor.c, src/vendor_watchlist.c,
-# src/tool_fingerprint.c, src/ble_watchlist.c) are not kept by hand: they
-# are generated from the pinned pack snapshot in intel/ (six pack
+# src/tool_fingerprint.c, src/ble_watchlist.c, src/dga.c's trigram counts)
+# are not kept by hand: they
+# are generated from the pinned pack snapshot in intel/ (seven pack
 # directories, each with its manifest.json and SOURCE.md, and intel/LOCK
 # naming the pack version, the snapshot hash and the sloth-comint commit
 # it came from). tools/intel_gen, sloth's own generator written against
@@ -647,7 +648,7 @@ $(INTEL_STAMP): $(INTEL_GEN) $(INTEL_FILES)
 	@touch $@
 
 # Refresh intel/ from a pack root (PACK=<dir>: sloth-comint's packs/, or
-# an unpacked sloth-intel-pack-<ver>/). Copies the six packs' listed
+# an unpacked sloth-intel-pack-<ver>/). Copies the seven packs' listed
 # files only, verifies them, and rewrites intel/LOCK; on any refusal
 # intel/ is left as it was. The version comes from PACK/VERSION or
 # PACK/MANIFEST.json, the commit from PACK's git tree or COMMIT=<sha>.

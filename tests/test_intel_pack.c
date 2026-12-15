@@ -29,6 +29,7 @@
 #include "vendor_watchlist.h"
 #include "tool_fingerprint.h"
 #include "ble_watchlist.h"
+#include "dga.h"
 #include "../tools/intel_read.h"
 #include "alerts.h"
 #include "alerts/rules.h"
@@ -36,8 +37,8 @@
 
 #define INTEL "intel"
 
-static const char *const k_packs[6] = {
-    "attacker-ouis", "ble-watchlist", "camera-vendor",
+static const char *const k_packs[7] = {
+    "attacker-ouis", "ble-watchlist", "camera-vendor", "domain-ngrams",
     "oui-builtin", "surveillance-endpoints", "tool-fingerprints",
 };
 
@@ -86,7 +87,7 @@ static void test_lock_names_the_snapshot_the_build_reports(void) {
     ASSERT(lock != NULL);
     if (!lock) return;
     char text[1024] = "";
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 7; i++) {
         char path[256], hex[65];
         snprintf(path, sizeof(path), INTEL "/%s/manifest.json", k_packs[i]);
         size_t n = 0;
@@ -118,7 +119,7 @@ static void test_lock_names_the_snapshot_the_build_reports(void) {
     free(lock);
 }
 
-/* The committed snapshot verifies whole, and it is exactly six packs:
+/* The committed snapshot verifies whole, and it is exactly seven packs:
  * nothing in intel/ that the build would not read. */
 static void test_committed_snapshot_verifies(void) {
     ir_snapshot_t s;
@@ -137,13 +138,13 @@ static void test_committed_snapshot_verifies(void) {
     while ((de = readdir(d)) != NULL) {
         if (de->d_name[0] == '.') continue;
         int known = !strcmp(de->d_name, "LOCK");
-        for (int i = 0; i < 6; i++) if (!strcmp(de->d_name, k_packs[i])) known = 1;
+        for (int i = 0; i < 7; i++) if (!strcmp(de->d_name, k_packs[i])) known = 1;
         if (!known) fprintf(stderr, "    intel/%s is not a pack sloth reads\n", de->d_name);
         ASSERT(known);
         entries++;
     }
     closedir(d);
-    ASSERT_EQ(entries, 7);
+    ASSERT_EQ(entries, 8);
 }
 
 /* Every table's row count, pinned from pack 1.0.0. */
@@ -159,6 +160,34 @@ static void test_row_counts_are_pinned(void) {
     ASSERT_EQ(tool_signature_count(), 2);
     ble_watchlist_reset();
     ASSERT_EQ(ble_watchlist_count(), 0);
+}
+
+/* domain-ngrams (#225) lands in the cell src/dga.c reads: the reader's
+ * symbol order and dga.h's are the same. Rows and counts from pack
+ * 3.3.0's domain_ngrams.csv (rows 2, 8790 and 49549 of the file). */
+static void test_ngram_table_is_pinned(void) {
+    const uint32_t *t = dga_ngrams_builtin();
+#define NG(a, b, c) t[((long)(a) * DGA_NG_NSYM + (b)) * DGA_NG_NSYM + (c)]
+    ASSERT_EQ(NG(0, 0, 0), 207u);                              /* aaa */
+    ASSERT_EQ(NG('g' - 'a', 'o' - 'a', 'o' - 'a'), 1904u);     /* goo */
+    ASSERT_EQ(NG(DGA_NG_START, 'g' - 'a', 'o' - 'a'), 7006u);  /* ^go */
+    ASSERT_EQ(NG(DGA_NG_START, 26 + 9, DGA_NG_END), 3u);       /* ^9$ */
+    ASSERT_EQ(NG(DGA_NG_END, 0, 0), 0u);                       /* never: '$' starts nothing */
+#undef NG
+    ASSERT_EQ(IR_NG_CELLS, DGA_NG_CELLS);
+    ASSERT_EQ((int)strlen(IR_NG_SYMS), DGA_NG_NSYM);
+    ASSERT_EQ(IR_NG_SYMS[DGA_NG_START], '^');
+    ASSERT_EQ(IR_NG_SYMS[DGA_NG_END], '$');
+    ir_snapshot_t s;
+    char err[IR_ERR] = "";
+    int rc = ir_snapshot_load(INTEL, &s, err, sizeof(err));
+    ASSERT_EQ(rc, 0);
+    if (rc) return;
+    ASSERT_EQ(s.n_ngram, 50672);
+    long same = 0;
+    for (long i = 0; i < IR_NG_CELLS; i++) same += s.ngram[i] == t[i];
+    ASSERT_EQ(same, (long)IR_NG_CELLS);
+    ir_snapshot_free(&s);
 }
 
 /* Sample rows per table, first and last where the table has an order
@@ -288,7 +317,7 @@ static void rm_tree(const char *dir) {
 static int copy_intel(void) {
     g_dir[0] = '\0';   /* test_tmp_tpl() fills an EMPTY buffer */
     if (!mkdtemp(test_tmp_tpl(g_dir, sizeof(g_dir), "sloth_intel_XXXXXX"))) return -1;
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 7; i++) {
         char src[256], dst[512];
         snprintf(dst, sizeof(dst), "%s/%s", g_dir, k_packs[i]);
         if (mkdir(dst, 0700) != 0) return -1;
@@ -570,6 +599,18 @@ static void test_reader_refuses_values_the_tables_cannot_hold(void) {
         { "ble-watchlist", "ble_watchlist.csv",
           "category,match,id,subtype,min_len,max_len,source\n"
           "finder,mfr,0x1004C,-1,-1,-1,doc\n", "four hex digits" },
+        { "domain-ngrams", "domain_ngrams.csv", "trigram,count\n", "no rows" },
+        { "domain-ngrams", "domain_ngrams.csv", "trigram,count\naab,2\naaa,1\n",
+          "out of order or repeated" },
+        { "domain-ngrams", "domain_ngrams.csv", "trigram,count\naaa,2\naaa,1\n",
+          "out of order or repeated" },
+        { "domain-ngrams", "domain_ngrams.csv", "trigram,count\naA_,2\n", "three of a-z" },
+        { "domain-ngrams", "domain_ngrams.csv", "trigram,count\naaaa,2\n", "three of a-z" },
+        { "domain-ngrams", "domain_ngrams.csv", "trigram,count\naaa,0\n", "decimal 1..4294967295" },
+        { "domain-ngrams", "domain_ngrams.csv", "trigram,count\naaa,0x10\n", "decimal 1..4294967295" },
+        { "domain-ngrams", "domain_ngrams.csv", "trigram,count\naaa,4294967296\n",
+          "decimal 1..4294967295" },
+        { "domain-ngrams", "domain_ngrams.csv", "count,trigram\n1,aaa\n", "header column 1" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         ASSERT_EQ(copy_intel(), 0);
@@ -724,6 +765,7 @@ void run_intel_pack_tests(void) {
     RUN_TEST(test_lock_names_the_snapshot_the_build_reports);
     RUN_TEST(test_committed_snapshot_verifies);
     RUN_TEST(test_row_counts_are_pinned);
+    RUN_TEST(test_ngram_table_is_pinned);
     RUN_TEST(test_sample_rows_are_pinned);
     RUN_TEST(test_reader_accepts_the_copy_and_a_rewritten_manifest);
     RUN_TEST(test_reader_refuses_what_its_manifest_does_not_hold);

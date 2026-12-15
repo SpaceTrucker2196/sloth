@@ -15,7 +15,7 @@
 #include "ble_watchlist.h"
 
 const char *const ir_pack_names[IR_NPACKS] = {
-    "attacker-ouis", "ble-watchlist", "camera-vendor",
+    "attacker-ouis", "ble-watchlist", "camera-vendor", "domain-ngrams",
     "oui-builtin", "surveillance-endpoints", "tool-fingerprints",
 };
 
@@ -253,7 +253,7 @@ static int jseen_add(jp_t *j, jseen_t *s, const char *name) {
 }
 
 /* A file name directly inside the pack directory, from a small ASCII
- * alphabet. pack-schema §2 allows forward-slash paths; sloth's six
+ * alphabet. pack-schema §2 allows forward-slash paths; sloth's seven
  * packs use none, and taking only a flat name means a listed path can
  * never leave the directory (no '/', so no "..", no absolute path) and
  * the one-level stray-file scan in ir_pack_verify() sees everything a
@@ -1177,6 +1177,50 @@ fail:
     return -1;
 }
 
+/* domain-ngrams (#225): "trigram,count", one row per trigram seen, in
+ * cell order and each once (the generator in sloth-comint writes them
+ * so; a row out of order is a hand edit or another tool), every count
+ * positive. Stored dense, zero for a trigram not seen. */
+static int ng_sym(char c) {
+    const char *p = c ? strchr(IR_NG_SYMS, c) : NULL;
+    return p ? (int)(p - IR_NG_SYMS) : -1;
+}
+
+static int load_ngrams(const char *dir, const ir_manifest_t *m, ir_snapshot_t *s,
+                       char *err, size_t errsz) {
+    static const char *const cols[] = { "trigram", "count" };
+    const char *pk = m->pack_name, *fn = "domain_ngrams.csv", *val = "";
+    ir_csv_t c;
+    int r = 0;
+    long prev = -1;
+    if (pack_csv(dir, m, fn, cols, 2, &c, err, errsz) != 0) return -1;
+    if (ROWS(&c) < 1) BAD("no rows");
+    s->ngram = calloc(IR_NG_CELLS, sizeof(*s->ngram));
+    if (!s->ngram) BAD("out of memory");
+    for (r = 1; r < c.nrec; r++) {
+        val = IR_CELL(&c, r, 0);
+        int a, b, d;
+        if (strlen(val) != 3 || (a = ng_sym(val[0])) < 0 || (b = ng_sym(val[1])) < 0 ||
+            (d = ng_sym(val[2])) < 0)
+            BAD("trigram is not three of a-z 0-9 - ^ $");
+        long cell = ((long)a * IR_NG_NSYM + b) * IR_NG_NSYM + d;
+        if (cell <= prev) BAD("trigram out of order or repeated");
+        prev = cell;
+        unsigned long n;
+        val = IR_CELL(&c, r, 1);
+        if (strspn(val, "0123456789") != strlen(val) || uparse(val, 0xFFFFFFFFul, &n) != 0 ||
+            n == 0)
+            BAD("count is not a decimal 1..4294967295");
+        s->ngram[cell] = (uint32_t)n;
+        s->n_ngram = r;
+    }
+    ir_csv_free(&c);
+    return 0;
+fail:
+    ir_csv_free(&c);
+    return -1;
+}
+
 void ir_snapshot_hash(const char man_sha[IR_NPACKS][65], char out[65]) {
     sha256_ctx_t c;
     sha256_init(&c);
@@ -1200,12 +1244,13 @@ int ir_snapshot_load(const char *intel_dir, ir_snapshot_t *s, char *err, size_t 
             return -1;
     }
     ir_snapshot_hash((const char (*)[65])s->man_sha, s->hash);
-    int rc = load_attacker(intel_dir, &s->man[0], s, err, errsz);
-    if (!rc) rc = load_ble(intel_dir, &s->man[1], s, err, errsz);
-    if (!rc) rc = load_camera(intel_dir, &s->man[2], s, err, errsz);
-    if (!rc) rc = load_oui(intel_dir, &s->man[3], s, err, errsz);
-    if (!rc) rc = load_endpoints(intel_dir, &s->man[4], s, err, errsz);
-    if (!rc) rc = load_tools(intel_dir, &s->man[5], s, err, errsz);
+    int rc = load_attacker(intel_dir, &s->man[IR_P_ATTACKER], s, err, errsz);
+    if (!rc) rc = load_ble(intel_dir, &s->man[IR_P_BLE], s, err, errsz);
+    if (!rc) rc = load_camera(intel_dir, &s->man[IR_P_CAMERA], s, err, errsz);
+    if (!rc) rc = load_ngrams(intel_dir, &s->man[IR_P_NGRAMS], s, err, errsz);
+    if (!rc) rc = load_oui(intel_dir, &s->man[IR_P_OUI], s, err, errsz);
+    if (!rc) rc = load_endpoints(intel_dir, &s->man[IR_P_ENDPOINTS], s, err, errsz);
+    if (!rc) rc = load_tools(intel_dir, &s->man[IR_P_TOOLS], s, err, errsz);
     if (rc) ir_snapshot_free(s);
     return rc;
 }
@@ -1228,7 +1273,7 @@ void ir_snapshot_free(ir_snapshot_t *s) {
     }
     for (int i = 0; i < s->n_ble; i++) { free(s->ble[i].category); free(s->ble[i].source); }
     free(s->oui); free(s->att); free(s->cam); free(s->brand); free(s->svc);
-    free(s->ssid); free(s->ep); free(s->tool); free(s->ble);
+    free(s->ssid); free(s->ep); free(s->tool); free(s->ble); free(s->ngram);
     memset(s, 0, sizeof(*s));
 }
 

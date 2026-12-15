@@ -3,6 +3,19 @@
 #include <string.h>
 #include "dga.h"
 
+/* The benign-label trigram counts (#225): sloth-comint's domain-ngrams
+ * pack, made from a Tranco top-sites list (intel/domain-ngrams/SOURCE.md
+ * names the list, its hash and its terms). tools/intel_gen writes the
+ * rows from intel/; the reader refuses a table with no rows, so a build
+ * always has one. Tests swap it with dga_set_ngrams(). */
+static const uint32_t g_dga_ngrams[DGA_NG_CELLS] = {
+#include "domain_ngrams.inc"
+};
+static const uint32_t *g_ng = g_dga_ngrams;
+
+void dga_set_ngrams(const uint32_t *table) { g_ng = table; }
+const uint32_t *dga_ngrams_builtin(void) { return g_dga_ngrams; }
+
 /* Extract the leftmost label of `qname` (everything before the first
  * dot) into out[0..out_sz-1] in lowercase ASCII. Returns label length
  * (capped at out_sz - 1). */
@@ -126,9 +139,8 @@ static int vowel_pct(const char *s, int n) {
  * 27th USENIX Security Symposium, 2018) scores NXDOMAINs on 21
  * features including #14 Vowel Ratio, #18 Ratio of Consecutive
  * Consonants, #19 Ratio of Consecutive Digits and #21 Entropy — the
- * four used here. FANCI's #20, the n-gram frequency distribution, is
- * the one feature not implemented, and its absence is what the
- * "cannot" note below is about.
+ * four used here. #225 added FANCI's #20, the n-gram frequency
+ * distribution, as a sixth signal over the domain-ngrams table above.
  *
  * The weights and cut-offs are not from any paper; they are fitted to
  * the vectors in tests/test_dga.c and to the issue's own measurements,
@@ -140,11 +152,53 @@ static int vowel_pct(const char *s, int n) {
 #define DGA_DIGIT_PCT      25   /* 3 digits in 12 is already odd      */
 #define DGA_VOWEL_PCT      15   /* a-z random expects ~23% (6/26)     */
 #define DGA_FIRE_SCORE      3
+/* Mean log-probability per trigram, in thousandths of a nat, below
+ * which a sub-label reads unlike a registered name. Measured on the
+ * Q2ZV4 table (#225): 20,000 uniform [a-z] labels of 12-16 have a
+ * median of -4.10 and a 99th percentile of -3.32; the eight names of
+ * #222's false-positive list sit between -2.16 and -3.12; the
+ * CryptoLocker label `rankhydwgovdetm` is -3.53. -3.4 keeps a margin
+ * on both sides of that label. Held out one at a time against the
+ * table (each label's own trigrams taken out of the counts), the
+ * million Tranco labels fire 1.14% with the signal against 0.89%
+ * without it. */
+#define DGA_NGRAM_MILLI  (-3400)
 
 /* No single signal is worth more than 2, and the bar is 3, so at least
  * two of the five must agree before anything fires. That is the one
  * precision property carried over unchanged from the pre-#222 rule's
  * "any TWO of three", and it is why the weights stop at 2. */
+
+static int ng_sym(char c) {
+    if (c >= 'a' && c <= 'z') return c - 'a';
+    if (c >= '0' && c <= '9') return 26 + (c - '0');
+    if (c == '-') return 36;
+    return -1;
+}
+
+/* Mean over the trigrams of "^s$" of ln P(c | the two before), with
+ * add-one smoothing over the 38 symbols that can follow (a-z, 0-9,
+ * '-', '$'), in thousandths. 0 and *ok = 0 when there is no table or
+ * s holds a byte outside a-z, 0-9 and '-'. */
+static long ngram_mean_milli(const uint32_t *t, const char *s, int n, int *ok) {
+    *ok = 0;
+    if (!t || n < 1 || n > 63) return 0;
+    int f[66];
+    f[0] = DGA_NG_START;
+    for (int i = 0; i < n; i++) {
+        if ((f[i + 1] = ng_sym(s[i])) < 0) return 0;
+    }
+    f[n + 1] = DGA_NG_END;
+    double sum = 0.0;
+    for (int i = 0; i + 2 <= n + 1; i++) {
+        long row = ((long)f[i] * DGA_NG_NSYM + f[i + 1]) * DGA_NG_NSYM;
+        double pair = 0.0;
+        for (int k = 0; k < DGA_NG_NSYM; k++) pair += (double)t[row + k];
+        sum += log(((double)t[row + f[i + 2]] + 1.0) / (pair + 38.0));
+    }
+    *ok = 1;
+    return (long)floor(sum * 1000.0 / (double)n);
+}
 
 static int sublabel_score(const char *s, int n) {
     int score = 0;
@@ -191,16 +245,25 @@ static int sublabel_score(const char *s, int n) {
      * but never decide. */
     if (n >= DGA_LONG_LABEL_LEN) score += 1;
 
+    /* Trigram improbability against names people registered (FANCI's
+     * #20, #225). This is the one signal that sees a random label with
+     * an ordinary vowel ratio and no digits: `rankhydwgovdetm` scores 2
+     * on the five above and 4 with this. Worth 2, so it still needs one
+     * more signal to agree. Framed, a label of n characters has n
+     * trigrams. */
+    int ok;
+    long m = ngram_mean_milli(g_ng, s, n, &ok);
+    if (ok && m < DGA_NGRAM_MILLI) score += 2;
+
     return score;
 }
 
 /* What this does NOT catch, stated so the next reader does not assume
- * it: a random label with an ordinary vowel ratio and no digits. The
- * published CryptoLocker label `rankhydwgovdetm` (15 letters, 4
- * vowels, longest consonant run 3) scores 2 and is missed — it was
- * missed before #222 too. Separating that from a German or Slavic
- * proper noun needs FANCI's #20, an n-gram model over a benign-domain
- * corpus, which this detector has no corpus for. Conficker is out of
+ * it. Since #225 a random label with an ordinary vowel ratio is caught
+ * by the trigram signal (`rankhydwgovdetm` fires); a hash or id label
+ * under a CDN's domain (`d3nnj5jhw9z1pq.cloudfront.net`) still fires,
+ * because to any lexical rule it is the same object as a generated
+ * one; that needs a layer that knows the parent domain. Conficker is out of
  * reach for a different and older reason: .A/.B generate 8-11
  * character names and .C generates 4-9 (Honeynet Project, Werner &
  * Leder, "Know Your Enemy: Containing Conficker", 2009-03-30), so

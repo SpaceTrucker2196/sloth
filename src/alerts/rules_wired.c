@@ -1402,8 +1402,10 @@ void rule_mqtt_broker_brute(const sloth_state_t *s, time_t now) {
 }
 
 /* DGA: any qname whose leftmost label trips the dga_is_suspicious
- * heuristic — since #222 a weighted score over five length-aware
- * lexical signals, per `-`-separated piece (src/dga.c). Dedup key is
+ * heuristic — since #222 a weighted score over length-aware lexical
+ * signals, per `-`-separated piece, with #225's trigram table (src/dga.c).
+ * It stages no intel_pack: adding it to this alert is a stream change
+ * of its own (jsonl-schema). Dedup key is
  * the qname so repeated lookups only ever produce one alert.
  *
  * One fire per name per tick, naming the client that asked (#173). A

@@ -243,29 +243,97 @@ static void test_dga_digit_density_twentyfive_percent_with_short_run(void) {
     ASSERT_EQ(dga_is_suspicious("aakjxqell121.com"), 1);
 }
 
-/* The gap, pinned rather than described. A random label with an
- * English-like vowel ratio and no digits cannot reach 3:
- * `rankhydwgovdetm` is a published CryptoLocker label (same 2013-11-05
- * capture as the one above) and scores 2 — entropy ratio 0.966 and
- * length >= 14, with a longest run of 3 and 26% vowels. It was
- * missed before #222 as well, so this is a documented limit and not a
- * regression; it is the 41% tail of the recall figure above.
+/* The gap #222 left, pinned in both states. A random label with an
+ * English-like vowel ratio and no digits cannot reach 3 on the five
+ * lexical signals: `rankhydwgovdetm` is a published CryptoLocker label
+ * (same 2013-11-05 capture as the one above) and scores 2 there,
+ * entropy ratio 0.966 and length >= 14, with a longest run of 3 and 26%
+ * vowels. It was missed before #222 as well.
  *
- * Closing it needs what FANCI calls feature #20, an n-gram model over
- * a benign-domain corpus, because the separation from a real word is
- * bigram improbability and nothing cheaper: `rankhydwgovdetm` has 6
- * rare English bigrams of 14 and `schwarzkopf` has 4 of 10, so no
- * vowel, run or entropy threshold can order them. Proposed as a
- * follow-up on #222 rather than done here.
- *
- * If a later change closes this, flip the assertion — do not delete
- * it, and say in the commit which feature earned the flip. */
-static void test_dga_vowel_normal_random_is_a_known_miss(void) {
+ * #225 flips it: FANCI's feature #20, trigram improbability against
+ * names people registered (sloth-comint's domain-ngrams pack, Tranco
+ * list Q2ZV4). Its mean trigram log-probability is -3.53 against the
+ * -3.40 bar, so the sixth signal adds 2 and it scores 4. With no table
+ * the detector is #222's five signals and the miss comes back: that
+ * half is the degradation #225's criterion 4 asks for, and it is what
+ * the flip was seen against (the signal removed, the first assertion
+ * red). */
+static void test_dga_vowel_normal_random_needs_the_ngram_table(void) {
+    ASSERT_EQ(dga_is_suspicious("rankhydwgovdetm.co.uk"), 1);
+    ASSERT_EQ(dga_is_suspicious("rankhydwgovdetm.com"), 1);
+    /* One of the misses from #222's 24 uniform draws, one signal short
+     * by a different route: 13 chars, run 7 ("mrxlwbg") = 2, but 23%
+     * vowels, no digits, h/log2(13) = 0.92 and under 14 long. */
+    ASSERT_EQ(dga_is_suspicious("mrxlwbgioemfb.com"), 1);
+    dga_set_ngrams(NULL);
     ASSERT_EQ(dga_is_suspicious("rankhydwgovdetm.co.uk"), 0);
-    /* One of the 10 misses from the same 24 uniform draws, one signal
-     * short by a different route: 13 chars, run 7 ("mrxlwbg") = 2, but
-     * 23% vowels, no digits, h/log2(13) = 0.92 and under 14 long. */
     ASSERT_EQ(dga_is_suspicious("mrxlwbgioemfb.com"), 0);
+    dga_set_ngrams(dga_ngrams_builtin());
+}
+
+/* #222's eight fixed-threshold false positives stay quiet with the
+ * table (#225 criterion 2). Their means run from -2.16
+ * (cloudflareinsights) to -3.12 (schwarzkopf), all above -3.40. */
+static void test_dga_ngram_keeps_the_222_names_quiet(void) {
+    static const char *const names[] = {
+        "http-intake.logs.us5.datadoghq.com", "update-https.example.com",
+        "schwarzkopf.de", "bootstrapcdn.com", "sfdcstatic.com",
+        "cdnjs-cloudflare.com", "registry-npmjs.org", "cloudflareinsights.com",
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        int f = dga_is_suspicious(names[i]);
+        if (f) fprintf(stderr, "    %s fires\n", names[i]);
+        ASSERT_EQ(f, 0);
+    }
+}
+
+/* The limit #225 criterion 3 allows to stand, pinned: a CloudFront
+ * distribution id is uniform over [a-z0-9] like a generated label, so
+ * no lexical rule, the trigram table included, can tell them apart
+ * (its mean is -4.81, among the least registered-looking labels there
+ * are). It fires with or without the table. The layer that can quiet
+ * it knows the parent domain (an allow-list keyed on it), not the
+ * label; that is a follow-up on #225, not a tuned constant here. */
+static void test_dga_cdn_id_is_out_of_lexical_reach(void) {
+    ASSERT_EQ(dga_is_suspicious("d3nnj5jhw9z1pq.cloudfront.net"), 1);
+    dga_set_ngrams(NULL);
+    ASSERT_EQ(dga_is_suspicious("d3nnj5jhw9z1pq.cloudfront.net"), 1);
+    dga_set_ngrams(dga_ngrams_builtin());
+}
+
+/* #225 criterion 2, measured the way #222 measured it: 20,000 uniform
+ * [a-z] labels of 12-16 characters. The draws come from the LCG
+ * x = 1664525 x + 1013904223 mod 2^32 (Numerical Recipes), seeded
+ * 20261215, the top byte of each step taken mod the range. With the
+ * table the detector must recover #222's pre-change 83.7%; without it
+ * it is #222's five signals and stays below, so the recovery is the
+ * table's. */
+static uint32_t g_lcg;
+static uint32_t lcg_next(void) { g_lcg = g_lcg * 1664525u + 1013904223u; return g_lcg >> 24; }
+
+static int recall_permille(const char *alphabet, int lo, int hi) {
+    int alen = (int)strlen(alphabet), hit = 0;
+    g_lcg = 20261215u;
+    for (int d = 0; d < 20000; d++) {
+        char q[32];
+        int n = lo + (int)(lcg_next() % (uint32_t)(hi - lo + 1));
+        for (int i = 0; i < n; i++) q[i] = alphabet[lcg_next() % (uint32_t)alen];
+        memcpy(q + n, ".com", 5);
+        hit += dga_is_suspicious(q);
+    }
+    return hit / 20;
+}
+
+static void test_dga_recall_recovers_the_pre_222_figure(void) {
+    const char *az = "abcdefghijklmnopqrstuvwxyz";
+    int with = recall_permille(az, 12, 16);
+    dga_set_ngrams(NULL);
+    int without = recall_permille(az, 12, 16);
+    dga_set_ngrams(dga_ngrams_builtin());
+    fprintf(stderr, "    [a-z] 12-16 recall: %d.%d%% with the table, %d.%d%% without\n",
+            with / 10, with % 10, without / 10, without % 10);
+    ASSERT(with >= 837);
+    ASSERT(without < 837);
 }
 
 void run_dga_tests(void) {
@@ -285,5 +353,8 @@ void run_dga_tests(void) {
     RUN_TEST(test_dga_real_labels_that_used_to_fire);
     RUN_TEST(test_dga_random_12_to_16_char_labels_flagged);
     RUN_TEST(test_dga_digit_density_twentyfive_percent_with_short_run);
-    RUN_TEST(test_dga_vowel_normal_random_is_a_known_miss);
+    RUN_TEST(test_dga_vowel_normal_random_needs_the_ngram_table);
+    RUN_TEST(test_dga_ngram_keeps_the_222_names_quiet);
+    RUN_TEST(test_dga_cdn_id_is_out_of_lexical_reach);
+    RUN_TEST(test_dga_recall_recovers_the_pre_222_figure);
 }

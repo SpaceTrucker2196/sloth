@@ -327,10 +327,11 @@ file's hash is checked against by `web/tests/test_oui.c` and
 ### 3.4 Stage 2 (#231): the §3.1 tables come from the pack
 
 Done in sloth on 2026-11-18. The rows of every table in §3.1 that exists
-are no longer kept by hand: `intel/` holds the six packs sloth consumes
+are no longer kept by hand: `intel/` holds the packs sloth consumes
 (`oui-builtin`, `attacker-ouis`, `camera-vendor`,
-`surveillance-endpoints`, `tool-fingerprints`, `ble-watchlist`) copied
-from sloth-comint pack 1.0.1 with their manifests and `SOURCE.md`, and
+`surveillance-endpoints`, `tool-fingerprints`, `ble-watchlist`, and
+since #225 `domain-ngrams`, the DGA score's trigram counts) copied
+from sloth-comint (pack 1.0.1 then; bundle 3.3.0 since #225) with their manifests and `SOURCE.md`, and
 `intel/LOCK` names the version, the snapshot hash and the comint commit.
 `tools/intel_gen.c` (sloth's own generator, written against
 [[pack-schema]]; nothing of comint's tooling is in this tree) verifies

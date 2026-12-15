@@ -48,3 +48,28 @@ reserved by pack-schema §3.4.
 **Licence.** Written in sloth (SLOTH SOURCE-AVAILABLE LICENSE 1.0) by
 the owner of both repositories. sloth carries them under its own
 licence; sloth-comint publishes them under PolyForm Noncommercial 1.0.0.
+
+## signatures.csv (2.0.0, sloth-comint#11)
+
+Graded signatures of pentest hardware (`flipper-zero`, `pwnagotchi`,
+`wifi-pineapple`), in the columns and by the grades set out in
+`packs/ble-watchlist/SOURCE.md`. `tool_fingerprints.csv` and its two
+unverified rows are unchanged, and nothing here compiles this file.
+Documents fetched on 2026-11-30.
+
+- **flipper-zero**: the firmware builds its advertised name as
+  "Flipper " and the unit's name, and its serial profile advertises
+  0x3080 OR the hardware colour (0 to 3). Those UUIDs are in no SIG
+  table here. The firmware takes the BLE address from the radio chip's
+  STMicroelectronics number, not from the 0CFA22 block, so that block
+  is the maker's but not shown on this product: `shared`. Custom
+  firmware can change the name.
+- **pwnagotchi**: pwngrid's fixed transmitter address, in its own
+  source, by its first nine digits. Locally administered: no registry
+  assigns it.
+- **wifi-pineapple**: Hak5's manual: "Pineapple_XXXX", an open setup
+  network that disappears when setup is complete.
+
+Left out: 001337 as Hak5's (the IEEE gives it to Orient Power Home
+Network Ltd., whatever `packs/attacker-ouis` calls it); 0x0E29 (assigned
+to Flipper Devices; no document shows it advertised).

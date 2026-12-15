@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "pack_name": "ble-watchlist",
-  "pack_version": "1.0.1",
+  "pack_version": "2.0.0",
   "tier": "table",
   "country": null,
-  "build_time": "2026-11-16T00:00:00Z",
-  "notes": "rows moved from sloth at fa366881 (src/ble_watchlist.h)",
+  "build_time": "2026-11-30T00:00:00Z",
+  "notes": "rows moved from sloth at fa366881 (src/ble_watchlist.h); signatures.csv written here from cited sources (sloth-comint#11)",
   "files": [
     {
       "path": "ble_watchlist.csv",
@@ -18,11 +18,21 @@
       "format": "csv-rows"
     },
     {
+      "path": "signatures.csv",
+      "sha256": "bdb7b5e25ef7782d9a1bc89185e79953825e83f3b0c60bf69dc2e21e0046f700",
+      "bytes": 5409,
+      "rows": 35,
+      "source_url": "sloth-comint:packs/ble-watchlist/signatures.csv",
+      "retrieved": "2026-11-30",
+      "licence": "selection and grades written in sloth-comint and published under PolyForm Noncommercial 1.0.0; the facts are the cited sources', each named in its row",
+      "format": "csv-rows"
+    },
+    {
       "path": "SOURCE.md",
-      "sha256": "86458c4c0b642b6d1c6f882f29974fadb83a61761ab68448fa4e460de7fde955",
-      "bytes": 1581,
+      "sha256": "a3c9289ed4296b32ea73366b7fb507e8b7d417e964a9b1dd5b3ab21ff3da1933",
+      "bytes": 6595,
       "source_url": "sloth-comint:packs/ble-watchlist/SOURCE.md",
-      "retrieved": "2026-11-16",
+      "retrieved": "2026-11-30",
       "licence": "written by the owner of sloth and sloth-comint; sloth carries it under its own licence, sloth-comint publishes it under PolyForm Noncommercial 1.0.0",
       "format": "md-document"
     }

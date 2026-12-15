@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "pack_name": "domain-ngrams",
+  "pack_version": "1.0.0",
+  "tier": "table",
+  "country": null,
+  "build_time": "2026-12-15T00:00:00Z",
+  "notes": "trigram counts of domain labels from Tranco list Q2ZV4, for sloth's DGA score (sloth#225); the list itself is not in the pack",
+  "files": [
+    {
+      "path": "domain_ngrams.csv",
+      "sha256": "1726bf0c332cb494342abd2da754cd268923b7779d5db53fa330a9ce32421118",
+      "bytes": 340927,
+      "rows": 50672,
+      "source_url": "https://tranco-list.eu/download/Q2ZV4/1000000",
+      "retrieved": "2026-12-15",
+      "licence": "counts derived from the Tranco list (Le Pochat et al., NDSS 2019); its providers' terms as Tranco states them: Cisco Umbrella free of charge, Majestic CC BY 3.0, Farsight default list only, CrUX CC BY-SA 4.0, Cloudflare Radar CC BY-NC 4.0 (SOURCE.md)",
+      "format": "csv-rows",
+      "notes": "written by tools/ngram_gen; list sha256 7c76b7d3827e66bc2b8b5ca83c1a2f5ac39b4785fd3aacdc25c374bb062d9d15, 1000000 lines; 998561 labels, 1439 refused"
+    },
+    {
+      "path": "SOURCE.md",
+      "sha256": "b7cbd8a17c2899706d161106c0c01fa573052cd64591d2d304379b4c848f277d",
+      "bytes": 2963,
+      "source_url": "sloth-comint:packs/domain-ngrams/SOURCE.md",
+      "retrieved": "2026-12-15",
+      "licence": "written by the owner of sloth and sloth-comint; published under PolyForm Noncommercial 1.0.0",
+      "format": "md-document"
+    }
+  ]
+}

@@ -3,8 +3,8 @@
 # the build refuses a LOCK whose hash the packs do not hash to.
 # hash: SHA-256 over "<pack_name> <sha256 of its manifest.json>\n"
 # for each pack below, in this order (docs/wiki/pack-schema.md).
-pack_version: 1.0.2
-hash: 337eece66cd5e5ba2d44b7a1bc1b3b1155240cd9791ec2c342af07dc27e4c971
-comint_commit: 757552cb248e66eb548eca883d8bdd1da26d929c
-date: 2026-12-02
-packs: attacker-ouis ble-watchlist camera-vendor oui-builtin surveillance-endpoints tool-fingerprints
+pack_version: 3.3.0
+hash: 86a0ba2af680e79e262cb9f24ffa247986f28c1cc39c3cf1568e2ac76bac1613
+comint_commit: 030fbc31a958e7161fab2c64ed87929939a14b28
+date: 2026-12-15
+packs: attacker-ouis ble-watchlist camera-vendor domain-ngrams oui-builtin surveillance-endpoints tool-fingerprints
