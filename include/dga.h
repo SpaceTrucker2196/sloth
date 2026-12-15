@@ -11,10 +11,20 @@
  *
  * Real human-readable hostnames look very different. This function
  * gives a conservative yes/no — false positives are kept low at the
- * cost of missing dictionary-based DGAs, and since #222 also at the
- * cost of randoms with an ordinary vowel ratio; both need an n-gram
- * model. The scoring, the constants and what they do not catch are in
- * src/dga.c. */
+ * cost of missing dictionary-based DGAs. Since #225 a trigram model
+ * over registered names (sloth-comint's domain-ngrams pack) catches the
+ * randoms with an ordinary vowel ratio that #222 let through. The
+ * scoring, the constants and what they do not catch are in src/dga.c. */
+
+#include <stdint.h>
+
+/* The trigram table's layout: one count per trigram over these 39
+ * symbols, the first slowest. '^' is a label's start, '$' its end.
+ * tools/intel_read.h's IR_NG_* says the same for the generator. */
+#define DGA_NG_NSYM   39
+#define DGA_NG_START  37
+#define DGA_NG_END    38
+#define DGA_NG_CELLS  (DGA_NG_NSYM * DGA_NG_NSYM * DGA_NG_NSYM)
 
 /* Return 1 if `qname` looks like a DGA-generated domain; 0 otherwise.
  * NULL / empty / very short names always return 0. The floor is 10
@@ -27,5 +37,11 @@ int dga_is_suspicious(const char *qname);
  * bits-per-character. Exposed for tests + visualisation. Returns 0.0
  * for NULL / empty input. */
 double dga_label_entropy(const char *qname);
+
+/* The table the score reads: the built-in one from the pack, another of
+ * DGA_NG_CELLS counts, or NULL for none, when the score is #222's five
+ * signals alone. For tests; not thread-safe against a running score. */
+void            dga_set_ngrams(const uint32_t *table);
+const uint32_t *dga_ngrams_builtin(void);
 
 #endif /* SLOTH_DGA_H */

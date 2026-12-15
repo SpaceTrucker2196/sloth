@@ -1,0 +1,36 @@
+id,class,kind,value,subtype,min_len,grade,basis,registrant,source
+flock-oui,alpr,oui,B41E52,-1,-1,high,maker,Flock Safety,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+flock-ssid,alpr,ssid_prefix,Flock-,-1,-1,medium,observed,,https://gainsec.com/2025/09/27/button-presses-to-shell-on-flock-safety-license-plate-cameras-over-wi-fi/
+axon-oui,axon,oui,0025DF,-1,-1,high,maker,"Axon Enterprise, Inc.",IEEE RA MA-L (packs/ieee-registry/oui.csv)
+ring-oui-00b463,ring,oui,00B463,-1,-1,high,maker,Ring LLC,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+ring-oui-187f88,ring,oui,187F88,-1,-1,high,maker,Ring LLC,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+ring-oui-242bd6,ring,oui,242BD6,-1,-1,high,maker,Ring LLC,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+ring-oui-343ea4,ring,oui,343EA4,-1,-1,high,maker,Ring LLC,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+ring-oui-50e467,ring,oui,50E467,-1,-1,high,maker,Ring LLC,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+ring-oui-54e019,ring,oui,54E019,-1,-1,high,maker,Ring LLC,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+ring-oui-5c475e,ring,oui,5C475E,-1,-1,high,maker,Ring LLC,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+ring-oui-649a63,ring,oui,649A63,-1,-1,high,maker,Ring LLC,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+ring-oui-90486c,ring,oui,90486C,-1,-1,high,maker,Ring LLC,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+ring-oui-9c7613,ring,oui,9C7613,-1,-1,high,maker,Ring LLC,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+ring-oui-ac9fc3,ring,oui,AC9FC3,-1,-1,high,maker,Ring LLC,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+ring-oui-c4dbad,ring,oui,C4DBAD,-1,-1,high,maker,Ring LLC,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+ring-oui-cc3bfb,ring,oui,CC3BFB,-1,-1,high,maker,Ring LLC,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+ring-ssid-mac,ring,ssid_prefix,Ring-,-1,-1,medium,vendor,,https://ring.com/support/articles/0m8ts/ring-doorbell-setup-guide
+ring-ssid-setup,ring,ssid_prefix,Ring Setup,-1,-1,medium,vendor,,https://ring.com/support/articles/0m8ts/ring-doorbell-setup-guide
+meta-company,camera-glasses,ble_company,0x01AB,-1,-1,medium,shared,"Meta Platforms, Inc.",Bluetooth SIG company identifiers (packs/btsig/company_identifiers.csv); https://github.com/NullPxl/banrays/blob/de76b4da91716a94ae976b6a84f09216b9b4fac7/README.md
+meta-uuid,camera-glasses,ble_uuid16,0xFD5F,-1,-1,medium,shared,"Meta Platforms Technologies, LLC",Bluetooth SIG member UUIDs (packs/btsig/member_uuids.csv); https://github.com/NullPxl/banrays/blob/de76b4da91716a94ae976b6a84f09216b9b4fac7/README.md
+meta-tech-company,camera-glasses,ble_company,0x058E,-1,-1,medium,shared,"Meta Platforms Technologies, LLC",Bluetooth SIG company identifiers (packs/btsig/company_identifiers.csv); https://www.helpnetsecurity.com/2026/02/27/nearby-glasses-android-app-detect-smart-glasses/
+luxottica-company,camera-glasses,ble_company,0x0D53,-1,-1,medium,shared,Luxottica Group S.p.A,Bluetooth SIG company identifiers (packs/btsig/company_identifiers.csv); https://www.helpnetsecurity.com/2026/02/27/nearby-glasses-android-app-detect-smart-glasses/
+snap-company,camera-glasses,ble_company,0x03C2,-1,-1,medium,shared,Snapchat Inc,Bluetooth SIG company identifiers (packs/btsig/company_identifiers.csv); https://www.helpnetsecurity.com/2026/02/27/nearby-glasses-android-app-detect-smart-glasses/
+apple-findmy,tracker,ble_company,0x004C,18,27,medium,shared,"Apple, Inc.",Bluetooth SIG company identifiers (packs/btsig/company_identifiers.csv); https://arxiv.org/abs/2103.02282 Table 2
+samsung-tag,tracker,ble_uuid16,0xFD5A,-1,-1,high,maker,"Samsung Electronics Co., Ltd.",Bluetooth SIG member UUIDs (packs/btsig/member_uuids.csv); https://arxiv.org/abs/2210.14702
+samsung-tag-new,tracker,ble_uuid16,0xFD59,-1,-1,high,maker,"Samsung Electronics Co., Ltd.",Bluetooth SIG member UUIDs (packs/btsig/member_uuids.csv); https://arxiv.org/abs/2210.14702
+google-fhn,tracker,ble_svc_data16,0xFEAA,64,21,medium,shared,Google LLC,Bluetooth SIG member UUIDs (packs/btsig/member_uuids.csv); https://developers.google.com/nearby/fast-pair/specifications/extensions/fmdn
+google-fhn-utp,tracker,ble_svc_data16,0xFEAA,65,21,medium,shared,Google LLC,Bluetooth SIG member UUIDs (packs/btsig/member_uuids.csv); https://developers.google.com/nearby/fast-pair/specifications/extensions/fmdn
+tile,tracker,ble_uuid16,0xFEED,-1,-1,medium,shared,"Tile, Inc.",Bluetooth SIG member UUIDs (packs/btsig/member_uuids.csv); https://arxiv.org/abs/2510.00350 section 5.3
+tile-new,tracker,ble_uuid16,0xFEEC,-1,-1,medium,shared,"Tile, Inc.",Bluetooth SIG member UUIDs (packs/btsig/member_uuids.csv); https://arxiv.org/abs/2510.00350 section 5
+dult,tracker,ble_svc_data16,0xFCB2,-1,2,medium,shared,Apple Inc.,Bluetooth SIG member UUIDs (packs/btsig/member_uuids.csv); https://www.ietf.org/archive/id/draft-ietf-dult-accessory-protocol-00.txt section 3.6
+skimmer-rn-oui,card-skimmer,oui,000666,-1,-1,low,generic,Roving Networks,IEEE RA MA-L (packs/ieee-registry/oui.csv); https://www.usenix.org/system/files/sec19-bhaskar.pdf section 3
+skimmer-rn-name,card-skimmer,name_prefix,RNBT-,-1,-1,low,generic,,https://www.usenix.org/system/files/sec19-bhaskar.pdf page 383 (Incorrectly detected skimmers)
+skimmer-hc05-name,card-skimmer,name_prefix,HC-05,-1,-1,low,generic,,https://www.usenix.org/system/files/sec19-bhaskar.pdf section 3
+skimmer-hc06-name,card-skimmer,name_prefix,HC-06,-1,-1,low,generic,,https://www.usenix.org/system/files/sec19-bhaskar.pdf section 3

@@ -1,0 +1,9 @@
+id,class,kind,value,subtype,min_len,grade,basis,registrant,source
+flipper-oui,flipper-zero,oui,0CFA22,-1,-1,medium,shared,FLIPPER DEVICES INC,IEEE RA MA-L (packs/ieee-registry/oui.csv)
+flipper-name,flipper-zero,name_prefix,Flipper ,-1,-1,medium,vendor,,https://github.com/flipperdevices/flipperzero-firmware/blob/be4fb60ebd1a37e6c7217093f7038694196e1723/targets/f7/furi_hal/furi_hal_version.c
+flipper-uuid-3080,flipper-zero,ble_uuid16,0x3080,-1,-1,medium,vendor,,https://github.com/flipperdevices/flipperzero-firmware/blob/be4fb60ebd1a37e6c7217093f7038694196e1723/targets/f7/ble_glue/profiles/serial_profile.c
+flipper-uuid-3081,flipper-zero,ble_uuid16,0x3081,-1,-1,medium,vendor,,https://github.com/flipperdevices/flipperzero-firmware/blob/be4fb60ebd1a37e6c7217093f7038694196e1723/targets/f7/ble_glue/profiles/serial_profile.c
+flipper-uuid-3082,flipper-zero,ble_uuid16,0x3082,-1,-1,medium,vendor,,https://github.com/flipperdevices/flipperzero-firmware/blob/be4fb60ebd1a37e6c7217093f7038694196e1723/targets/f7/ble_glue/profiles/serial_profile.c
+flipper-uuid-3083,flipper-zero,ble_uuid16,0x3083,-1,-1,medium,vendor,,https://github.com/flipperdevices/flipperzero-firmware/blob/be4fb60ebd1a37e6c7217093f7038694196e1723/targets/f7/ble_glue/profiles/serial_profile.c
+pwnagotchi-addr,pwnagotchi,addr_prefix,DEADBEEFD,-1,-1,medium,vendor,,https://github.com/evilsocket/pwngrid/blob/52d5685f2cea1ada86e9c28b16dc912013c68b71/wifi/defines.go
+pineapple-ssid,wifi-pineapple,ssid_prefix,Pineapple_,-1,-1,medium,vendor,,https://docs.hak5.org/wifi-pineapple/setup/connecting-to-the-wifi-pineapple-over-wifi

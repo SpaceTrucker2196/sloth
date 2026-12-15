@@ -3,7 +3,7 @@
  * and nothing else, never the network.
  *
  *   intel_gen gen  INTEL_DIR OUT_DIR
- *       Verify the six packs and intel/LOCK (intel_read.h says what is
+ *       Verify the seven packs and intel/LOCK (intel_read.h says what is
  *       checked), then write one initialiser file per sloth array into
  *       OUT_DIR, the rows only; the array definitions stay in src/ and
  *       #include them. A file is rewritten only when its bytes change,
@@ -21,10 +21,11 @@
  *                                                             src/tool_fingerprint.c
  *         ble_watchlist.inc          g_pack_rows, less its terminator
  *                                                             src/ble_watchlist.c
+ *         domain_ngrams.inc          g_dga_ngrams             src/dga.c
  *         intel_pack.inc             the version and hash     src/intel_pack.c
  *
  *   intel_gen lock INTEL_DIR VERSION COMMIT DATE
- *       Verify and parse the six packs as `gen` does, then write
+ *       Verify and parse the seven packs as `gen` does, then write
  *       INTEL_DIR/LOCK naming VERSION, the snapshot hash, the comint
  *       COMMIT it came from and DATE. `make update-intel` runs it.
  *
@@ -131,7 +132,7 @@ static int gen(const ir_snapshot_t *s, const ir_lock_t *l, const char *dir) {
     if (g_buf) g_buf[0] = '\0';
     g_len = 0;
 
-    head(s, 3, "oui_builtin.csv", "g_oui", "src/oui.c");
+    head(s, IR_P_OUI, "oui_builtin.csv", "g_oui", "src/oui.c");
     /* One row per line in this shape: slothweb's fallback vendor table
      * reads this file as text (sloth-mesh's tools/oui_csv.c, oui_build_sloth()). */
     for (int i = 0; i < s->n_oui; i++) {
@@ -142,7 +143,7 @@ static int gen(const ir_snapshot_t *s, const ir_lock_t *l, const char *dir) {
     rc |= write_if_changed(dir, "oui_builtin.inc");
 
     for (int fam = 0; fam < 2; fam++) {
-        head(s, 0, "attacker_ouis.csv", fam ? "kEspressifOuis" : "kHak5Ouis",
+        head(s, IR_P_ATTACKER, "attacker_ouis.csv", fam ? "kEspressifOuis" : "kHak5Ouis",
              "src/wifi_oui_attacker.c");
         for (int i = 0; i < s->n_att; i++) {
             if (s->att[i].family != fam) continue;
@@ -160,7 +161,7 @@ static int gen(const ir_snapshot_t *s, const ir_lock_t *l, const char *dir) {
         rc |= write_if_changed(dir, fam ? "attacker_espressif.inc" : "attacker_hak5.inc");
     }
 
-    head(s, 2, "camera_vendors.csv", "g_cam_oui", "src/camera_vendor.c");
+    head(s, IR_P_CAMERA, "camera_vendors.csv", "g_cam_oui", "src/camera_vendor.c");
     for (int i = 0; i < s->n_cam; i++) {
         const ir_cam_oui_t *o = &s->cam[i];
         out("    { {0x%02X,0x%02X,0x%02X}, ", o->oui[0], o->oui[1], o->oui[2]);
@@ -169,32 +170,32 @@ static int gen(const ir_snapshot_t *s, const ir_lock_t *l, const char *dir) {
     }
     rc |= write_if_changed(dir, "camera_oui.inc");
 
-    head(s, 2, "camera_server_brands.csv", "g_cam_server_brands", "src/camera_vendor.c");
+    head(s, IR_P_CAMERA, "camera_server_brands.csv", "g_cam_server_brands", "src/camera_vendor.c");
     for (int i = 0; i < s->n_brand; i++) { out("    "); cstr(s->brand[i]); out(",\n"); }
     rc |= write_if_changed(dir, "camera_server_brands.inc");
 
-    head(s, 2, "camera_services.csv", "g_cam_svcs", "src/camera_vendor.c");
+    head(s, IR_P_CAMERA, "camera_services.csv", "g_cam_svcs", "src/camera_vendor.c");
     for (int i = 0; i < s->n_svc; i++) {
         out("    { "); cstr(s->svc[i].name); out(", "); cstr(s->svc[i].label);
         out(", %d },\n", s->svc[i].camera_specific);
     }
     rc |= write_if_changed(dir, "camera_services.inc");
 
-    head(s, 2, "camera_setup_ssids.csv", "g_camera_setup_ssid_pats", "src/camera_vendor.c");
+    head(s, IR_P_CAMERA, "camera_setup_ssids.csv", "g_camera_setup_ssid_pats", "src/camera_vendor.c");
     for (int i = 0; i < s->n_ssid; i++) {
         out("    { "); cstr(s->ssid[i].prefix); out(", "); cstr(s->ssid[i].label);
         out(", "); cstr(s->ssid[i].brand); out(" },\n");
     }
     rc |= write_if_changed(dir, "camera_setup_ssids.inc");
 
-    head(s, 4, "surveillance_endpoints.csv", "kEndpoints", "src/vendor_watchlist.c");
+    head(s, IR_P_ENDPOINTS, "surveillance_endpoints.csv", "kEndpoints", "src/vendor_watchlist.c");
     for (int i = 0; i < s->n_ep; i++) {
         out("    { "); cstr(s->ep[i].domain); out(", "); cstr(s->ep[i].vendor);
         out(", "); cstr(s->ep[i].family); out(" },\n");
     }
     rc |= write_if_changed(dir, "surveillance_endpoints.inc");
 
-    head(s, 5, "tool_fingerprints.csv", "TOOL_SIGNATURES (less its terminator)",
+    head(s, IR_P_TOOLS, "tool_fingerprints.csv", "TOOL_SIGNATURES (less its terminator)",
          "src/tool_fingerprint.c");
     for (int i = 0; i < s->n_tool; i++) {
         const ir_tool_t *t = &s->tool[i];
@@ -210,7 +211,7 @@ static int gen(const ir_snapshot_t *s, const ir_lock_t *l, const char *dir) {
     }
     rc |= write_if_changed(dir, "tool_signatures.inc");
 
-    head(s, 1, "ble_watchlist.csv", "g_pack_rows (less its terminator)", "src/ble_watchlist.c");
+    head(s, IR_P_BLE, "ble_watchlist.csv", "g_pack_rows (less its terminator)", "src/ble_watchlist.c");
     if (s->n_ble == 0) out("/* no rows: the pack ships none */\n");
     for (int i = 0; i < s->n_ble; i++) {
         const ir_ble_t *w = &s->ble[i];
@@ -222,7 +223,13 @@ static int gen(const ir_snapshot_t *s, const ir_lock_t *l, const char *dir) {
     }
     rc |= write_if_changed(dir, "ble_watchlist.inc");
 
-    out("/* Generated by tools/intel_gen from intel/LOCK and the six packs'\n");
+    head(s, IR_P_NGRAMS, "domain_ngrams.csv", "g_dga_ngrams (IR_NG_CELLS counts, zero"
+         " for a trigram not seen)", "src/dga.c");
+    for (long i = 0; i < IR_NG_CELLS; i++)
+        out("%lu,%s", (unsigned long)s->ngram[i], (i % 16 == 15 || i == IR_NG_CELLS - 1) ? "\n" : "");
+    rc |= write_if_changed(dir, "domain_ngrams.inc");
+
+    out("/* Generated by tools/intel_gen from intel/LOCK and the seven packs'\n");
     out(" * manifests: the snapshot these tables were built from, as\n");
     out(" * `intel_pack` reports it (src/intel_pack.h). */\n");
     out("#define SLOTH_INTEL_PACK_VERSION \"%s\"\n", l->pack_version);

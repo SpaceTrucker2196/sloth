@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "pack_name": "tool-fingerprints",
-  "pack_version": "1.0.1",
+  "pack_version": "2.0.0",
   "tier": "table",
   "country": null,
-  "build_time": "2026-11-16T00:00:00Z",
-  "notes": "rows moved from sloth at fa366881 (src/tool_fingerprint.c)",
+  "build_time": "2026-11-30T00:00:00Z",
+  "notes": "rows moved from sloth at fa366881 (src/tool_fingerprint.c); signatures.csv written here from cited sources (sloth-comint#11)",
   "files": [
     {
       "path": "tool_fingerprints.csv",
@@ -18,11 +18,21 @@
       "format": "csv-rows"
     },
     {
+      "path": "signatures.csv",
+      "sha256": "f03c5b8155be65cef43605fa3fa3a953c6883db7c1aa7a02816452c4358b0617",
+      "bytes": 1591,
+      "rows": 8,
+      "source_url": "sloth-comint:packs/tool-fingerprints/signatures.csv",
+      "retrieved": "2026-11-30",
+      "licence": "selection and grades written in sloth-comint and published under PolyForm Noncommercial 1.0.0; the facts are the cited sources', each named in its row",
+      "format": "csv-rows"
+    },
+    {
       "path": "SOURCE.md",
-      "sha256": "bc83827d3c6d995fd8dd0f9637c0a99315b89da17797b6c00c99e3281831146a",
-      "bytes": 2736,
+      "sha256": "a9ca590d6c62babf8243821657b550b05bc41ea2e4689f38e3c0a46fc594a9c7",
+      "bytes": 3986,
       "source_url": "sloth-comint:packs/tool-fingerprints/SOURCE.md",
-      "retrieved": "2026-11-16",
+      "retrieved": "2026-11-30",
       "licence": "written by the owner of sloth and sloth-comint; sloth carries it under its own licence, sloth-comint publishes it under PolyForm Noncommercial 1.0.0",
       "format": "md-document"
     }

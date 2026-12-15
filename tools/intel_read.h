@@ -4,7 +4,7 @@
 /* sloth's reader of its vendored intelligence-pack snapshot (#231,
  * Stage 2 of #184). Written in this tree against the public contract,
  * docs/wiki/pack-schema.md; build time only. tools/intel_gen.c turns
- * what this reads into the initialiser files the six table sources
+ * what this reads into the initialiser files the seven table sources
  * #include, and tests/test_intel_pack.c drives its refusals.
  *
  * Every pack is verified before a byte of its data is parsed: the
@@ -26,15 +26,27 @@
 #include <stdint.h>
 
 #define IR_SCHEMA_VERSION 1
-#define IR_NPACKS         6
+#define IR_NPACKS         7
 #define IR_MAX_FILES      16
 #define IR_PATH_MAX       200
 #define IR_FILE_MAX       (1L << 20)   /* no file of these packs is near it */
 #define IR_ERR            512
 
-/* The six packs sloth consumes, in byte order of name: the order the
- * snapshot hash is computed in. */
+/* The seven packs sloth consumes, in byte order of name: the order the
+ * snapshot hash is computed in. IR_P_* index them. */
 extern const char *const ir_pack_names[IR_NPACKS];
+enum {
+    IR_P_ATTACKER, IR_P_BLE, IR_P_CAMERA, IR_P_NGRAMS,
+    IR_P_OUI, IR_P_ENDPOINTS, IR_P_TOOLS,
+};
+
+/* domain-ngrams (#225): one count per trigram over the 39 symbols
+ * a-z, 0-9, '-', '^' (a label's start) and '$' (its end), the first
+ * symbol slowest. The cell order is the CSV's row order; src/dga.c
+ * indexes the same way (include/dga.h, DGA_NG_SYMS). */
+#define IR_NG_SYMS   "abcdefghijklmnopqrstuvwxyz0123456789-^$"
+#define IR_NG_NSYM   39
+#define IR_NG_CELLS  (IR_NG_NSYM * IR_NG_NSYM * IR_NG_NSYM)
 
 typedef struct {
     char      path[IR_PATH_MAX + 1];
@@ -125,6 +137,7 @@ typedef struct {
     ir_endpoint_t *ep;     int n_ep;
     ir_tool_t     *tool;   int n_tool;
     ir_ble_t      *ble;    int n_ble;
+    uint32_t      *ngram;  int n_ngram;   /* IR_NG_CELLS counts; n_ngram rows */
 } ir_snapshot_t;
 
 /* Verify one pack directory (`dir`, whose last component must be the
@@ -133,7 +146,7 @@ typedef struct {
 int  ir_pack_verify(const char *dir, const char *name, ir_manifest_t *m,
                     char man_sha[65], char *err, size_t errsz);
 
-/* Verify all six packs under `intel_dir` and parse their tables. On -1
+/* Verify all seven packs under `intel_dir` and parse their tables. On -1
  * nothing in `s` needs freeing. */
 int  ir_snapshot_load(const char *intel_dir, ir_snapshot_t *s,
                       char *err, size_t errsz);
@@ -142,7 +155,7 @@ void ir_snapshot_free(ir_snapshot_t *s);
 /* The snapshot hash `intel_pack` reports: SHA-256 over the text made of
  * one line per pack, in ir_pack_names order, "<pack_name> <manifest
  * sha256>\n". A manifest covers its files' hashes, so this covers every
- * byte of the six packs and nothing else (a pack sloth does not consume
+ * byte of the seven packs and nothing else (a pack sloth does not consume
  * cannot move it). */
 void ir_snapshot_hash(const char man_sha[IR_NPACKS][65], char out[65]);
 

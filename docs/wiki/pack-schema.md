@@ -18,7 +18,7 @@ of 2026-11-04; `web/data/SOURCE.md`, `web/data/btsig/SOURCE.md`,
 `src/tool_fingerprint.c`, `src/ble_watchlist.h`;
 `docs/wiki/architecture-split.md` §3 for the measured row counts.
 
-**Last updated**: 2026-11-18 (#231: §6, sloth's consumer side: `intel/`, `tools/intel_gen`, `intel/LOCK`, the snapshot hash `intel_pack` reports, `make update-intel`, `make intel-parity`), 2026-11-05
+**Last updated**: 2026-12-15 (#225: a seventh pack, `domain-ngrams`, read by `src/dga.c`; snapshot from sloth-comint bundle 3.2.0), 2026-11-18 (#231: §6, sloth's consumer side: `intel/`, `tools/intel_gen`, `intel/LOCK`, the snapshot hash `intel_pack` reports, `make update-intel`, `make intel-parity`), 2026-11-05
 
 ---
 
@@ -257,11 +257,13 @@ What sloth does with a pack since Stage 2. The generator is sloth's own
 (`tools/intel_gen.c`, `tools/intel_read.c`), written against this page;
 no generator code from sloth-comint is in this tree.
 
-**The snapshot.** `intel/` holds the six packs sloth consumes, each as a
+**The snapshot.** `intel/` holds the seven packs sloth consumes, each as a
 directory with its `manifest.json`, `SOURCE.md` and data files, exactly
 as published: `attacker-ouis`, `ble-watchlist`, `camera-vendor`,
-`oui-builtin`, `surveillance-endpoints`, `tool-fingerprints` (pack
-1.0.0). The dashboard's packs (`ieee-registry`, `btsig`,
+`domain-ngrams` (since #225, read by `src/dga.c`), `oui-builtin`,
+`surveillance-endpoints`, `tool-fingerprints` (bundle 3.2.0; the
+`signatures.csv` the 2.0.0 versions of `ble-watchlist` and
+`tool-fingerprints` list is verified and not read). The dashboard's packs (`ieee-registry`, `btsig`,
 `vendor-research`) are not here. `intel/LOCK` has four `key: value`
 lines: `pack_version` (the bundle's version), `hash`, `comint_commit`
 (the sloth-comint commit the files were copied from) and `date`.
@@ -269,7 +271,7 @@ lines: `pack_version` (the bundle's version), `hash`, `comint_commit`
 **The snapshot hash** (`intel_pack.hash`): SHA-256 over the text made of
 one line per pack, in byte order of pack name, `<pack_name> <lowercase
 hex SHA-256 of its manifest.json>\n`. A manifest covers every file's
-hash, so this covers every byte of the six packs and nothing else. It is
+hash, so this covers every byte of the seven packs and nothing else. It is
 sloth's hash, not sloth-comint's `MANIFEST.json` hash: that one covers
 packs sloth does not carry. To check it by hand:
 
@@ -321,7 +323,7 @@ refuses a line with it, as it refuses any member no export defines.
 
 **Refreshing.** `make update-intel PACK=<dir> [COMMIT=<sha>]`: `PACK` is
 sloth-comint's `packs/` or an unpacked `sloth-intel-pack-<ver>/`. It
-copies the six packs' listed files only, verifies and parses them, and
+copies the seven packs' listed files only, verifies and parses them, and
 rewrites `intel/LOCK`; a refusal leaves `intel/` as it was. The commit
 is `PACK`'s git `HEAD` when nothing under it is uncommitted, else
 `COMMIT=` is required. Nothing in the build, the tests or CI runs it,

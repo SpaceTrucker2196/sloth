@@ -8,7 +8,7 @@
 #   tools/update_intel.sh PACK INTEL_DIR INTEL_GEN [COMMIT]
 #
 # PACK holds the packs as directories: sloth-comint's packs/, or an
-# unpacked sloth-intel-pack-<ver>/. Only sloth's six are taken (the
+# unpacked sloth-intel-pack-<ver>/. Only sloth's seven are taken (the
 # list is tools/intel_read.c's ir_pack_names), and of each only
 # manifest.json and the files it lists. The version is PACK/VERSION
 # (packs/) or MANIFEST.json's pack_version (a bundle). The commit is
@@ -26,7 +26,7 @@ pack=${1:-}
 dest=${2:-intel}
 gen=${3:-build/intel/intel_gen}
 commit=${4:-}
-packs="attacker-ouis ble-watchlist camera-vendor oui-builtin surveillance-endpoints tool-fingerprints"
+packs="attacker-ouis ble-watchlist camera-vendor domain-ngrams oui-builtin surveillance-endpoints tool-fingerprints"
 
 if [ -z "$pack" ] || [ ! -d "$pack" ]; then echo "update_intel: PACK must be a directory" >&2; exit 2; fi
 [ -x "$gen" ] || { echo "update_intel: $gen not built" >&2; exit 2; }
