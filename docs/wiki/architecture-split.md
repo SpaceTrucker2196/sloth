@@ -331,7 +331,7 @@ are no longer kept by hand: `intel/` holds the packs sloth consumes
 (`oui-builtin`, `attacker-ouis`, `camera-vendor`,
 `surveillance-endpoints`, `tool-fingerprints`, `ble-watchlist`, and
 since #225 `domain-ngrams`, the DGA score's trigram counts) copied
-from sloth-comint (pack 1.0.1 then; bundle 3.2.0 since #225) with their manifests and `SOURCE.md`, and
+from sloth-comint (pack 1.0.1 then; bundle 3.3.0 since #225) with their manifests and `SOURCE.md`, and
 `intel/LOCK` names the version, the snapshot hash and the comint commit.
 `tools/intel_gen.c` (sloth's own generator, written against
 [[pack-schema]]; nothing of comint's tooling is in this tree) verifies

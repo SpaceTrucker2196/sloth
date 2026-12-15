@@ -18,7 +18,7 @@ of 2026-11-04; `web/data/SOURCE.md`, `web/data/btsig/SOURCE.md`,
 `src/tool_fingerprint.c`, `src/ble_watchlist.h`;
 `docs/wiki/architecture-split.md` §3 for the measured row counts.
 
-**Last updated**: 2026-12-15 (#225: a seventh pack, `domain-ngrams`, read by `src/dga.c`; snapshot from sloth-comint bundle 3.2.0), 2026-11-18 (#231: §6, sloth's consumer side: `intel/`, `tools/intel_gen`, `intel/LOCK`, the snapshot hash `intel_pack` reports, `make update-intel`, `make intel-parity`), 2026-11-05
+**Last updated**: 2026-12-15 (#225: a seventh pack, `domain-ngrams`, read by `src/dga.c`; snapshot from sloth-comint bundle 3.3.0), 2026-11-18 (#231: §6, sloth's consumer side: `intel/`, `tools/intel_gen`, `intel/LOCK`, the snapshot hash `intel_pack` reports, `make update-intel`, `make intel-parity`), 2026-11-05
 
 ---
 
@@ -261,7 +261,7 @@ no generator code from sloth-comint is in this tree.
 directory with its `manifest.json`, `SOURCE.md` and data files, exactly
 as published: `attacker-ouis`, `ble-watchlist`, `camera-vendor`,
 `domain-ngrams` (since #225, read by `src/dga.c`), `oui-builtin`,
-`surveillance-endpoints`, `tool-fingerprints` (bundle 3.2.0; the
+`surveillance-endpoints`, `tool-fingerprints` (bundle 3.3.0; the
 `signatures.csv` the 2.0.0 versions of `ble-watchlist` and
 `tool-fingerprints` list is verified and not read). The dashboard's packs (`ieee-registry`, `btsig`,
 `vendor-research`) are not here. `intel/LOCK` has four `key: value`

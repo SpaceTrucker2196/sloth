@@ -164,7 +164,7 @@ static void test_row_counts_are_pinned(void) {
 
 /* domain-ngrams (#225) lands in the cell src/dga.c reads: the reader's
  * symbol order and dga.h's are the same. Rows and counts from pack
- * 3.2.0's domain_ngrams.csv (rows 2, 8790 and 49549 of the file). */
+ * 3.3.0's domain_ngrams.csv (rows 2, 8790 and 49549 of the file). */
 static void test_ngram_table_is_pinned(void) {
     const uint32_t *t = dga_ngrams_builtin();
 #define NG(a, b, c) t[((long)(a) * DGA_NG_NSYM + (b)) * DGA_NG_NSYM + (c)]
