@@ -6,11 +6,11 @@ type: reference
 
 # Remote ID
 
-**Summary**: Drones broadcast who and where they are, and where the operator stands, over Bluetooth LE and in Wi-Fi beacons. `src/remote_id.c` decodes those bytes. Since #265 slice 2, sloth-wifi's BLE path and beacon path feed each frame to `src/drone.c`, which keeps the newest Basic ID, Location and System message per transmitter. Since slice 3, sloth-wifi writes that table to sloth.db (`drones`, `drone_track`, schema v26; [[sqlite-schema]] § Drones). No JSONL record, view or export reads it yet.
+**Summary**: Drones broadcast who and where they are, and where the operator stands, over Bluetooth LE and in Wi-Fi beacons. `src/remote_id.c` decodes those bytes. Since #265 slice 2, sloth-wifi's BLE path and beacon path feed each frame to `src/drone.c`, which keeps the newest Basic ID, Location and System message per transmitter. Since slice 3, sloth-wifi writes that table to sloth.db (`drones`, `drone_track`, schema v26; [[sqlite-schema]] § Drones). Since slice 4, the `drone` record carries it on the stream ([[jsonl-schema]] § `drone`), without the operator's position. No view or export reads it yet.
 
 **Sources**: `include/remote_id.h`, `src/remote_id.c`, `src/drone.h`, `src/drone.c`, `tests/test_remote_id.c`, `tests/fuzz/fuzz_remote_id.c`, issue #265, and the public documents under § Bibliography.
 
-**Last updated**: 2026-12-15 (slice 3: sloth.db `drones` and `drone_track`, schema v26), 2026-12-15 (second source for the values that rested on FMT alone: ODIDC and RXA).
+**Last updated**: 2026-12-15 (slice 4: the `drone` JSONL record, 2.24.0, without the operator's position), 2026-12-15 (slice 3: sloth.db `drones` and `drone_track`, schema v26), 2026-12-15 (second source for the values that rested on FMT alone: ODIDC and RXA).
 
 ---
 
