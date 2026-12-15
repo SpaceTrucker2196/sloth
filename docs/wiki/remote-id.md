@@ -6,11 +6,11 @@ type: reference
 
 # Remote ID
 
-**Summary**: Drones broadcast who and where they are, and where the operator stands, over Bluetooth LE and in Wi-Fi beacons. `src/remote_id.c` decodes those bytes. Since #265 slice 2, sloth-wifi's BLE path and beacon path feed each frame to `src/drone.c`, which keeps the newest Basic ID, Location and System message per transmitter, in memory only. No record, store, view or export reads it yet.
+**Summary**: Drones broadcast who and where they are, and where the operator stands, over Bluetooth LE and in Wi-Fi beacons. `src/remote_id.c` decodes those bytes. Since #265 slice 2, sloth-wifi's BLE path and beacon path feed each frame to `src/drone.c`, which keeps the newest Basic ID, Location and System message per transmitter. Since slice 3, sloth-wifi writes that table to sloth.db (`drones`, `drone_track`, schema v26; [[sqlite-schema]] § Drones). No JSONL record, view or export reads it yet.
 
 **Sources**: `include/remote_id.h`, `src/remote_id.c`, `src/drone.h`, `src/drone.c`, `tests/test_remote_id.c`, `tests/fuzz/fuzz_remote_id.c`, issue #265, and the public documents under § Bibliography.
 
-**Last updated**: 2026-12-15 (second source for the values that rested on FMT alone: ODIDC and RXA).
+**Last updated**: 2026-12-15 (slice 3: sloth.db `drones` and `drone_track`, schema v26), 2026-12-15 (second source for the values that rested on FMT alone: ODIDC and RXA).
 
 ---
 
@@ -22,9 +22,12 @@ type: reference
 - **The System message says where a person stands.** Owner's ruling,
   2026-12-15 ("Store it, never share"): sloth.db keeps the operator's
   position like other heard rows, and the fleet export always withholds
-  it. Slice 2 keeps it in memory only. Two tests fail if another file
-  names the decoder (`test_only_the_drone_table_calls_the_module`) or
-  the drone table (`test_only_two_paths_feed_the_drone_table`).
+  it. Slice 3 stores it on the `drones` row; slothweb's fleet export
+  reads no drone table. Two tests fail if another file names the
+  decoder (`test_only_the_drone_table_calls_the_module`, which lets
+  `src/db.c` read the decoded fields) or the drone table
+  (`test_only_two_paths_feed_the_drone_table`; `src/db.c` is its sixth
+  caller).
 
 ## The drone table (slice 2)
 

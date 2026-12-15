@@ -41,6 +41,7 @@
 #include "alert_lifecycle.h"
 #include "questions_live.h"
 #include "probe_hist.h"
+#include "drone.h"
 #include "rule_coverage_live.h"
 
 /* Maintenance is hourly: pruning is a scan over every table, and the
@@ -104,6 +105,7 @@ static struct {
 } g_move;
 static uint32_t      g_cov_written;       /* coverage interval last written (#242) */
 static time_t        g_ph_drained;        /* probe counter last drained (v23) */
+static time_t        g_drone_written;     /* drone rows written up to (v26) */
 static void db_probe_hist_flush(void);
 /* The last written answer of each site question (#244). */
 static struct { char qid[Q_ID_LEN]; uint64_t sig; } g_qsig[Q_MAX];
@@ -148,6 +150,9 @@ static const char *const TIER_OBSERVATION[] = {
      * and last, the bulkiest probe data the file holds, and the size
      * ceiling may take them. */
     "probe_history",
+    /* Drones (#265 slice 3, schema v26): a Remote ID transmitter's
+     * newest state, the operator's position on it, and its path. */
+    "drones", "drone_track",
 };
 
 /* 3x — the inventory. "Which devices were on this network in March"
@@ -228,6 +233,7 @@ enum {
     ST_COV_IV,
     ST_QSTATUS,
     ST_PROBE_HIST,
+    ST_DRONE, ST_DRONE_TRACK,
     ST_COUNT
 };
 
@@ -788,6 +794,48 @@ static const char *const SQL[ST_COUNT] = {
     "  count=probe_history.count+excluded.count,"
     "  first_seen=MIN(probe_history.first_seen,excluded.first_seen),"
     "  last_seen=MAX(probe_history.last_seen,excluded.last_seen)",
+/* v26 (#265 slice 3): the drone table's newest state per transmitter.
+ * first_seen keeps the file's earliest; a NULL Basic ID, Location or
+ * System column on the row being written keeps what the file holds, so
+ * a transmitter that went quiet on one message type keeps its last. */
+[ST_DRONE] =
+    "INSERT INTO drones (mac,via,first_seen,last_seen,frames,rssi,id_type,"
+    "ua_type,uas_id,status,lat,lon,alt_geo_m,alt_baro_m,height_m,height_ref,"
+    "speed_mps,track_deg,vspeed_mps,loc_seen,op_loc_type,op_lat,op_lon,"
+    "op_alt_m,op_seen) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,"
+    "?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25)"
+    " ON CONFLICT(mac) DO UPDATE SET"
+    "  via=drones.via|excluded.via,"
+    "  first_seen=MIN(drones.first_seen,excluded.first_seen),"
+    "  last_seen=MAX(drones.last_seen,excluded.last_seen),"
+    "  frames=excluded.frames,"
+    "  rssi=coalesce(excluded.rssi,drones.rssi),"
+    "  id_type=coalesce(excluded.id_type,drones.id_type),"
+    "  ua_type=coalesce(excluded.ua_type,drones.ua_type),"
+    "  uas_id=CASE WHEN excluded.id_type IS NULL THEN drones.uas_id"
+    "         ELSE excluded.uas_id END,"
+    "  status=CASE WHEN excluded.loc_seen IS NULL THEN drones.status ELSE excluded.status END,"
+    "  lat=CASE WHEN excluded.loc_seen IS NULL THEN drones.lat ELSE excluded.lat END,"
+    "  lon=CASE WHEN excluded.loc_seen IS NULL THEN drones.lon ELSE excluded.lon END,"
+    "  alt_geo_m=CASE WHEN excluded.loc_seen IS NULL THEN drones.alt_geo_m ELSE excluded.alt_geo_m END,"
+    "  alt_baro_m=CASE WHEN excluded.loc_seen IS NULL THEN drones.alt_baro_m ELSE excluded.alt_baro_m END,"
+    "  height_m=CASE WHEN excluded.loc_seen IS NULL THEN drones.height_m ELSE excluded.height_m END,"
+    "  height_ref=CASE WHEN excluded.loc_seen IS NULL THEN drones.height_ref ELSE excluded.height_ref END,"
+    "  speed_mps=CASE WHEN excluded.loc_seen IS NULL THEN drones.speed_mps ELSE excluded.speed_mps END,"
+    "  track_deg=CASE WHEN excluded.loc_seen IS NULL THEN drones.track_deg ELSE excluded.track_deg END,"
+    "  vspeed_mps=CASE WHEN excluded.loc_seen IS NULL THEN drones.vspeed_mps ELSE excluded.vspeed_mps END,"
+    "  loc_seen=coalesce(excluded.loc_seen,drones.loc_seen),"
+    "  op_loc_type=CASE WHEN excluded.op_seen IS NULL THEN drones.op_loc_type ELSE excluded.op_loc_type END,"
+    "  op_lat=CASE WHEN excluded.op_seen IS NULL THEN drones.op_lat ELSE excluded.op_lat END,"
+    "  op_lon=CASE WHEN excluded.op_seen IS NULL THEN drones.op_lon ELSE excluded.op_lon END,"
+    "  op_alt_m=CASE WHEN excluded.op_seen IS NULL THEN drones.op_alt_m ELSE excluded.op_alt_m END,"
+    "  op_seen=coalesce(excluded.op_seen,drones.op_seen)",
+/* v26: one point of a drone's path per transmitter and second. INSERT
+ * OR IGNORE: the key is (mac, last_seen), and a second tick that sees
+ * the same Location writes the same fact. */
+[ST_DRONE_TRACK] =
+    "INSERT OR IGNORE INTO drone_track (mac,last_seen,lat,lon,alt_geo_m,"
+    "height_m,speed_mps,track_deg) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
 [ST_SENSOR_POS] =
     "INSERT OR IGNORE INTO sensor_positions (last_seen,lat,lon,alt_m,acc_m,"
     "loc_src,sats,hdop) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -1406,6 +1454,8 @@ static const db_step_t g_steps[] = {
     { 24, db_schema_migrate_v24_sql, TABLES_SITED,
       "sites and device_sites created; sessions, alerts and"
       " alert_incidents gained site_id (#256)" },
+    { 25, db_schema_migrate_v25_sql, TABLES_NONE,
+      "drones and drone_track created (#265)" },
 };
 #define DB_STEP_N ((int)(sizeof(g_steps) / sizeof(g_steps[0])))
 /* The oldest version db_open() upgrades from. */
@@ -1574,6 +1624,7 @@ int db_open(const char *path) {
     g_cov_written = 0;
     g_qsig_n = 0;
     g_ph_drained = 0;
+    g_drone_written = 0;
     memset(g_adsb_mem, 0, sizeof(g_adsb_mem));
     g_aprs_seq = 0;
     memset(g_victron_mem, 0, sizeof(g_victron_mem));
@@ -2406,6 +2457,79 @@ static void write_probe_history(void) {
             step_reset(ST_PROBE_HIST);
         }
     }
+}
+
+/* v26 (#265 slice 3): the drone table's rows heard since the last
+ * write. A Location or System message heard before that is not bound
+ * again, so the upsert keeps the file's values for it. sloth-wifi's
+ * alone: sloth-rf's table is always empty, and this keeps it so. */
+static void drone_real(sqlite3_stmt *st, int i, int have, double v) {
+    if (have) sqlite3_bind_double(st, i, v);
+    else sqlite3_bind_null(st, i);
+}
+
+static void drone_int(sqlite3_stmt *st, int i, int have, long long v) {
+    if (have) sqlite3_bind_int64(st, i, (sqlite3_int64)v);
+    else sqlite3_bind_null(st, i);
+}
+
+static void write_drones(time_t now) {
+    static drone_t rows[DRONE_MAX];
+    time_t since = g_drone_written;
+    /* A wall clock that stepped back writes every row again; the upsert
+     * and the track's key make that the same facts. */
+    if (now < since) since = 0;
+    int n = drone_snapshot(rows, DRONE_MAX);
+    for (int i = 0; i < n; i++) {
+        const drone_t *d = &rows[i];
+        if (d->last_seen < since) continue;
+        char mac[18]; mac_str(d->mac, mac);
+        const remote_id_location_t *l = &d->loc;
+        const remote_id_system_t *y = &d->sys;
+        int loc = d->have_location && d->loc_seen >= since;
+        int sys = d->have_system && d->sys_seen >= since;
+        int id_text = d->have_basic && d->id[0];
+        sqlite3_stmt *st = g_st[ST_DRONE];
+        bind_txt(st, 1, mac);
+        sqlite3_bind_int(st, 2, d->via);
+        sqlite3_bind_int64(st, 3, (sqlite3_int64)d->first_seen);
+        sqlite3_bind_int64(st, 4, (sqlite3_int64)d->last_seen);
+        sqlite3_bind_int64(st, 5, (sqlite3_int64)d->frames);
+        drone_int(st, 6, d->rssi != 0, d->rssi);
+        drone_int(st, 7, d->have_basic, d->id_type);
+        drone_int(st, 8, d->have_basic, d->ua_type);
+        if (id_text) bind_txt(st, 9, d->id);
+        else sqlite3_bind_null(st, 9);
+        drone_int(st, 10, loc, l->status);
+        drone_real(st, 11, loc && l->have_pos, l->lat_e7 / 1e7);
+        drone_real(st, 12, loc && l->have_pos, l->lon_e7 / 1e7);
+        drone_real(st, 13, loc && l->have_alt_geo, l->alt_geo_dm / 10.0);
+        drone_real(st, 14, loc && l->have_alt_baro, l->alt_baro_dm / 10.0);
+        drone_real(st, 15, loc && l->have_height, l->height_dm / 10.0);
+        drone_int(st, 16, loc && l->have_height, l->height_over_ground);
+        drone_real(st, 17, loc && l->have_speed, l->speed_cms / 100.0);
+        drone_int(st, 18, loc && l->have_track, l->track_deg);
+        drone_real(st, 19, loc && l->have_vspeed, l->vspeed_cms / 100.0);
+        drone_int(st, 20, loc, (long long)d->loc_seen);
+        drone_int(st, 21, sys, y->op_loc_type);
+        drone_real(st, 22, sys && y->have_op_pos, y->op_lat_e7 / 1e7);
+        drone_real(st, 23, sys && y->have_op_pos, y->op_lon_e7 / 1e7);
+        drone_real(st, 24, sys && y->have_op_alt, y->op_alt_dm / 10.0);
+        drone_int(st, 25, sys, (long long)d->sys_seen);
+        step_reset(ST_DRONE);
+        if (!loc || !l->have_pos) continue;
+        st = g_st[ST_DRONE_TRACK];
+        bind_txt(st, 1, mac);
+        sqlite3_bind_int64(st, 2, (sqlite3_int64)d->loc_seen);
+        sqlite3_bind_double(st, 3, l->lat_e7 / 1e7);
+        sqlite3_bind_double(st, 4, l->lon_e7 / 1e7);
+        drone_real(st, 5, l->have_alt_geo, l->alt_geo_dm / 10.0);
+        drone_real(st, 6, l->have_height, l->height_dm / 10.0);
+        drone_real(st, 7, l->have_speed, l->speed_cms / 100.0);
+        drone_int(st, 8, l->have_track, l->track_deg);
+        step_reset(ST_DRONE_TRACK);
+    }
+    g_drone_written = now;
 }
 
 /* db_close(): the probes counted since the last tick's drain, in a
@@ -4003,6 +4127,7 @@ void db_tick(const sloth_state_t *s, time_t now) {
      * holds a receiver's fix and sky too (it links the same reader, for
      * the location stamp), so the state being empty is not what keeps
      * these rows out of sloth.db: this is. */
+    if (!g_rf_side) write_drones(now);
     if (g_rf_side) {
         write_gnss       (s, now);
         write_adsb       (s, now);
