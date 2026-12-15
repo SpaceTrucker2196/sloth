@@ -27,6 +27,7 @@
 #include "beacon_snoop.h"
 #include "bgp_snoop.h"
 #include "ble_hci.h"
+#include "drone.h"
 #include "ble_flood.h"
 #include "ble_rotation.h"
 #include "ble_watchlist.h"

@@ -7,8 +7,8 @@
 /* ── Drone Remote ID, as bytes: #265 slice 1 (2026-12-01) ─────────
  *
  * Decoders over bytes the caller already holds, and nothing else: no
- * table, record, flag or file, and nothing in either daemon calls them.
- * Where a decoded position may be kept is the owner's decision (#265).
+ * table, record, flag or file. Since slice 2 (2026-12-15) the one
+ * caller is src/drone.c, sloth-wifi's in-memory drone table.
  *
  * ASTM F3411 and EN 4709-002 were not read. Each
  * layout below is from these public documents, fetched 2026-12-01:

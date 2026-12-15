@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "ble_hci.h"
+#include "drone.h"
 #include "ble_snoop.h"
 #include "ble_detect.h"
 #include "ble_flood.h"
@@ -291,6 +292,13 @@ static void observe_locked(const ble_obs_t *o) {
     /* Truncated to the row's field before comparing, so a name longer
      * than the field still finds the row it made. */
     snprintf(key.iface, sizeof(key.iface), "%s", o->iface ? o->iface : "");
+
+    /* Drone Remote ID (#265): service data 0xFFFA. The drone table has
+     * its own lock and never takes g_mu. */
+    if (r->has_svc_data16 && r->svc_data_uuid16 == REMOTE_ID_UUID16)
+        (void)drone_note_ble(key.addr, r->svc_data_uuid16, r->svc_data,
+                             r->svc_data_len, r->svc_data_clipped,
+                             r->has_rssi, r->rssi, o->ts);
 
     int created = 0;
     ble_device_t *d = stab_get(&g_devs, &key, o->ts, &created);
