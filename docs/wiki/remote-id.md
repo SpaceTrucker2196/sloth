@@ -6,9 +6,9 @@ type: reference
 
 # Remote ID
 
-**Summary**: Drones broadcast who and where they are, and where the operator stands, over Bluetooth LE and in Wi-Fi beacons. `src/remote_id.c` decodes those bytes. It is the first slice of #265 and **nothing calls it**: no daemon decodes, shows or stores a Remote ID frame.
+**Summary**: Drones broadcast who and where they are, and where the operator stands, over Bluetooth LE and in Wi-Fi beacons. `src/remote_id.c` decodes those bytes. Since #265 slice 2, sloth-wifi's BLE path and beacon path feed each frame to `src/drone.c`, which keeps the newest Basic ID, Location and System message per transmitter, in memory only. No record, store, view or export reads it yet.
 
-**Sources**: `include/remote_id.h`, `src/remote_id.c`, `tests/test_remote_id.c`, `tests/fuzz/fuzz_remote_id.c`, issue #265, and the public documents under § Bibliography.
+**Sources**: `include/remote_id.h`, `src/remote_id.c`, `src/drone.h`, `src/drone.c`, `tests/test_remote_id.c`, `tests/fuzz/fuzz_remote_id.c`, issue #265, and the public documents under § Bibliography.
 
 **Last updated**: 2026-12-15 (second source for the values that rested on FMT alone: ODIDC and RXA).
 
@@ -19,10 +19,24 @@ type: reference
 - **Receive only.** There is no encoder.
 - **Nothing is authenticated.** A frame is a claim by a transmitter;
   anyone can send one with any serial and any position.
-- **The System message says where a person stands.** Keeping it is a
-  schema and JSONL change, and the owner's decision. Until then a test
-  (`test_nothing_calls_the_module`) fails if any file under `src/` or
-  `include/` but the module's own two names it.
+- **The System message says where a person stands.** Owner's ruling,
+  2026-12-15 ("Store it, never share"): sloth.db keeps the operator's
+  position like other heard rows, and the fleet export always withholds
+  it. Slice 2 keeps it in memory only. Two tests fail if another file
+  names the decoder (`test_only_the_drone_table_calls_the_module`) or
+  the drone table (`test_only_two_paths_feed_the_drone_table`).
+
+## The drone table (slice 2)
+
+| Caller | When |
+|---|---|
+| `src/ble_hci.c` `observe_locked()` | every BLE advertisement whose first Service Data UUID is 0xFFFA; a clipped body is not decoded |
+| `src/capture/probe.c` | every beacon the monitor radio decodes; each Vendor Specific element FA-0B-BC is offered |
+
+One row per transmitter address, at most `DRONE_MAX` (16); a full table
+drops the row heard longest ago. A row keeps the carriers seen, the last
+RSSI, first and last time, the frame count, and the newest Basic ID,
+Location and System message.
 
 ## Functions
 

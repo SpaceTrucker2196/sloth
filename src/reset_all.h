@@ -39,6 +39,7 @@
     X(beacon_clear) \
     X(bgp_snoop_clear) \
     X(ble_clear) \
+    X(drone_clear) \
     X(ble_flood_clear) \
     X(ble_rot_reset) \
     X(ble_watchlist_reset) \

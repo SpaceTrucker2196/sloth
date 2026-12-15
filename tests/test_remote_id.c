@@ -9,6 +9,8 @@
 #include "runner.h"
 #include "ble_snoop.h"
 #include "remote_id.h"
+#include "drone.h"
+#include "ble_hci.h"
 
 /* tests/test_remote_id.c - drone Remote ID decoders (#265 slice 1,
  * include/remote_id.h, which names the documents each layout is from).
@@ -486,7 +488,8 @@ static void walk(const char *dir, walk_t *w) {
         if (S_ISDIR(st.st_mode)) { walk(path, w); continue; }
         w->files++;
         if (!strcmp(path, "src/remote_id.c") ||
-            !strcmp(path, "include/remote_id.h"))
+            !strcmp(path, "include/remote_id.h") ||
+            !strcmp(path, "src/drone.c") || !strcmp(path, "src/drone.h"))
             w->own++;
         else if (!S_ISREG(st.st_mode) || file_names(path, "remote_id_") ||
                  file_names(path, "remote_id.h"))
@@ -495,17 +498,171 @@ static void walk(const char *dir, walk_t *w) {
     closedir(d);
 }
 
-/* Slice 1 is the module alone: no other file under src/ or include/
- * names it, so no daemon decodes or keeps an operator's position. The
- * slice that wires it removes this test on purpose, after the owner
- * has ruled on what is stored. */
-static void test_nothing_calls_the_module(void) {
+/* Slice 2 (2026-12-15) connects the decoders to one consumer,
+ * src/drone.c, and that table to two callers, the BLE path and the
+ * beacon path, plus reset_all.c's drone_clear(). Nothing else names either: no record, store, view or
+ * export reads a drone yet. The store comes next (owner, 2026-12-15:
+ * keep the operator's position in sloth.db, never in the fleet export);
+ * widening this list is that slice's, on purpose. */
+static int drone_allowed(const char *path) {
+    return !strcmp(path, "src/drone.c") || !strcmp(path, "src/drone.h") ||
+           !strcmp(path, "src/ble_hci.c") || !strcmp(path, "src/capture/probe.c") ||
+           !strcmp(path, "src/reset_all.c");   /* drone_clear() only */
+}
+
+typedef struct { int files, hits, callers; } dwalk_t;
+
+static void dwalk(const char *dir, dwalk_t *w) {
+    DIR *d = opendir(dir);
+    if (!d) { w->hits++; return; }
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        char path[512];
+        struct stat st;
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+        int n = snprintf(path, sizeof(path), "%s/%s", dir, de->d_name);
+        if (n < 0 || (size_t)n >= sizeof(path) || lstat(path, &st) != 0) {
+            w->hits++;
+            continue;
+        }
+        if (S_ISDIR(st.st_mode)) { dwalk(path, w); continue; }
+        w->files++;
+        int names = !S_ISREG(st.st_mode) || file_names(path, "drone.h") ||
+                    file_names(path, "drone_note_") ||
+                    file_names(path, "drone_snapshot");
+        if (!names) continue;
+        if (drone_allowed(path)) w->callers++;
+        else w->hits++;
+    }
+    closedir(d);
+}
+
+static void test_only_the_drone_table_calls_the_module(void) {
     walk_t w = { 0, 0, 0 };
     walk("include", &w);
     walk("src", &w);
-    ASSERT_EQ(w.own, 2);
+    ASSERT_EQ(w.own, 4);
     ASSERT_GT(w.files, 300);
     ASSERT_EQ(w.hits, 0);
+}
+
+static void test_only_two_paths_feed_the_drone_table(void) {
+    dwalk_t w = { 0, 0, 0 };
+    dwalk("include", &w);
+    dwalk("src", &w);
+    ASSERT_GT(w.files, 300);
+    ASSERT_EQ(w.callers, 5);
+    ASSERT_EQ(w.hits, 0);
+}
+
+/* ── The drone table (#265 slice 2) ─────────────────────────────── */
+
+static drone_t g_rows[DRONE_MAX + 1];
+static const uint8_t MAC_A[6] = { 0x02, 0x00, 0x5E, 0x00, 0x53, 0x01 };
+static const uint8_t MAC_B[6] = { 0x02, 0x00, 0x5E, 0x00, 0x53, 0x02 };
+
+static void test_drone_ble(void) {
+    drone_clear();
+    uint8_t b[27] = { 0x0D, 0x01 };
+    memcpy(b + 2, BASIC, 25);
+    ASSERT_EQ(drone_note_ble(MAC_A, 0xFFFA, b, 27, 0, 1, -61, 1000), 1);
+    memcpy(b + 2, LOC, 25);
+    ASSERT_EQ(drone_note_ble(MAC_A, 0xFFFA, b, 27, 0, 1, -58, 1005), 1);
+    ASSERT_EQ(drone_snapshot(g_rows, DRONE_MAX), 1);
+    ASSERT(memcmp(g_rows[0].mac, MAC_A, 6) == 0);
+    ASSERT_EQ(g_rows[0].via, DRONE_VIA_BLE);
+    ASSERT_EQ(g_rows[0].frames, 2);
+    ASSERT_EQ(g_rows[0].first_seen, 1000);
+    ASSERT_EQ(g_rows[0].last_seen, 1005);
+    ASSERT_EQ(g_rows[0].rssi, -58);
+    ASSERT_EQ(g_rows[0].have_basic, 1);
+    ASSERT_STR(g_rows[0].id, "TEST0001");
+    ASSERT_EQ(g_rows[0].have_location, 1);
+    ASSERT_EQ(g_rows[0].loc.lat_e7, 100000000);
+    ASSERT_EQ(g_rows[0].loc.lon_e7, -205000000);
+    /* refused: clipped, another UUID, a bad length */
+    ASSERT_EQ(drone_note_ble(MAC_B, 0xFFFA, b, 27, 1, 1, -50, 1010), 0);
+    ASSERT_EQ(drone_note_ble(MAC_B, 0xFAFF, b, 27, 0, 1, -50, 1010), 0);
+    ASSERT_EQ(drone_note_ble(MAC_B, 0xFFFA, b, 26, 0, 1, -50, 1010), 0);
+    ASSERT_EQ(drone_snapshot(g_rows, DRONE_MAX), 1);
+}
+
+/* The real BLE path: an advertisement through ble_dev_observe(). */
+static void test_drone_through_ble_path(void) {
+    drone_clear();
+    ble_clear();
+    uint8_t ad[31] = { 0x1E, 0x16, 0xFA, 0xFF, 0x0D, 0x09 };
+    memcpy(ad + 6, LOC, 25);
+    ble_adv_report_t rep;
+    memset(&rep, 0, sizeof(rep));
+    ble_ad_parse(ad, sizeof(ad), &rep);
+    for (int i = 0; i < 6; i++) rep.addr[i] = MAC_A[5 - i];  /* HCI order */
+    rep.has_rssi = 1;
+    rep.rssi = -70;
+    ble_obs_t o = { &rep, SENSOR_BLE, "hci0", 0, -1, 0, 2000 };
+    ble_dev_observe(&o);
+    ASSERT_EQ(drone_snapshot(g_rows, DRONE_MAX), 1);
+    ASSERT(memcmp(g_rows[0].mac, MAC_A, 6) == 0);
+    ASSERT_EQ(g_rows[0].loc.lat_e7, 100000000);
+    ASSERT_EQ(g_rows[0].rssi, -70);
+    ble_clear();
+    drone_clear();
+}
+
+static void test_drone_beacon_ies(void) {
+    drone_clear();
+    /* SSID, a WMM-like vendor element, then Remote ID's, then another */
+    uint8_t ies[2 + 4 + 2 + 7 + 2 + 5 + 3 + 25 * 3 + 2 + 4];
+    size_t o = 0;
+    ies[o++] = 0; ies[o++] = 4; memcpy(ies + o, "dron", 4); o += 4;
+    ies[o++] = 221; ies[o++] = 7;
+    memcpy(ies + o, "\x00\x50\xF2\x02\x00\x01\x00", 7); o += 7;
+    ies[o++] = 221;
+    size_t lenat = o++;
+    uint8_t *v = ies + o;
+    v[0] = 0xFA; v[1] = 0x0B; v[2] = 0xBC; v[3] = 0x0D; v[4] = 0x21;
+    size_t vl = 5 + put_pack(v + 5, 3);
+    ies[lenat] = (uint8_t)vl;
+    o += vl;
+    ies[o++] = 221; ies[o++] = 4; ies[o++] = 0xFA; ies[o++] = 0x0B;
+    ies[o++] = 0xBC; ies[o++] = 0x0C;          /* not type 0x0D */
+    ASSERT_EQ(o, sizeof(ies));
+    ASSERT_EQ(drone_note_beacon_ies(MAC_B, ies, (int)o, -66, 3000), 1);
+    ASSERT_EQ(drone_snapshot(g_rows, DRONE_MAX), 1);
+    ASSERT(memcmp(g_rows[0].mac, MAC_B, 6) == 0);
+    ASSERT_EQ(g_rows[0].via, DRONE_VIA_BEACON);
+    ASSERT_STR(g_rows[0].id, "TEST0001");
+    ASSERT_EQ(g_rows[0].loc.lon_e7, -205000000);
+    ASSERT_EQ(g_rows[0].have_system, 1);
+    ASSERT_EQ(g_rows[0].sys.op_alt_dm, 250);
+    ASSERT_EQ(g_rows[0].sys.area_count, 300);
+    /* a region cut inside the Remote ID element keeps nothing */
+    drone_clear();
+    ASSERT_EQ(drone_note_beacon_ies(MAC_B, ies, (int)(lenat + 10), -66, 3000), 0);
+    ASSERT_EQ(drone_snapshot(g_rows, DRONE_MAX), 0);
+}
+
+/* A full table drops the transmitter heard longest ago. */
+static void test_drone_table_full(void) {
+    drone_clear();
+    uint8_t b[27] = { 0x0D, 0x01 };
+    memcpy(b + 2, LOC, 25);
+    uint8_t mac[6] = { 0x02, 0x00, 0x5E, 0x00, 0x53, 0x00 };
+    for (int i = 0; i < DRONE_MAX; i++) {
+        mac[5] = (uint8_t)(0x10 + i);
+        ASSERT_EQ(drone_note_ble(mac, 0xFFFA, b, 27, 0, 0, 0, 100 + i), 1);
+    }
+    mac[5] = 0x10;                       /* the oldest hears again */
+    ASSERT_EQ(drone_note_ble(mac, 0xFFFA, b, 27, 0, 0, 0, 500), 1);
+    mac[5] = 0x7F;                       /* a new one: 0x11 goes */
+    ASSERT_EQ(drone_note_ble(mac, 0xFFFA, b, 27, 0, 0, 0, 501), 1);
+    ASSERT_EQ(drone_snapshot(g_rows, DRONE_MAX + 1), DRONE_MAX);
+    ASSERT_EQ(g_rows[0].mac[5], 0x7F);
+    ASSERT_EQ(g_rows[1].mac[5], 0x10);
+    int has11 = 0;
+    for (int i = 0; i < DRONE_MAX; i++) has11 |= g_rows[i].mac[5] == 0x11;
+    ASSERT_EQ(has11, 0);
+    drone_clear();
 }
 
 void run_remote_id_tests(void) {
@@ -529,6 +686,11 @@ void run_remote_id_tests(void) {
     RUN_TEST(test_pack_refusals);
     RUN_TEST(test_nothing_is_read_past_the_length);
 
-    TEST_SUITE("remote_id: wired to nothing");
-    RUN_TEST(test_nothing_calls_the_module);
+    TEST_SUITE("remote_id: the drone table (#265 slice 2)");
+    RUN_TEST(test_drone_ble);
+    RUN_TEST(test_drone_through_ble_path);
+    RUN_TEST(test_drone_beacon_ies);
+    RUN_TEST(test_drone_table_full);
+    RUN_TEST(test_only_the_drone_table_calls_the_module);
+    RUN_TEST(test_only_two_paths_feed_the_drone_table);
 }

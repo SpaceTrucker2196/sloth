@@ -23,6 +23,7 @@
 #include "capture/probe_internal.h"
 #include "rf_quality.h"
 #include "rf_distance.h"
+#include "drone.h"
 #include "beacon_snoop.h"
 #include "deauth_snoop.h"
 #include "flood_window.h"
@@ -720,6 +721,10 @@ static void on_radio_frame(int radio, const struct pcap_pkthdr *hdr,
         if (beacon_parse_frame(&fr, signal, ssid, bssid, &channel,
                                enc, &bms, &rsn)) {
             beacon_record_ev(bssid, ssid, signal, channel, enc, bms, &rsn, ev);
+            /* Drone Remote ID in a Vendor Specific element (#265). The
+             * header and fixed fields fit: beacon_parse_frame() said so. */
+            (void)drone_note_beacon_ies(bssid, fr.p + fr.hdr_len + 12,
+                                        fr.len - fr.hdr_len - 12, signal, fts);
             /* A CSA in a beacon is broadcast to every associated client
              * at once (#63). addr2 is passed separately from addr3 even
              * though a beacon's are normally identical — a forged one

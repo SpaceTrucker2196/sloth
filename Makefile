@@ -230,6 +230,7 @@ CORE_BASE_SRCS = \
        src/ssid_pattern.c    \
        src/ssid_watch.c      \
        src/remote_id.c       \
+       src/drone.c           \
        src/probe_hist.c      \
        src/views/pnl.c       \
        src/eapol_log.c       \
