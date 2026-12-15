@@ -119,6 +119,7 @@ void jsonl_emit_snmp_flows    (const sloth_state_t *s);
 void jsonl_emit_mqtt_flows    (const sloth_state_t *s);
 /* #144 slice 4: BLE advertisers and the BLE findings, change-only. */
 void jsonl_emit_ble_devices   (const sloth_state_t *s);
+void jsonl_emit_drones        (void);   /* #265 slice 4, JSONL 2.24.0 */
 void jsonl_emit_ble_alerts    (const sloth_state_t *s);
 /* GNSS observation (2026-11-02): gnss_fix, gnss_sky and one gnss_sat per
  * satellite in view, change-only on src/gps.c's banded signatures; a

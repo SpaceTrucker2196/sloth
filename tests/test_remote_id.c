@@ -11,6 +11,8 @@
 #include "remote_id.h"
 #include "drone.h"
 #include "ble_hci.h"
+#include "jsonl.h"
+#include "tmp_dir.h"
 
 /* tests/test_remote_id.c - drone Remote ID decoders (#265 slice 1,
  * include/remote_id.h, which names the documents each layout is from).
@@ -491,8 +493,8 @@ static void walk(const char *dir, walk_t *w) {
             !strcmp(path, "include/remote_id.h") ||
             !strcmp(path, "src/drone.c") || !strcmp(path, "src/drone.h"))
             w->own++;
-        else if (!strcmp(path, "src/db.c"))
-            ;   /* slice 3: reads the drone table's decoded fields */
+        else if (!strcmp(path, "src/db.c") || !strcmp(path, "src/jsonl.c"))
+            ;   /* slices 3 and 4: sloth.db and the drone record */
         else if (!S_ISREG(st.st_mode) || file_names(path, "remote_id_") ||
                  file_names(path, "remote_id.h"))
             w->hits++;
@@ -510,7 +512,8 @@ static int drone_allowed(const char *path) {
     return !strcmp(path, "src/drone.c") || !strcmp(path, "src/drone.h") ||
            !strcmp(path, "src/ble_hci.c") || !strcmp(path, "src/capture/probe.c") ||
            !strcmp(path, "src/reset_all.c") ||  /* drone_clear() only */
-           !strcmp(path, "src/db.c");           /* slice 3: sloth.db */
+           !strcmp(path, "src/db.c") ||         /* slice 3: sloth.db */
+           !strcmp(path, "src/jsonl.c");        /* slice 4: the record */
 }
 
 typedef struct { int files, hits, callers; } dwalk_t;
@@ -554,7 +557,7 @@ static void test_only_two_paths_feed_the_drone_table(void) {
     dwalk("include", &w);
     dwalk("src", &w);
     ASSERT_GT(w.files, 300);
-    ASSERT_EQ(w.callers, 6);
+    ASSERT_EQ(w.callers, 7);
     ASSERT_EQ(w.hits, 0);
 }
 
@@ -588,6 +591,82 @@ static void test_drone_ble(void) {
     ASSERT_EQ(drone_note_ble(MAC_B, 0xFAFF, b, 27, 0, 1, -50, 1010), 0);
     ASSERT_EQ(drone_note_ble(MAC_B, 0xFFFA, b, 26, 0, 1, -50, 1010), 0);
     ASSERT_EQ(drone_snapshot(g_rows, DRONE_MAX), 1);
+}
+
+/* ── The drone record (#265 slice 4, JSONL 2.24.0) ──────────────── */
+
+static char g_jl[TEST_TMP_MAX];
+
+static char *jl_slurp(void) {
+    static char buf[16384];
+    FILE *fp = fopen(g_jl, "r");
+    size_t n = 0;
+    if (fp) { n = fread(buf, 1, sizeof(buf) - 1, fp); fclose(fp); }
+    buf[n] = '\0';
+    return buf;
+}
+
+static int jl_count(const char *hay, const char *needle) {
+    int n = 0;
+    for (const char *p = hay; (p = strstr(p, needle)) != NULL; p++) n++;
+    return n;
+}
+
+/* One line per drone with what Basic ID and Location claimed. The
+ * operator's position is never on it (owner, 2026-12-15, "Store it,
+ * never share"): only op_seen says a System message came. Seen red with
+ * a kv of y->op_lat_e7 added to jsonl_emit_drones() ("op_lat" found).
+ * Change-only: the same drone heard again in the same 10 s bucket, its
+ * position moved, writes nothing; the next bucket writes one line. Seen
+ * red with l->lat_e7 added to the signature (a second line). */
+static void test_drone_record(void) {
+    drone_clear();
+    int fd = mkstemp(test_tmp_tpl(g_jl, sizeof(g_jl), "sloth_drone_XXXXXX"));
+    if (fd >= 0) close(fd);
+    jsonl_close();
+    unlink(g_jl);
+    ASSERT(jsonl_open(g_jl));
+    uint8_t b[27] = { 0x0D, 0x01 };
+    memcpy(b + 2, BASIC, 25);
+    ASSERT_EQ(drone_note_ble(MAC_A, 0xFFFA, b, 27, 0, 1, -61, 1000), 1);
+    memcpy(b + 2, LOC, 25);
+    ASSERT_EQ(drone_note_ble(MAC_A, 0xFFFA, b, 27, 0, 1, -58, 1001), 1);
+    memcpy(b + 2, SYS, 25);
+    ASSERT_EQ(drone_note_ble(MAC_A, 0xFFFA, b, 27, 0, 1, -57, 1002), 1);
+    jsonl_emit_drones();
+    char *out = jl_slurp();
+    ASSERT_EQ(jl_count(out, "\"type\":\"drone\""), 1);
+    ASSERT(strstr(out, "\"mac\":\"02:00:5e:00:53:01\",\"via\":1,"
+                       "\"first_seen\":1000,\"last_seen\":1002,"
+                       "\"frames\":3,\"rssi\":-57,\"id_type\":1,"
+                       "\"ua_type\":1,\"uas_id\":\"TEST0001\","
+                       "\"status\":2,\"lat\":10.0000000,"
+                       "\"lon\":-20.5000000,\"alt_geo_m\":50.5,"
+                       "\"alt_baro_m\":50.0,\"height_m\":-5.0,"
+                       "\"height_ref\":1,\"speed_mps\":4.25,"
+                       "\"track_deg\":215,\"vspeed_mps\":-1.50,"
+                       "\"loc_seen\":1001,\"op_seen\":1002}") != NULL);
+    ASSERT(strstr(out, "op_lat") == NULL);
+    ASSERT(strstr(out, "op_lon") == NULL);
+    ASSERT(strstr(out, "op_alt") == NULL);
+    ASSERT(strstr(out, "op_loc") == NULL);
+
+    /* Same bucket, the drone moved: no line. */
+    uint8_t moved[25];
+    memcpy(moved, LOC, 25);
+    moved[5] ^= 0x10;
+    memcpy(b + 2, moved, 25);
+    ASSERT_EQ(drone_note_ble(MAC_A, 0xFFFA, b, 27, 0, 1, -58, 1005), 1);
+    jsonl_emit_drones();
+    ASSERT_EQ(jl_count(jl_slurp(), "\"type\":\"drone\""), 1);
+    /* The next bucket: one line. */
+    ASSERT_EQ(drone_note_ble(MAC_A, 0xFFFA, b, 27, 0, 1, -58, 1011), 1);
+    jsonl_emit_drones();
+    jsonl_emit_drones();
+    ASSERT_EQ(jl_count(jl_slurp(), "\"type\":\"drone\""), 2);
+    jsonl_close();
+    unlink(g_jl);
+    drone_clear();
 }
 
 /* The real BLE path: an advertisement through ble_dev_observe(). */
@@ -694,6 +773,7 @@ void run_remote_id_tests(void) {
     RUN_TEST(test_drone_through_ble_path);
     RUN_TEST(test_drone_beacon_ies);
     RUN_TEST(test_drone_table_full);
+    RUN_TEST(test_drone_record);
     RUN_TEST(test_only_the_drone_table_calls_the_module);
     RUN_TEST(test_only_two_paths_feed_the_drone_table);
 }

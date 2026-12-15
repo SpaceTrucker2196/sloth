@@ -38,6 +38,7 @@
 #include "rule_coverage_live.h"
 #include "cov_interval.h"
 #include "ble_hci.h"        /* Bluetooth host source names (#144 slice 2) */
+#include "drone.h"          /* drone (#265 slice 4) */
 #include "bt_stream.h"      /* Ubertooth stream state names (#144 slice 3) */
 #include "ble_detect.h"     /* ble_alert findings (#144 slice 4) */
 #include "ble_flood.h"
@@ -2744,6 +2745,89 @@ void jsonl_emit_ble_devices(const sloth_state_t *s) {
     }
 }
 
+/* ── drone (#265 slice 4, JSONL 2.24.0) ──────────────────────────────
+ *
+ * One line per transmitter in src/drone.c's table, change-only with the
+ * heartbeat, keyed by the MAC. What the Basic ID and Location messages
+ * claimed, as sloth.db's `drones` row holds it (slice 3).
+ *
+ * The System message's operator position is never written here. The
+ * owner's ruling of 2026-12-15 ("Store it, never share"): sloth.db keeps
+ * it, nothing else carries it, and the stream reaches every reader of
+ * the data socket. Only `op_seen`, when a System message was last
+ * decoded, says that one exists.
+ *
+ * Signed: the via bits, the Basic ID, the status, whether a position is
+ * held, and the last-heard time in BLE_JSONL_LIVE_S buckets. A drone in
+ * flight moves every frame; its position rides each line and is never
+ * signed, so a heard drone writes at most one line per bucket. */
+static void kv_dec(char *buf, int *off, const char *key, double v, int dp) {
+    char t[32];
+    gps_fmt_fixed(t, sizeof(t), v, dp);
+    appendf(buf, LINEBUF, off, ",\"%s\":%s", key, t);
+}
+
+void jsonl_emit_drones(void) {
+    if (!any_sink()) return;
+    static drone_t rows[DRONE_MAX];
+    int n = drone_snapshot(rows, DRONE_MAX);
+    time_t now = sloth_wall();
+    for (int i = 0; i < n; i++) {
+        const drone_t *d = &rows[i];
+        const remote_id_location_t *l = &d->loc;
+        int loc = d->have_location;
+        uint64_t h = FNV64_OFFSET;
+        uint8_t b[7] = { d->via, d->have_basic, d->id_type, d->ua_type,
+                         (uint8_t)loc, loc ? l->status : 0,
+                         (uint8_t)(loc && l->have_pos) };
+        h = fnv1a(b, sizeof(b), h);
+        h = fnv1a(d->id, strnlen(d->id, sizeof(d->id)), h);
+        uint32_t live = (uint32_t)(d->last_seen / BLE_JSONL_LIVE_S);
+        h = fnv1a(&live, sizeof(live), h);
+        if (!jsonl_changed(JD_DRONE, d->mac, 6, h, now)) continue;
+
+        char buf[LINEBUF]; int off = 0;
+        start_obj(buf, LINEBUF, &off, "drone", now);
+        kv_mac(buf, LINEBUF, &off, "mac", d->mac);
+        kv_int(buf, LINEBUF, &off, "via", d->via);
+        kv_int(buf, LINEBUF, &off, "first_seen", (long long)d->first_seen);
+        kv_int(buf, LINEBUF, &off, "last_seen", (long long)d->last_seen);
+        kv_int(buf, LINEBUF, &off, "frames", (long long)d->frames);
+        if (d->rssi != 0) kv_int(buf, LINEBUF, &off, "rssi", d->rssi);
+        if (d->have_basic) {
+            kv_int(buf, LINEBUF, &off, "id_type", d->id_type);
+            kv_int(buf, LINEBUF, &off, "ua_type", d->ua_type);
+            if (d->id[0]) kv_str(buf, LINEBUF, &off, "uas_id", d->id);
+        }
+        if (loc) {
+            kv_int(buf, LINEBUF, &off, "status", l->status);
+            if (l->have_pos) {
+                kv_dec(buf, &off, "lat", l->lat_e7 / 1e7, 7);
+                kv_dec(buf, &off, "lon", l->lon_e7 / 1e7, 7);
+            }
+            if (l->have_alt_geo)
+                kv_dec(buf, &off, "alt_geo_m", l->alt_geo_dm / 10.0, 1);
+            if (l->have_alt_baro)
+                kv_dec(buf, &off, "alt_baro_m", l->alt_baro_dm / 10.0, 1);
+            if (l->have_height) {
+                kv_dec(buf, &off, "height_m", l->height_dm / 10.0, 1);
+                kv_int(buf, LINEBUF, &off, "height_ref", l->height_over_ground);
+            }
+            if (l->have_speed)
+                kv_dec(buf, &off, "speed_mps", l->speed_cms / 100.0, 2);
+            if (l->have_track)
+                kv_int(buf, LINEBUF, &off, "track_deg", l->track_deg);
+            if (l->have_vspeed)
+                kv_dec(buf, &off, "vspeed_mps", l->vspeed_cms / 100.0, 2);
+            kv_int(buf, LINEBUF, &off, "loc_seen", (long long)d->loc_seen);
+        }
+        if (d->have_system)
+            kv_int(buf, LINEBUF, &off, "op_seen", (long long)d->sys_seen);
+        end_obj(buf, LINEBUF, &off);
+        emit_line(buf);
+    }
+}
+
 static const char *ble_find_kind_name(int k) {
     switch (k) {
     case BLE_FIND_FLOOD:      return "adv_flood";
@@ -2892,6 +2976,7 @@ void jsonl_emit_state_snapshots(sloth_state_t *s) {
     jsonl_emit_mqtt_flows        (s);
     jsonl_emit_ble_devices       (s);   /* #144 slice 4 */
     jsonl_emit_ble_alerts        (s);
+    jsonl_emit_drones            ();    /* #265 slice 4 */
     /* No gnss_fix / gnss_sky / gnss_sat, adsb_aircraft, aprs_station /
      * aprs_packet, rtl433_device or victron_device since JSONL 2.0.0
      * (#216, ADR 0010): those records are sloth-rf's
