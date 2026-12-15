@@ -24,6 +24,7 @@ void rf_usage(FILE *fp, const char *argv0) {
             "       [--gps SPEC] [--gps-allow-remote] [--gps-baud N]\n"
             "       [--location LAT,LON[,ALT]]\n"
             "       [-o FILE [--jsonl-chain N]] [--db FILE] [--site-label TEXT]\n"
+            "       [--site-move-km KM]\n"
             "       [--data-socket [SPEC]] [--data-socket-allow-remote]\n"
             "       [--strict] [--allow-active]\n"
             "       [--tune NAME=VALUE ...] [--tune-list]\n"
@@ -119,6 +120,11 @@ void rf_usage(FILE *fp, const char *argv0) {
             "                     empty. Tune it with --tune db.max_mb=N,\n"
             "                     db.retain_days=N, db.interval_secs=N.\n"
             "  --site-label TEXT  operator label for the --db session row.\n"
+            "  --site-move-km KM  with --gps and --db: when the first position\n"
+            "                     of a session lies more than KM from the\n"
+            "                     last one before it, a new site epoch opens\n"
+            "                     and SENSOR_RELOCATED fires (default 1; 0\n"
+            "                     turns it off; --tune site.move_m in metres).\n"
             "  --data-socket [SPEC]\n"
             "                     stream the same records over a read-only\n"
             "                     socket: unix:/path or tcp:HOST:PORT. Bare,\n"
@@ -269,6 +275,10 @@ int rf_args_parse(int argc, char **argv, rf_args_t *a) {
             return 0;
         } else if (!strcmp(argv[i], "--tune")) {
             if (daemon_flag_tune(has ? argv[i + 1] : NULL) != 0) return 2;
+            i++;
+        } else if (!strcmp(argv[i], "--site-move-km")) {
+            if (daemon_flag_site_move_km(has ? argv[i + 1] : NULL) != 0)
+                return 2;
             i++;
         } else if (!strcmp(argv[i], "--user") && has) {
             a->user = argv[++i];

@@ -387,6 +387,7 @@ static void print_usage(const char *argv0) {
             "       [--wps-pin-brute-cycles N] [--wps-lockout-cycles N]\n"
             "       [--wps-pbc-concurrent N]\n"
             "       [--snapshot-out FILE] [--baseline-in FILE] [--site-label TEXT]\n"
+            "       [--site-move-km KM]\n"
             "       [--report-interval SECS] [--report-history]\n"
             "       [--my-ssid SSID] [--my-bssid BSSID]\n"
             "       [--ssid-patterns FILE]\n"
@@ -965,6 +966,11 @@ static void print_usage(const char *argv0) {
             "  --baseline-in FILE on exit, diff the current AP inventory against a\n"
             "                     prior --snapshot-out file (new/gone/changed APs).\n"
             "  --site-label TEXT  operator label stamped into --snapshot-out.\n"
+            "  --site-move-km KM  with --gps and --db: when the first position\n"
+            "                     of a session lies more than KM from the\n"
+            "                     last one before it, a new site epoch opens\n"
+            "                     and SENSOR_RELOCATED fires (default 1; 0\n"
+            "                     turns it off; --tune site.move_m in metres).\n"
             "  --report FILE.md   on exit, write a Markdown posture report to\n"
             "                     FILE.md summarising alerts (by severity and\n"
             "                     MITRE ATT&CK technique), the collection\n"
@@ -1268,6 +1274,10 @@ int main(int argc, char **argv) {
             return 0;
         } else if (!strcmp(argv[i], "--tune")) {
             if (daemon_flag_tune(i + 1 < argc ? argv[i + 1] : NULL) != 0)
+                return 2;
+            i++;
+        } else if (!strcmp(argv[i], "--site-move-km")) {
+            if (daemon_flag_site_move_km(i + 1 < argc ? argv[i + 1] : NULL) != 0)
                 return 2;
             i++;
         } else if (!strcmp(argv[i], "--allow-active")) {

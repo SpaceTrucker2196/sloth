@@ -56,13 +56,16 @@ typedef struct {
  * calls each), and the exporters, NULL for none.
  *
  *   g_alert_table_wifi   the capture's, the monitor radio's and
- *                        BLE's rules, SENSOR_UNDERVOLT and
- *                        SENSOR_SOURCE_DOWN - sloth-wifi    rules_table.c
- *   g_alert_table_rf     the GNSS rules, ADSB_EMERGENCY and
- *                        SENSOR_SOURCE_DOWN - sloth-rf      rules_table_rf.c
+ *                        BLE's rules, SENSOR_UNDERVOLT,
+ *                        SENSOR_SOURCE_DOWN and
+ *                        SENSOR_RELOCATED - sloth-wifi      rules_table.c
+ *   g_alert_table_rf     the GNSS rules, ADSB_EMERGENCY,
+ *                        SENSOR_SOURCE_DOWN and
+ *                        SENSOR_RELOCATED - sloth-rf        rules_table_rf.c
  *
- * They share one row, rule_sensor_source_down, which judges whichever
- * source rows its daemon reports; tests/test_rf_rules.c holds that, and
+ * They share two rows: rule_sensor_source_down, which judges whichever
+ * source rows its daemon reports, and rule_sensor_relocated (#256 step
+ * 2), which reports the site epoch its own file opened; tests/test_rf_rules.c holds that, and
  * that the GNSS rules and ADSB_EMERGENCY are in the second only (#216).
  * SENSOR_UNDERVOLT is in the first only: the host has one supply, and
  * on a host running both daemons only the one with the capture reports
@@ -217,6 +220,9 @@ void rule_adsb_emergency(const sloth_state_t *s, time_t now);
 #define SENSOR_SRC_STALE_S      300   /* not `ok` this long opens */
 void rule_sensor_undervolt(const sloth_state_t *s, time_t now);
 void rule_sensor_source_down(const sloth_state_t *s, time_t now);
+/* SENSOR_RELOCATED (#256 step 2): both tables, as SENSOR_SOURCE_DOWN;
+ * each daemon reports the epoch its own file opened. */
+void rule_sensor_relocated(const sloth_state_t *s, time_t now);
 /* SENSOR_SUPPRESSED (#242 item 4): sloth-wifi's table only - it reads
  * the capture handles' counters, the synthesis tables' eviction tally
  * and the per-interval coverage record, none of which sloth-rf has. */

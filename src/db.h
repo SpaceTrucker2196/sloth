@@ -379,14 +379,16 @@ void db_session_begin(const char *site_label, time_t now);
  * A sensor moves, and a site epoch is one stay: a `sites` row, the open
  * one with `ended` NULL. Sessions, alerts and incidents are stamped with
  * the epoch open when they were first written, and device_sites keeps a
- * device's first and last seen at each site. This step has the
- * operator's two ways to open one; the detector (--site-move-km) is a
- * later step. */
+ * device's first and last seen at each site. The operator opens one
+ * with --site-label or --site-epoch; the move detector (--site-move-km,
+ * db_site_moved()) opens one when the sensor moved between sessions. */
 
 /* --site-label, between sessions: when the open epoch has a label and
  * `label` is another, the open one ends at `now` and a new one starts
  * ('label'). A NULL label changes nothing; an open epoch with no label
- * takes it. Call before db_session_begin(). */
+ * takes it, unless it is the label of the epoch the open one followed
+ * (a move, #256 step 2, keeps the old --site-label). Call before
+ * db_session_begin(). */
 void db_site_sync(const char *label, time_t now);
 
 /* The open epoch's sites.id, 0 when the file has none (or no database
@@ -408,6 +410,16 @@ long long db_site_current(void);
  * reason in err. */
 int  db_site_epoch(const char *path, time_t when, const char *label,
                    char *err, size_t errsz);
+
+/* sloth#256 step 2 (owner ruling 2026-12-14, "each daemon, own file"):
+ * the first sensor position a session writes is held against the last
+ * one this file has from before the session. When they lie more than
+ * site.move_m apart (--site-move-km; 0 turns it off), an epoch that
+ * starts at the session's start ('move', with the new position) opens
+ * in this file at the next tick. Judged once per session. Returns 1
+ * once after that epoch opened, with the distance in km and its
+ * sites.id; else 0. SENSOR_RELOCATED reads it. */
+int  db_site_moved(double *km, long long *epoch);
 
 /* Stamp the current session's end. Safe if none was begun. */
 void db_session_end(time_t now);
@@ -571,6 +583,7 @@ static inline void db_session_begin(const char *l, time_t n) { (void)l; (void)n;
 static inline void db_session_end(time_t n)                  { (void)n; }
 static inline void db_site_sync(const char *l, time_t n)     { (void)l; (void)n; }
 static inline long long db_site_current(void)                { return 0; }
+static inline int db_site_moved(double *k, long long *e)     { (void)k; (void)e; return 0; }
 static inline time_t db_previous_session_end(void)           { return 0; }
 static inline int db_new_since(db_new_kind_t k, time_t s,
                                db_new_entity_t *o, int m)

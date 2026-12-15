@@ -31,6 +31,21 @@ int daemon_flag_tune(const char *arg) {
     return 0;
 }
 
+int daemon_flag_site_move_km(const char *arg) {
+    char *end = NULL;
+    double km = arg ? strtod(arg, &end) : 0.0;
+    /* `km == km` refuses a NaN, which strtod reads from "nan". */
+    if (!arg || !arg[0] || !end || *end || !(km == km) || km < 0.0
+        || km > 20000.0) {
+        fprintf(stderr, "sloth: --site-move-km needs a distance in km,"
+                        " 0 to 20000 (0 turns the check off)\n");
+        return 2;
+    }
+    /* In range by the test above, so the knob takes it. */
+    (void)tune_set_id(TUNE_SITE_MOVE_M, (long)(km * 1000.0 + 0.5));
+    return 0;
+}
+
 int daemon_flag_value_period(const char *arg) {
     if (!arg) {
         fprintf(stderr, "sloth: --value-period needs KIND=SECS\n");

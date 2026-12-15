@@ -372,6 +372,10 @@ static const tune_spec_t g_specs[TUNE_COUNT] = {
      * rule could never fire. The window (900s) is not yet a knob; see
      * name_res_feed.h. */
     { "nr.poison_n", NAME_RES_POISON_N_DEFAULT, 1, NAME_RES_MAX_NAMES, "distinct LLMNR/NBT-NS/mDNS names one responder must answer within 900s for NR_POISON" },
+    /* sloth#256 step 2: the owner's default (2026-11-28) is 1 km; 0
+     * turns the check off. The top is more than half the Earth's
+     * circumference, so no move passes it by accident of the bound. */
+    { "site.move_m", 1000, 0, 20000000, "metres the sensor's first position in a session must lie from the last one before it to open a new site epoch (SENSOR_RELOCATED); 0 turns it off" },
 };
 
 /* Lazily seeded from g_specs on first read, so a test that forgets

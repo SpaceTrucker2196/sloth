@@ -226,11 +226,12 @@ static void test_no_radio_no_capture(void) {
 
     int ob, pa, bl;
     cov_live_counts(&ob, &pa, &bl);
-    ASSERT_EQ(ob + pa + bl, 99);
+    ASSERT_EQ(ob + pa + bl, 100);
     ASSERT_EQ(pa, 0);
-    /* 5 host kinds and the 3 sampler kinds; 59 + 28 + 4 BLE are blind. */
+    /* 5 host kinds and the 3 sampler kinds; 59 + 28 + 4 BLE and
+     * SENSOR_RELOCATED (no --gps) are blind. */
     ASSERT_EQ(ob, 8);
-    ASSERT_EQ(bl, 91);
+    ASSERT_EQ(bl, 92);
     end();
 }
 
@@ -329,7 +330,7 @@ static void test_records_baseline_then_change_only(void) {
     cov_live_emit();
     const char *out = sink_read();
     /* The baseline: every kind this daemon raises, and the summary. */
-    ASSERT_EQ(count_of(out, "{\"type\":\"rule_status\""), 99);
+    ASSERT_EQ(count_of(out, "{\"type\":\"rule_status\""), 100);
     ASSERT_EQ(count_of(out, "{\"type\":\"coverage\""), 1);
     ASSERT(strstr(out, "\"ty\":18,\"kind\":\"EVIL_TWIN\",\"status\":\"observable\","
                        "\"why\":\"\",\"input\":\"dot11\"") != NULL);
@@ -338,7 +339,7 @@ static void test_records_baseline_then_change_only(void) {
     ASSERT(strstr(out, "\"kind\":\"DFS_MASKING\",\"status\":\"blind\","
                        "\"why\":\"band\"") != NULL);
     ASSERT(strstr(out, "\"kind\":\"GNSS_JAMMING\"") == NULL);
-    ASSERT(strstr(out, "\"daemon\":\"wifi\",\"rules\":99,") != NULL);
+    ASSERT(strstr(out, "\"daemon\":\"wifi\",\"rules\":100,") != NULL);
     ASSERT(strstr(out, "\"radios\":1,\"channels\":11,\"hopping\":1,"
                        "\"bands\":\"2.4,5\"") != NULL);
 
@@ -349,7 +350,7 @@ static void test_records_baseline_then_change_only(void) {
     tick();
     cov_live_emit();
     out = sink_read();
-    ASSERT_EQ(count_of(out, "\"type\":\"rule_status\""), 99);
+    ASSERT_EQ(count_of(out, "\"type\":\"rule_status\""), 100);
     ASSERT_EQ(count_of(out, "\"type\":\"coverage\""), 1);
 
     /* The radio goes: the 59 802.11 kinds are rewritten, no other. */
@@ -359,7 +360,7 @@ static void test_records_baseline_then_change_only(void) {
     tick();
     cov_live_emit();
     out = sink_read();
-    ASSERT_EQ(count_of(out, "\"type\":\"rule_status\""), 99 + 59);
+    ASSERT_EQ(count_of(out, "\"type\":\"rule_status\""), 100 + 59);
     ASSERT_EQ(count_of(out, "\"status\":\"blind\",\"why\":\"source_down\""), 59);
     ASSERT_EQ(count_of(out, "\"type\":\"coverage\""), 2);
     end();
@@ -389,10 +390,11 @@ static void test_sensor_health_counts(void) {
     /* One hopping radio on the default list, no capture, no BLE, no
      * designation: the 8 host and sampler kinds and the 17 beacon-state
      * kinds that need nothing more; the 37 other 802.11 kinds; and the
-     * 28 IP, 4 BLE, 4 unconfigured and 1 DFS kinds. */
+     * 28 IP, 4 BLE, 4 unconfigured, 1 DFS and SENSOR_RELOCATED (no
+     * --gps) kinds. */
     ASSERT_EQ(ob, 25);
     ASSERT_EQ(pa, 37);
-    ASSERT_EQ(bl, 37);
+    ASSERT_EQ(bl, 38);
     end();
 }
 
@@ -499,23 +501,23 @@ static void test_gaps_hold_every_partly_and_blind_kind(void) {
     rf_side_install();
     cov_live_reset();
     tick();
-    gaps_cover_every_kind();        /* sloth-rf's six */
+    gaps_cover_every_kind();        /* sloth-rf's seven */
     end();
 }
 
 /* ── sloth-rf ─────────────────────────────────────────────────────── */
 
-static void test_rf_daemon_has_its_own_six(void) {
+static void test_rf_daemon_has_its_own_seven(void) {
     begin();
     rf_side_install();
     cov_live_reset();
     tick();
     int ob, pa, bl;
     cov_live_counts(&ob, &pa, &bl);
-    ASSERT_EQ(ob + pa + bl, 6);
-    /* No --gps, no --adsb: those five are blind, the source rule is
-     * not. */
-    ASSERT_EQ(bl, 5);
+    ASSERT_EQ(ob + pa + bl, 7);
+    /* No --gps, no --adsb: those six are blind (SENSOR_RELOCATED with
+     * the GNSS kinds), the source rule is not. */
+    ASSERT_EQ(bl, 6);
     ASSERT(status_is(ALERT_TYPE_GNSS_JAMMING, COV_BLIND, COV_R_NO_SOURCE));
     ASSERT(status_is(ALERT_TYPE_SENSOR_SOURCE_DOWN, COV_OBSERVABLE, COV_R_NONE));
     ASSERT_EQ(cov_live_get(ALERT_TYPE_EVIL_TWIN, NULL, NULL), 0);
@@ -524,8 +526,8 @@ static void test_rf_daemon_has_its_own_six(void) {
     sink_open();
     cov_live_emit();
     const char *out = sink_read();
-    ASSERT_EQ(count_of(out, "\"type\":\"rule_status\""), 6);
-    ASSERT(strstr(out, "\"daemon\":\"rf\",\"rules\":6,") != NULL);
+    ASSERT_EQ(count_of(out, "\"type\":\"rule_status\""), 7);
+    ASSERT(strstr(out, "\"daemon\":\"rf\",\"rules\":7,") != NULL);
     end();
 }
 
@@ -542,6 +544,6 @@ void run_rule_coverage_live_tests(void) {
     RUN_TEST(test_records_baseline_then_change_only);
     RUN_TEST(test_sensor_health_counts);
     RUN_TEST(test_suppressed_reaches_the_statuses);
-    RUN_TEST(test_rf_daemon_has_its_own_six);
+    RUN_TEST(test_rf_daemon_has_its_own_seven);
     RUN_TEST(test_gaps_hold_every_partly_and_blind_kind);
 }

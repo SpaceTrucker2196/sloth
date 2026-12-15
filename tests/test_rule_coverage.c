@@ -88,7 +88,7 @@ static void test_input_census(void) {
     ASSERT_EQ(count_input(COV_IN_HOST), 5);
     ASSERT_EQ(count_input(COV_IN_BLE_ADV), 3);
     ASSERT_EQ(count_input(COV_IN_BLE_HCI), 1);
-    ASSERT_EQ(count_input(COV_IN_GNSS), 4);
+    ASSERT_EQ(count_input(COV_IN_GNSS), 5);
     ASSERT_EQ(count_input(COV_IN_ADSB), 1);
     ASSERT_EQ(count_input(COV_IN_SYS), 3);
 }
@@ -143,6 +143,9 @@ static void test_rf_daemon_kinds(void) {
         ALERT_TYPE_GNSS_JAMMING, ALERT_TYPE_GNSS_TIME_JUMP,
         ALERT_TYPE_GNSS_POSITION_JUMP, ALERT_TYPE_GNSS_SPOOF_SUSPECT,
         ALERT_TYPE_ADSB_EMERGENCY,
+        /* #256 step 2: reads the receiver's position through the db,
+         * in both daemons (test_daemon_split). */
+        ALERT_TYPE_SENSOR_RELOCATED,
     };
     int n = 0;
     for (int t = 0; t < ALERT_TYPE_COUNT; t++) {
@@ -158,19 +161,24 @@ static void test_rf_daemon_kinds(void) {
 }
 
 static void test_daemon_split(void) {
-    /* The counts docs-counts prints from the two rule tables: 99 kinds
-     * in sloth-wifi's, 6 in sloth-rf's, SENSOR_SOURCE_DOWN in both. */
+    /* The counts docs-counts prints from the two rule tables: 100 kinds
+     * in sloth-wifi's, 7 in sloth-rf's, SENSOR_SOURCE_DOWN and
+     * SENSOR_RELOCATED (#256 step 2) in both. */
     int wifi = 0, rf = 0, both = 0;
     for (int t = 0; t < ALERT_TYPE_COUNT; t++) {
         int w = cov_daemon_raises(COV_DAEMON_WIFI, (alert_type_t)t);
         int r = cov_daemon_raises(COV_DAEMON_RF, (alert_type_t)t);
         ASSERT(w || r);
         wifi += w; rf += r;
-        if (w && r) { both++; ASSERT_EQ(t, (int)ALERT_TYPE_SENSOR_SOURCE_DOWN); }
+        if (w && r) {
+            both++;
+            ASSERT(t == (int)ALERT_TYPE_SENSOR_SOURCE_DOWN
+                   || t == (int)ALERT_TYPE_SENSOR_RELOCATED);
+        }
     }
-    ASSERT_EQ(wifi, 99);
-    ASSERT_EQ(rf, 6);
-    ASSERT_EQ(both, 1);
+    ASSERT_EQ(wifi, 100);
+    ASSERT_EQ(rf, 7);
+    ASSERT_EQ(both, 2);
     /* The host has one supply; the daemon with the capture reports it. */
     ASSERT_EQ(cov_daemon_raises(COV_DAEMON_RF, ALERT_TYPE_SENSOR_UNDERVOLT), 0);
     ASSERT_EQ(cov_daemon_raises(COV_DAEMON_WIFI, ALERT_TYPE_COUNT), 0);

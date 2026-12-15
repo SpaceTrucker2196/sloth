@@ -125,7 +125,9 @@ static void test_rule_table_is_complete(void) {
         fprintf(stderr, "    %d rule definitions, %d sloth-wifi rows and %d "
                         "sloth-rf-only\n", d.n, g_alert_rule_count, rf_only);
     ASSERT_EQ(d.n, g_alert_rule_count + rf_only);
-    ASSERT_EQ(g_alert_table_rf.count, rf_only + 1);
+    /* + the two shared rows (rule_sensor_source_down and, #256 step 2,
+     * rule_sensor_relocated). */
+    ASSERT_EQ(g_alert_table_rf.count, rf_only + 2);
 
     for (int i = 0; i < d.n; i++) {
         int hits = 0, rf_hits = 0;
@@ -135,7 +137,8 @@ static void test_rule_table_is_complete(void) {
             if (strcmp(g_alert_table_rf.rules[r].name, d.names[i]) == 0) rf_hits++;
         int want = ar_rf_only(d.names[i]) ? 0 : 1;
         int want_rf = ar_rf_only(d.names[i]) ||
-                      strcmp(d.names[i], "rule_sensor_source_down") == 0;
+                      strcmp(d.names[i], "rule_sensor_source_down") == 0 ||
+                      strcmp(d.names[i], "rule_sensor_relocated") == 0;
         if (hits != want || rf_hits != want_rf)
             fprintf(stderr, "    %s is in sloth-wifi's table %d times (want %d) "
                             "and sloth-rf's %d (want %d)\n",
@@ -218,10 +221,12 @@ static void test_rule_order_dependencies(void) {
     ASSERT(rtsp >= 0);
     ASSERT_EQ(uv, rtsp + 1);
     ASSERT_EQ(down, uv + 1);
-    /* SENSOR_SUPPRESSED (#242 item 4) after the pair, last: it reads
-     * no other rule's output. */
-    ASSERT_EQ(ar_index("rule_sensor_suppressed"), down + 1);
-    ASSERT_EQ(down, g_alert_rule_count - 2);
+    /* SENSOR_RELOCATED (#256 step 2) after the pair: it reads the db's
+     * move, no rule's output. SENSOR_SUPPRESSED (#242 item 4) last: it
+     * reads no other rule's output. */
+    ASSERT_EQ(ar_index("rule_sensor_relocated"), down + 1);
+    ASSERT_EQ(ar_index("rule_sensor_suppressed"), down + 2);
+    ASSERT_EQ(down, g_alert_rule_count - 3);
 
     /* The posture rule_wpa_downgrade reads is derived before any rule
      * runs. Not a table row, so this reads alerts_update() itself. */

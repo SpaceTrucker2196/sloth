@@ -408,3 +408,10 @@ X(NR_POISON, "T1557.001") /* AiTM: LLMNR/NBT-NS/mDNS poisoning and SMB relay, CI
  * detail carries the owner's label. */
 /* beaconing SSID matches an owner-defined pattern — IEEE 802.11-2020 9.4.2.2 (#264) */
 X(SSID_WATCH, "") /* owner-defined watch, not adversary technique (#264) */
+/* #256 step 2, owner rulings 2026-11-28 and 2026-12-14: the sensor's
+ * first position in a session lies more than site.move_m
+ * (--site-move-km) from its last one before it, and a new site epoch
+ * opened in this daemon's file. sloth's own operational state (first
+ * exemption form): no adversary, so no ATT&CK ID and no source to cite.
+ * Raised by whichever daemon has --gps. Its detail has no position. */
+X(SENSOR_RELOCATED, "") /* own operational state (first exemption form) */
