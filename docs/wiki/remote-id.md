@@ -10,7 +10,7 @@ type: reference
 
 **Sources**: `include/remote_id.h`, `src/remote_id.c`, `tests/test_remote_id.c`, `tests/fuzz/fuzz_remote_id.c`, issue #265, and the public documents under § Bibliography.
 
-**Last updated**: 2026-12-01 (gist and bibliography; owner's ruling on the standard).
+**Last updated**: 2026-12-15 (second source for the values that rested on FMT alone: ODIDC and RXA).
 
 ---
 
@@ -80,7 +80,9 @@ what the decoder rests on. Accessed 2026-12-01.
 The owner also ruled that the decoder stays unconnected until the values
 that rest on FMT alone (the direction and speed scales, the BLE app code
 and counter, the beacon type and counter) have a second source. F3411
-cannot be that source; a known drone seen on the air can.
+cannot be that source. Since 2026-12-15 each of those values has one:
+ODIDC and RXA below, two open implementations from the opendroneid
+project, written apart from FMT. They were read, not copied.
 
 Cited:
 
@@ -102,12 +104,29 @@ Cited:
   <https://bitbucket.org/bluetooth-SIG/public/src/main/assigned_numbers/uuids/sdo_uuids.yaml>
 - **IEEE**: IEEE Registration Authority, CID listing.
   <https://standards-oui.ieee.org/cid/cid.txt>
+- **ODIDC**: opendroneid, `libopendroneid/opendroneid.c` and
+  `libopendroneid/wifi.c` in opendroneid-core-c, commit 9af94af
+  (Apache 2.0). `SPEED_DIV` {0.25, 0.75} and `decodeSpeedHorizontal()`
+  (x 0.75 + 255 x 0.25 with the multiplier); `decodeDirection()` (+ 180
+  with the E/W flag); `odid_wifi_build_message_pack_beacon_frame()`
+  (FA-0B-BC, `oui_type` 0x0D, then `ODID_service_info.message_counter`
+  and the pack).
+  <https://github.com/opendroneid/opendroneid-core-c/blob/9af94af4f55e90636ddf6499ee20db629622e6f3/libopendroneid/opendroneid.c>,
+  <https://github.com/opendroneid/opendroneid-core-c/blob/9af94af4f55e90636ddf6499ee20db629622e6f3/libopendroneid/wifi.c>
+- **RXA**: opendroneid, the Android receiver, commit a2d8e03 (Apache
+  2.0). `BluetoothScanner.java`: service data 0xFFFA, application code
+  0x0D. `OpenDroneIdDataManager.java` and `OpenDroneIdParser.java`
+  `parseData()`: the BLE message starts 6 octets into the advertisement
+  (length, AD type, the two UUID octets, the code, the counter) and the
+  counter is the octet before it; `calcSpeed()`, `calcDirection()`.
+  `WiFiBeaconScanner.java`: FA-0B-BC, vendor type 0x0D, then the counter
+  and the pack.
+  <https://github.com/opendroneid/receiver-android/tree/a2d8e03561fdf94330fed81ebe95366c4388107d/Android/app/src/main/java/org/opendroneid/android>
 - **MAV**: MAVLink, `common.xml`, commit c3c725a.
   <https://github.com/mavlink/mavlink/blob/c3c725aaabb0e10a363d432ade31a5b56ec7eb35/message_definitions/v1.0/common.xml>
 
-Seen while building and not cited: opendroneid-core-c `wifi.c` and
-`opendroneid.c` (no code copied); and web search results that quoted
-parts of F3411-19, including how direction is encoded.
+Seen while building slice 1 and not cited then: web search results that
+quoted parts of F3411-19, including how direction is encoded.
 
 Not read: ASTM F3411, EN 4709-002.
 
@@ -119,7 +138,7 @@ Not read: ASTM F3411, EN 4709-002.
 | Little-endian numbers | all | FMT, MSG 3.1 |
 | Basic ID: ID type, UA type, ID | 1, 2-21 | FMT, ODID, MSG 3.3 |
 | Location: status, height type, E/W, multiplier | 1 | FMT, ODID |
-| Location: direction, ground speed | 2, 3 | FMT (layout and scale). Speed limit: ODID `MAX_SPEED_H`. Direction: 361 is unknown (FMT, ODID `INV_DIR`); 360 is refused, from the ODID `ODID_Location_data.Direction` comment ("0 <= x < 360") and MAV `OPEN_DRONE_ID_LOCATION.direction` ("0 - 35999 centi-degrees"), although ODID `MAX_DIR` is 360 |
+| Location: direction, ground speed | 2, 3 | FMT (layout and scale); scales also ODIDC `decodeDirection()`, `decodeSpeedHorizontal()` and RXA `calcDirection()`, `calcSpeed()`. Speed limit: ODID `MAX_SPEED_H`. Direction: 361 is unknown (FMT, ODID `INV_DIR`); 360 is refused, from the ODID `ODID_Location_data.Direction` comment ("0 <= x < 360") and MAV `OPEN_DRONE_ID_LOCATION.direction` ("0 - 35999 centi-degrees"), although ODID `MAX_DIR` is 360 |
 | Location: vertical speed | 4 | FMT, ODID, MSG 3.4; up positive: MAV |
 | Location: latitude, longitude | 5-12 | FMT, ODID, MSG 3.4 |
 | Location: pressure and geodetic altitude, height | 13-18 | FMT, ODID, MSG 3.4 |
@@ -131,13 +150,13 @@ Not read: ASTM F3411, EN 4709-002.
 | System: timestamp (protocol version 2 up) | 20-23 | FMT, ODID |
 | Pack: type 0xF, size 25, count | 0-2 | MLIT figure 2, FMT |
 | BLE: UUID 0xFFFA | | SIG |
-| BLE: app code 0x0D, counter | 0, 1 | FMT |
-| Beacon: FA-0B-BC, type 0x0D, counter | 0-4 | IEEE (the assignment, to CEN), FMT |
+| BLE: app code 0x0D, counter | 0, 1 | FMT, RXA |
+| Beacon: FA-0B-BC, type 0x0D, counter | 0-4 | IEEE (the assignment, to CEN), FMT, ODIDC, RXA |
 
-FMT is one project's document and the only source used here for the
-direction and ground-speed scales, the BLE app code 0x0D and counter,
-and the beacon framing. None of it has been checked against a drone on
-the air.
+FMT was the only source for the direction and ground-speed scales, the
+BLE app code 0x0D and counter, and the beacon framing until 2026-12-15;
+ODIDC and RXA now agree with it on each. None of it has been checked
+against a drone on the air.
 
 ## Not decoded
 
