@@ -430,9 +430,11 @@ int  db_site_moved(double *km, long long *epoch);
 /* Stamp the current session's end. Safe if none was begun. */
 void db_session_end(time_t now);
 
-/* Start of the previous completed session at this site, or 0 if this is
- * the first visit. This is the timestamp "new since last survey"
- * compares against. */
+/* End of the previous session at this site epoch (its start when it
+ * recorded no end), or 0 if this is the first visit here. This is the
+ * timestamp "new since last survey" compares against. Per site since
+ * #256 step 3: a move or a new --site-label starts the count again; the
+ * file's first epoch also counts the sessions from before epochs. */
 time_t db_previous_session_end(void);
 
 typedef enum {

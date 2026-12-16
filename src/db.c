@@ -3922,7 +3922,36 @@ void db_session_end(time_t now) {
     sqlite3_finalize(st);
 }
 
-time_t db_previous_session_end(void) { return g_prev_session_end; }
+/* sloth#256 step 3: "new since last survey" is per site. The boundary
+ * is the newest other session of the open epoch; the file's first epoch
+ * also holds the sessions from before site epochs (site_id NULL), which
+ * ran at the site the first epoch names. An epoch with no earlier
+ * session is a first visit: 0, so nothing is reported as new. Read at
+ * the call, not cached at session start: the move detector opens its
+ * epoch at the next tick, after db_session_begin(). A file with no
+ * epoch keeps the value db_session_begin() read, as before #256. */
+time_t db_previous_session_end(void) {
+    if (!db_is_open()) return g_prev_session_end;
+    long long site = db_site_current();
+    if (site == 0) return g_prev_session_end;
+    sqlite3_stmt *q = NULL;
+    time_t v = 0;
+    if (sqlite3_prepare_v2(g_db,
+            "SELECT COALESCE(ended, started) FROM sessions"
+            " WHERE id <> ?1 AND started <= COALESCE("
+            "   (SELECT started FROM sessions WHERE id = ?1), started)"
+            " AND (site_id = ?2 OR (site_id IS NULL AND"
+            "      ?2 = (SELECT MIN(id) FROM sites)))"
+            " ORDER BY started DESC, id DESC LIMIT 1", -1, &q, NULL) != SQLITE_OK) {
+        sqlite3_finalize(q);
+        return g_prev_session_end;
+    }
+    sqlite3_bind_int64(q, 1, g_session_id);
+    sqlite3_bind_int64(q, 2, site);
+    if (sqlite3_step(q) == SQLITE_ROW) v = (time_t)sqlite3_column_int64(q, 0);
+    sqlite3_finalize(q);
+    return v;
+}
 
 /* (table, identity column, label column) per kind. The label is
  * whatever names the entity to a human reading a report. */
@@ -3938,6 +3967,19 @@ static int new_since_sql(db_new_kind_t kind, char *out, int sz,
     case DB_NEW_BEACON_AP:    tbl = "beacon_aps";    ident = "bssid";
                               label = "COALESCE(NULLIF(ssid,''), '')"; break;
     default: return 0;
+    }
+    /* A device is new at this site by its first sighting here
+     * (device_sites, #256 step 3), not by the file's first_seen: one
+     * heard at the last site is new at this one. */
+    long long site = kind == DB_NEW_DEVICE ? db_site_current() : 0;
+    if (site > 0) {
+        snprintf(out, (size_t)sz,
+                 "SELECT d.mac, COALESCE(NULLIF(d.hostname,''), NULLIF(d.vendor,''), ''),"
+                 " x.first_seen FROM device_sites x JOIN devices d ON d.mac = x.mac"
+                 " WHERE x.site_id = %lld AND x.first_seen >= %lld"
+                 " ORDER BY x.first_seen DESC LIMIT %d",
+                 site, (long long)since, limit);
+        return 1;
     }
     snprintf(out, (size_t)sz,
              "SELECT %s, %s, first_seen FROM %s WHERE first_seen >= %lld"
@@ -3977,9 +4019,15 @@ int db_count_new_since(db_new_kind_t kind, time_t since) {
     default: return 0;
     }
     char sql[192];
-    snprintf(sql, sizeof(sql),
-             "SELECT COUNT(*) FROM %s WHERE first_seen >= %lld",
-             tbl, (long long)since);
+    long long site = kind == DB_NEW_DEVICE ? db_site_current() : 0;
+    if (site > 0)    /* as new_since_sql(): this site's first sighting */
+        snprintf(sql, sizeof(sql),
+                 "SELECT COUNT(*) FROM device_sites WHERE site_id = %lld"
+                 " AND first_seen >= %lld", site, (long long)since);
+    else
+        snprintf(sql, sizeof(sql),
+                 "SELECT COUNT(*) FROM %s WHERE first_seen >= %lld",
+                 tbl, (long long)since);
     long long v = scalar(sql);
     return v < 0 ? 0 : (int)v;
 }
