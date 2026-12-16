@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "eap_session.h"
+#include "eap_parse.h"
 
 /* libFuzzer smoke target for the #273 week-2 slice: eap_session.c is
  * the first caller of eap_tls_reasm_feed() / tls_extract_leaf_cert() /
