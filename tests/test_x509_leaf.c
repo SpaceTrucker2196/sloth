@@ -1,4 +1,3 @@
-#include <dirent.h>
 #include <stdio.h>
 #include <string.h>
 #include "runner.h"
@@ -416,35 +415,10 @@ static void test_module_performs_no_output(void) {
         ASSERT_EQ(file_names(src, no[i]), 0);
 }
 
-static int dir_hits(const char *d, int *own) {
-    DIR *dir = opendir(d);
-    struct dirent *de;
-    int hits = 0;
-    if (!dir) { hits = 1; return hits; }
-    while ((de = readdir(dir)) != NULL) {
-        char path[512];
-        size_t n = strlen(de->d_name);
-        if (n < 3 || (strcmp(de->d_name + n - 2, ".c") &&
-                      strcmp(de->d_name + n - 2, ".h"))) continue;
-        snprintf(path, sizeof(path), "%s/%s", d, de->d_name);
-        if (strncmp(de->d_name, "x509_leaf.", 10) == 0) {
-            ++*own; continue;
-        }
-        hits += file_names(path, "x509_leaf_");
-    }
-    closedir(dir);
-    return hits;
-}
-
-/* The slice that wires the module in (week 2) removes this. */
-static void test_nothing_calls_the_module(void) {
-    static const char *const dirs[] = { "include", "src", "src/capture", "src/rf",
-                                        "src/platform", "src/alerts", "src/views" };
-    int own = 0;
-    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
-        ASSERT_EQ(dir_hits(dirs[i], &own), 0);
-    ASSERT_EQ(own, 2);
-}
+/* "Wired to nothing" ended here (#273 week 2): src/eap_session.c now
+ * calls x509_leaf_parse() to decode a session's server certificate
+ * (see tests/test_eap_session.c), so a dir-wide absence check on
+ * "x509_leaf_" would be checking something no longer true. */
 
 void run_x509_leaf_tests(void) {
     TEST_SUITE("x509_leaf: leaf-only X.509 certificate decode (#273)");
@@ -465,5 +439,4 @@ void run_x509_leaf_tests(void) {
     RUN_TEST(test_empty_and_null_input_fails_safely);
     RUN_TEST(test_truncated_at_every_prefix_fails_or_matches_full);
     RUN_TEST(test_module_performs_no_output);
-    RUN_TEST(test_nothing_calls_the_module);
 }

@@ -237,6 +237,7 @@ CORE_BASE_SRCS = \
        src/eap_parse.c       \
        src/eap_tls_reassemble.c \
        src/x509_leaf.c       \
+       src/eap_session.c     \
        src/eap_track.c       \
        src/views/eapol.c     \
        src/seqnum_track.c    \

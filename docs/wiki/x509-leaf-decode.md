@@ -1,16 +1,16 @@
 ---
 name: x509-leaf-decode
-description: Leaf-only X.509 certificate decode (#273 week 1, second half) — the hand-rolled DER reader, what fields it extracts and what it deliberately skips; built, tested and wired to nothing
+description: Leaf-only X.509 certificate decode (#273 week 1, second half) — the hand-rolled DER reader, what fields it extracts and what it deliberately skips; built, tested, and now called by the week-2 session assembler
 type: reference
 ---
 
 # Leaf-only X.509 certificate decode
 
-**Summary**: `src/x509_leaf.c` reads the fields issue #273's detector design needs out of one DER-encoded X.509 certificate's TBSCertificate: issuer and subject commonName, the subjectAltName extension's dNSName entries, the serial number, and validity dates — nothing past the leaf, no chain walk, no signature check, no OCSP/CRL. **Nothing calls it**: no switch, rule, record or call from the capture path; neither daemon links a symbol of it.
+**Summary**: `src/x509_leaf.c` reads the fields issue #273's detector design needs out of one DER-encoded X.509 certificate's TBSCertificate: issuer and subject commonName, the subjectAltName extension's dNSName entries, the serial number, and validity dates — nothing past the leaf, no chain walk, no signature check, no OCSP/CRL. `src/eap_session.c` ([[eap-tls-reassembly]] § The session assembler, #273 week 2) is this module's first caller.
 
-**Sources**: `src/x509_leaf.h`, `src/x509_leaf.c`, `tests/test_x509_leaf.c`, `tests/fuzz/fuzz_x509_leaf.c`, issue #273, [[eap-tls-reassembly]] (the sibling module that hands this one a whole TLS flight), RFC 5280 §4.1 (Certificate and TBSCertificate ASN.1), RFC 5280 §4.2.1.6 (subjectAltName), ITU-T X.690 (DER).
+**Sources**: `src/x509_leaf.h`, `src/x509_leaf.c`, `tests/test_x509_leaf.c`, `tests/fuzz/fuzz_x509_leaf.c`, issue #273, [[eap-tls-reassembly]] (the sibling module that hands this one a whole TLS flight, and the session assembler that now calls both), RFC 5280 §4.1 (Certificate and TBSCertificate ASN.1), RFC 5280 §4.2.1.6 (subjectAltName), ITU-T X.690 (DER).
 
-**Last updated**: 2026-12-13 (new page; #273 week-1 slice, second module).
+**Last updated**: 2026-12-16 (#273 week 2: now called by `src/eap_session.c`).
 
 ---
 
@@ -46,7 +46,7 @@ There is no recursive descent anywhere in the module. X.509's structure is fixed
 - **No chain.** Only the first certificate in a buffer is read; bytes after it (a chain's intermediate and root certificates) are never touched. Walking a chain, if sloth ever needs to, is separate work.
 - **No signature verification, no key extraction.** `subjectPublicKeyInfo` is skipped unread. This module answers "what does this certificate claim", never "is this certificate valid".
 - **No OCSP, no CRL.** Revocation is out of scope for a passive sensor with no network path to a responder anyway (`MISSION.md` §2).
-- **No wiring.** No `ALERT_TYPE_*`, no JSONL record, no call from `src/eap_parse.c` or anywhere else. `tests/test_x509_leaf.c :: test_nothing_calls_the_module` enforces this the same way the sibling module's test does, and is removed by whichever slice wires it in (issue #273 week 2: `sloth_eap_session_t`, the `eap_baseline` store, the three cert alert rules).
+- **Still no `ALERT_TYPE_*`, no JSONL record, no `eap_baseline` store.** `src/eap_session.c` ([[eap-tls-reassembly]] § The session assembler) now calls `x509_leaf_parse()` to fill a per-session record, which is why `tests/test_x509_leaf.c` no longer carries its own `test_nothing_calls_the_module` — that guard is `tests/test_eap_session.c`'s to hold now, since the assembler itself is still called by nothing.
 
 ## Related pages
 

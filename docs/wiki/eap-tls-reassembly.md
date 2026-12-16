@@ -1,16 +1,16 @@
 ---
 name: eap-tls-reassembly
-description: TLS-record reassembly across fragmented EAP-TLS/TTLS/PEAP packets (#273 week 1) — the flight model, bounds and eviction rule — plus the leaf-certificate extraction that bridges a flight to the DER decoder; built, tested and wired to nothing
+description: TLS-record reassembly across fragmented EAP-TLS/TTLS/PEAP packets (#273 week 1) — the flight model, bounds and eviction rule — plus the leaf-certificate extraction that bridges a flight to the DER decoder, and the session assembler that now calls both; the assembler itself is still wired to nothing
 type: reference
 ---
 
 # EAP-TLS fragment reassembly
 
-**Summary**: `src/eap_tls_reassemble.c` stitches the TLS bytes of one "flight" (RFC 5216 terms it that way) back together across however many EAP-TLS/TTLS/PEAP packets the authenticator split it over, so a server certificate chain that doesn't fit in one fragment — the normal case for anything but a tiny self-signed leaf — can still be scanned whole. `src/eap_parse.c :: tls_extract_leaf_cert()` is the next step: given a flight (or any single record that already holds a whole Certificate message), it finds that message and returns the first certificate's raw DER bytes. **Nothing calls either**: no switch, rule, record or call from the capture path; neither daemon links a symbol of them.
+**Summary**: `src/eap_tls_reassemble.c` stitches the TLS bytes of one "flight" (RFC 5216 terms it that way) back together across however many EAP-TLS/TTLS/PEAP packets the authenticator split it over, so a server certificate chain that doesn't fit in one fragment — the normal case for anything but a tiny self-signed leaf — can still be scanned whole. `src/eap_parse.c :: tls_extract_leaf_cert()` finds that flight's Certificate message and returns the first certificate's raw DER bytes. `src/eap_session.c` (#273 week 2) is the first thing that calls both, plus `x509_leaf_parse()` ([[x509-leaf-decode]]): it assembles a per-`(station, bssid)` record — outer identity, decoded leaf certificate fields, a SHA-256 of the leaf DER — but **it is itself called by nothing**: no switch, rule, record, schema or call from the capture path.
 
-**Sources**: `src/eap_tls_reassemble.h`, `src/eap_tls_reassemble.c`, `tests/test_eap_tls_reassemble.c`, `tests/fuzz/fuzz_eap_tls_reassemble.c`, `src/eap_parse.{c,h}` (the existing single-packet TLS-handshake scan, `tls_scan_handshake()`; the `eap_parse()` call that already extracts a fragment's Flags octet and TLS bytes; and `tls_extract_leaf_cert()`), `tests/test_eap_track.c` (the leaf-extraction tests sit beside `tls_scan_handshake()`'s own), issue #273, RFC 5216 §3.1 (EAP-TLS fragmentation), RFC 5281 §3.3.3 (EAP-TTLS, same octet), RFC 5246 §7.4.2 (TLS 1.2 Certificate message / `certificate_list` wire shape).
+**Sources**: `src/eap_tls_reassemble.h`, `src/eap_tls_reassemble.c`, `tests/test_eap_tls_reassemble.c`, `tests/fuzz/fuzz_eap_tls_reassemble.c`, `src/eap_parse.{c,h}` (the existing single-packet TLS-handshake scan, `tls_scan_handshake()`; the `eap_parse()` call that already extracts a fragment's Flags octet and TLS bytes; and `tls_extract_leaf_cert()`), `tests/test_eap_track.c` (the leaf-extraction tests sit beside `tls_scan_handshake()`'s own), `src/eap_session.{c,h}`, `tests/test_eap_session.c`, `tests/fuzz/fuzz_eap_session.c`, issue #273, RFC 5216 §3.1 (EAP-TLS fragmentation), RFC 5281 §3.3.3 (EAP-TTLS, same octet), RFC 5246 §7.4.2 (TLS 1.2 Certificate message / `certificate_list` wire shape).
 
-**Last updated**: 2026-12-14 (#273 week 2: `tls_extract_leaf_cert()`).
+**Last updated**: 2026-12-16 (#273 week 2: `src/eap_session.c`, the session assembler).
 
 ---
 
@@ -50,15 +50,24 @@ Each of those three checks is mutation-proven: removing it individually was conf
 
 The DER bytes this returns are exactly what a sibling decoder ([[x509-leaf-decode]]) reads TBSCertificate fields out of — nothing here parses ASN.1 itself.
 
+## The session assembler (`src/eap_session.c`)
+
+`sloth_eap_session_t`, one per `(station_mac, bssid)` pair, is the record the issue's design calls for: an outer identity (and whether it leaks a real username — the same anonymous/`@realm` classification `eap_track.c` already uses for its TUI counter) plus, once a flight decodes, the server leaf certificate's `subject_cn`, `issuer_cn`, `san_dns[]`, validity and self-signed flag, and a SHA-256 of the leaf's raw DER (`src/sha256.h` — no earlier module in this chain had a reason to hash anything).
+
+`eap_session_tls_fragment()` is the one function that calls all three of `eap_tls_reasm_feed()`, `tls_extract_leaf_cert()` and `x509_leaf_parse()` in sequence. A fragment that only grows a flight in progress, or completes a flight with no Certificate message, or whose DER fails to parse, returns 0 and leaves the session's existing cert fields exactly as they were — the same "no new message keeps the row's values" rule `src/db.c :: write_drones()` uses, so a quiet fragment can't erase evidence a rule still needs to see.
+
+The table's own eviction is least-recently-**seen** (every call touches a pair's `last_seen`, not only a cert-bearing one), independent of `eap_tls_reasm_t`'s least-recently-**fed** eviction inside it — two different tables, two different clocks, same keying.
+
 ## What is deliberately not here
 
-- **No certificate field parsing.** This returns a certificate's raw DER span; reading its fields is `src/x509_leaf.c`, issue #273 week 2's other half ([[x509-leaf-decode]]).
-- **No wiring.** No `ALERT_TYPE_*`, no JSONL record, no call from `src/eapol_log.c`, `src/x509_leaf.c` or anywhere else — `tls_extract_leaf_cert()` and `x509_leaf_parse()` are not yet connected to each other. `tests/test_eap_tls_reassemble.c :: test_nothing_calls_the_module` enforces the reassembly module's own isolation the same way `tests/test_ssid_pattern.c` and `tests/test_probe_feature.c` do, and is removed by whichever slice wires it in.
+- **No certificate field parsing** in the reassembly or extraction modules themselves. Reading a leaf's fields is `src/x509_leaf.c` ([[x509-leaf-decode]]); assembling the full record is `src/eap_session.c`, above.
+- **`src/eap_session.c` is itself wired to nothing.** No `ALERT_TYPE_*`, no JSONL record, no `eap_baseline` store, no call from `src/eapol_log.c` or `src/eap_track.c`. `tests/test_eap_session.c :: test_nothing_calls_the_module` enforces its own isolation the same way `tests/test_ssid_pattern.c` and `tests/test_probe_feature.c` do, and is removed by whichever slice wires *it* in (week 3: `eap_track.c` calling `eap_session_tls_fragment()` / `eap_session_identity()` from the capture path, plus the baseline store and the three cert alert rules). `tests/test_eap_tls_reassemble.c` and `tests/test_x509_leaf.c` no longer carry their own `test_nothing_calls_the_module` — `eap_session.c` is now a real caller of both, so a dir-wide absence check on their names would be checking something no longer true.
 - **No decryption.** A flight is the clear-text handshake only (ServerHello, Certificate, etc.); nothing past that point is attempted (`MISSION.md` §2).
-- **No `sensor_health` eviction counter.** `eap_tls_reasm_t.evictions` is this module's own field, the same pattern `src/probe_feature.c` uses while wired to nothing. It folds into `sh_evict_t` the day something actually calls `eap_tls_reasm_feed()`.
+- **No `sensor_health` eviction counter** on either table. `eap_tls_reasm_t.evictions` and `eap_session_tab_t.evictions` are each the module's own field, the same pattern `src/probe_feature.c` uses while wired to nothing. They fold into `sh_evict_t` the day something actually calls into this chain from the capture path.
 
 ## Related pages
 
 - [[attack-hardware-fingerprints]]
 - [[enterprise-rogue]]
+- [[x509-leaf-decode]]
 - [[contract]]

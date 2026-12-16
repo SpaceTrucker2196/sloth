@@ -1,4 +1,3 @@
-#include <dirent.h>
 #include <stdio.h>
 #include <string.h>
 #include "runner.h"
@@ -317,36 +316,10 @@ static void test_module_performs_no_output(void) {
         ASSERT_EQ(file_names(src, no[i]), 0);
 }
 
-static int dir_hits(const char *d, int *own) {
-    DIR *dir = opendir(d);
-    struct dirent *de;
-    int hits = 0;
-    if (!dir) { hits = 1; return hits; }
-    while ((de = readdir(dir)) != NULL) {
-        char path[512];
-        size_t n = strlen(de->d_name);
-        if (n < 3 || (strcmp(de->d_name + n - 2, ".c") &&
-                      strcmp(de->d_name + n - 2, ".h"))) continue;
-        snprintf(path, sizeof(path), "%s/%s", d, de->d_name);
-        if (strncmp(de->d_name, "eap_tls_reassemble.", 19) == 0) {
-            ++*own; continue;
-        }
-        hits += file_names(path, "eap_tls_reasm_") ||
-                file_names(path, "eap_tls_reassemble");
-    }
-    closedir(dir);
-    return hits;
-}
-
-/* The slice that wires the module in (week 2) removes this. */
-static void test_nothing_calls_the_module(void) {
-    static const char *const dirs[] = { "include", "src", "src/capture", "src/rf",
-                                        "src/platform", "src/alerts", "src/views" };
-    int own = 0;
-    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
-        ASSERT_EQ(dir_hits(dirs[i], &own), 0);
-    ASSERT_EQ(own, 2);
-}
+/* "Wired to nothing" ended here (#273 week 2): src/eap_session.c now
+ * calls eap_tls_reasm_feed() to assemble a per-session record (see
+ * tests/test_eap_session.c), so a dir-wide absence check on
+ * "eap_tls_reasm_" would be checking something no longer true. */
 
 void run_eap_tls_reassemble_tests(void) {
     TEST_SUITE("eap_tls_reassemble: TLS reassembly across EAP-TLS fragments (#273)");
@@ -363,5 +336,4 @@ void run_eap_tls_reassemble_tests(void) {
     RUN_TEST(test_init_zeroes_state);
     RUN_TEST(test_independent_pairs_do_not_cross_contaminate);
     RUN_TEST(test_module_performs_no_output);
-    RUN_TEST(test_nothing_calls_the_module);
 }
