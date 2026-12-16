@@ -2418,6 +2418,77 @@ static void test_new_since_kinds_are_independent(void) {
     unlink(db_path);
 }
 
+/* sloth#256 step 3: "new since last survey" is per site. A new site
+ * epoch (here a changed --site-label) is a first visit, so nothing is
+ * reported as new; the next session there compares against the last
+ * one there, not the last one anywhere; and a device first heard at
+ * the old site is new at this one (device_sites), though the devices
+ * row's first_seen is older. Seen red: with the site condition taken
+ * out of db_previous_session_end()'s query, the first session at Site B
+ * read Site A's end; with new_since_sql() on devices.first_seen, the
+ * device carried from Site A was not new at Site B. */
+static void test_new_since_is_per_site(void) {
+    fresh_db();
+    db_site_sync("Site A", 1700000000);
+    db_session_begin("Site A", 1700000000);
+    sloth_state_t s; memset(&s, 0, sizeof(s));
+    seed_device(&s, 0x11, "10.0.0.5", 1700000100);
+    db_tick(&s, 1700000100);
+    db_session_end(1700003600);
+    db_close();
+
+    /* Moved: Site B. A first visit there. */
+    ASSERT_EQ(db_open(db_path), 1);
+    db_site_sync("Site B", 1700090000);
+    db_session_begin("Site B", 1700090000);
+    ASSERT_EQ((long long)db_previous_session_end(), 0LL);
+    seed_device(&s, 0x22, "10.0.0.6", 1700090100);
+    db_tick(&s, 1700090100);
+    db_session_end(1700093600);
+    db_close();
+
+    /* Second visit at Site B: against Site B's first, and the Site A
+     * device heard here for the first time is new here. */
+    ASSERT_EQ(db_open(db_path), 1);
+    db_site_sync("Site B", 1700180000);
+    db_session_begin("Site B", 1700180000);
+    time_t since = db_previous_session_end();
+    ASSERT_EQ((long long)since, 1700093600LL);
+    memset(&s, 0, sizeof(s));
+    seed_device(&s, 0x11, "10.0.0.5", 1700180100);
+    seed_device(&s, 0x22, "10.0.0.6", 1700180100);
+    db_tick(&s, 1700180100);
+    ASSERT_EQ(q_int("SELECT first_seen FROM devices WHERE mac='02:00:00:00:00:11'"),
+              1700000100);
+    ASSERT_EQ(db_count_new_since(DB_NEW_DEVICE, since), 1);
+    db_new_entity_t rows[4];
+    ASSERT_EQ(db_new_since(DB_NEW_DEVICE, since, rows, 4), 1);
+    ASSERT_STR(rows[0].ident, "02:00:00:00:00:11");
+    db_close();
+    unlink(db_path);
+}
+
+/* The sessions from before site epochs (site_id NULL) ran where the
+ * file's first epoch is, so they still bound the first epoch's "new
+ * since". Seen red with the site_id IS NULL arm taken out (0). */
+static void test_new_since_first_epoch_keeps_older_sessions(void) {
+    fresh_db();
+    db_session_begin("Site A", 1700000000);
+    db_session_end(1700003600);
+    db_close();
+    sqlite3 *h = NULL;
+    ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(h, "UPDATE sessions SET site_id = NULL", NULL, NULL, NULL),
+              SQLITE_OK);
+    sqlite3_close(h);
+
+    ASSERT_EQ(db_open(db_path), 1);
+    db_session_begin("Site A", 1700090000);
+    ASSERT_EQ((long long)db_previous_session_end(), 1700003600LL);
+    db_close();
+    unlink(db_path);
+}
+
 static void test_session_calls_without_open_are_safe(void) {
     db_close();
     db_session_begin("nowhere", 1700000000);   /* must not crash */
@@ -7959,6 +8030,8 @@ void run_db_tests(void) {
     RUN_TEST(test_new_since_reports_zero_when_nothing_new);
     RUN_TEST(test_new_since_kinds_are_independent);
     RUN_TEST(test_session_calls_without_open_are_safe);
+    RUN_TEST(test_new_since_is_per_site);
+    RUN_TEST(test_new_since_first_epoch_keeps_older_sessions);
 
     TEST_SUITE("db: AKM posture history (#74)");
     RUN_TEST(test_akm_history_row_per_posture);
