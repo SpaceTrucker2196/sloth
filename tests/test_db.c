@@ -236,7 +236,17 @@ static void test_schema_tables_have_seen_columns(void) {
                                           /* drone_track (#265 slice 3,
                                            * v26): one point of a path
                                            * per row, a sample. */
-                                          "drone_track (" };
+                                          "drone_track (",
+                                          /* eap_baseline (#273 week 2,
+                                           * v27): one reference per
+                                           * SSID, learned_at instead of
+                                           * a span -- same reasoning as
+                                           * sites. Its three child
+                                           * tables are not exempt: each
+                                           * carries first_seen/last_seen
+                                           * like beacon_ap_ssids and
+                                           * device_sites do. */
+                                          "eap_baseline (" };
 
     int tables = 0, entities = 0, with_both = 0;
     for (const char *p = strstr(sql, "CREATE TABLE"); p;
@@ -546,12 +556,16 @@ static void test_assoc_reqs_partial_index_exists(void) {
 static void test_every_table_has_a_retention_tier(void) {
     fresh_db();
     /* meta, sessions and sites are bookkeeping, not observation data, and are
-     * deliberately never aged out. */
+     * deliberately never aged out. eap_baseline (#273 week 2) is the
+     * same kind of row: the operator's reference for an SSID, stamped
+     * learned_at, not a span -- its three child tables are not listed
+     * here because they do carry first_seen/last_seen and pass this
+     * check on their own. */
     long long untiered = q_int(
         "SELECT COUNT(*) FROM sqlite_master m"
         " WHERE m.type='table'"
         "   AND m.name NOT LIKE 'sqlite_%'"
-        "   AND m.name NOT IN ('meta','sessions','sites')"
+        "   AND m.name NOT IN ('meta','sessions','sites','eap_baseline')"
         "   AND NOT EXISTS (SELECT 1 FROM pragma_table_info(m.name)"
         "                   WHERE name IN ('last_seen','bucket_ts','ts',"
         "                                  'run_ts','first_seen'))");
@@ -4333,7 +4347,18 @@ static int pre_v25_table(sqlite3 *h, const char *tbl) {
 #define PRE_V26_SQL \
     "DROP TABLE IF EXISTS drones; DROP TABLE IF EXISTS drone_track;"
 
+/* A file before v27 (#273 week 2) has no eap_baseline tables. Every
+ * fixture older than v26 runs pre_v25(), which runs this first (after
+ * PRE_V26_SQL, since v27 is the newer of the two). */
+#define PRE_V27_SQL \
+    "DROP TABLE IF EXISTS eap_baseline;" \
+    "DROP TABLE IF EXISTS eap_baseline_certs;" \
+    "DROP TABLE IF EXISTS eap_baseline_san;" \
+    "DROP TABLE IF EXISTS eap_baseline_bssid_allow;"
+
 static int pre_v25(sqlite3 *h) {
+    if (sqlite3_exec(h, PRE_V27_SQL, NULL, NULL, NULL) != SQLITE_OK)
+        return SQLITE_ERROR;
     if (sqlite3_exec(h, PRE_V26_SQL, NULL, NULL, NULL) != SQLITE_OK)
         return SQLITE_ERROR;
     if (sqlite3_exec(h, "DROP TABLE IF EXISTS sites; DROP TABLE IF EXISTS device_sites;",
@@ -5475,6 +5500,7 @@ static void write_v25_file(void) {
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(h,
+        PRE_V27_SQL
         PRE_V26_SQL
         "INSERT INTO devices (mac,first_seen,last_seen)"
         " VALUES ('00:11:22:00:00:26',1600000050,1600000800);"
@@ -5534,6 +5560,338 @@ static void test_v25_migration_failure_leaves_file_unchanged(void) {
                     " ('drones','drone_track','idx_drones_last_seen',"
                     "'idx_drone_track_last_seen')"), 0);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM devices"), 1);
+    unlink(db_path);
+}
+
+/* ── Schema v27: the eap_baseline store (#273 week 2) ───────────── */
+
+/* A v26 file: a current file with the four eap_baseline tables dropped
+ * and the stamp set to 26. A drone rides along to show the step
+ * leaves data alone. */
+static void write_v26_file(void) {
+    fresh_db();
+    db_close();
+    sqlite3 *h = NULL;
+    ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(h,
+        PRE_V27_SQL
+        "INSERT INTO drones (mac,via,first_seen,last_seen,frames)"
+        " VALUES ('00:11:22:00:00:27',2,1600000050,1600000800,3);"
+        "UPDATE meta SET value='26' WHERE key='schema_version';",
+        NULL, NULL, NULL), SQLITE_OK);
+    sqlite3_close(h);
+}
+
+/* v26 -> v27: the four tables arrive empty, and the row that was
+ * there reads as it was. Seen to fail with the { 26, ... } step
+ * removed from g_steps[] (the static chain check refuses the build). */
+static void test_v26_file_migrates_additively(void) {
+    write_v26_file();
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master WHERE name IN"
+                    " ('eap_baseline','eap_baseline_certs',"
+                    "'eap_baseline_san','eap_baseline_bssid_allow')"), 0);
+    ASSERT_EQ(db_open(db_path), 1);
+    char v[64];
+    q_text("SELECT value FROM meta WHERE key='schema_version'", v, sizeof(v));
+    ASSERT_STR(v, DB_VER_STR);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('eap_baseline')"), 5);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info"
+                    "('eap_baseline_certs')"), 4);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info"
+                    "('eap_baseline_san')"), 4);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info"
+                    "('eap_baseline_bssid_allow')"), 4);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline_certs"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline_san"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline_bssid_allow"), 0);
+    ASSERT_EQ(q_int("SELECT frames FROM drones"
+                    " WHERE mac='00:11:22:00:00:27'"), 3);
+    db_close();
+    ASSERT_EQ(db_open(db_path), 1);
+    db_close();
+    unlink(db_path);
+}
+
+/* A v26 file whose stamp cannot be written stays v26 without the
+ * tables: the CREATE and the stamp are one transaction, migrate_step()'s
+ * BEGIN IMMEDIATE, the same code the v22, v24 and v25 tests saw red. */
+static void test_v26_migration_failure_leaves_file_unchanged(void) {
+    write_v26_file();
+    sqlite3 *h = NULL;
+    ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(h,
+        "CREATE TRIGGER refuse_v27 BEFORE UPDATE ON meta"
+        " WHEN NEW.key='schema_version' AND NEW.value='27'"
+        " BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        NULL, NULL, NULL), SQLITE_OK);
+    sqlite3_close(h);
+    ASSERT_EQ(db_open(db_path), 0);
+    ASSERT_EQ(db_is_open(), 0);
+    char v[32];
+    q_text("SELECT value FROM meta WHERE key='schema_version'", v, sizeof(v));
+    ASSERT_STR(v, "26");
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master WHERE name IN"
+                    " ('eap_baseline','eap_baseline_certs',"
+                    "'eap_baseline_san','eap_baseline_bssid_allow')"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM drones"), 1);
+    unlink(db_path);
+}
+
+/* ── eap_baseline store (#273 week 2) ─────────────────────────────
+ *
+ * Wired to nothing outside this file: no rule reads a baseline, no
+ * CLI flag writes one. These hand-build an eap_baseline_t the way a
+ * future --learn-eap would and round-trip it through the real file,
+ * the same rule as every other db.c test ("no mocks of real-data
+ * interfaces"). */
+
+static void eb_hash(uint8_t out[32], uint8_t fill) {
+    memset(out, fill, 32);
+}
+
+/* The hex db_eap_baseline_write() stores for a 32-byte digest of all
+ * `fill` -- independent of db.c's own hex32(), so the test does not
+ * just check the code against itself. */
+static void hex32_test(uint8_t fill, char out[65]) {
+    static const char d[] = "0123456789abcdef";
+    for (int i = 0; i < 32; i++) {
+        out[i * 2]     = d[fill >> 4];
+        out[i * 2 + 1] = d[fill & 0xf];
+    }
+    out[64] = '\0';
+}
+
+static void test_eap_baseline_write_requires_open_db(void) {
+    db_close();
+    eap_baseline_t b; memset(&b, 0, sizeof(b));
+    snprintf(b.ssid, sizeof(b.ssid), "lab-corp");
+    b.learned_at = 1700000000;
+    char err[128] = "";
+    ASSERT_EQ(db_eap_baseline_write(&b, err, sizeof(err)), -1);
+    ASSERT(err[0] != '\0');
+}
+
+static void test_eap_baseline_read_missing_ssid_returns_zero(void) {
+    fresh_db();
+    eap_baseline_t out;
+    char err[128] = "";
+    ASSERT_EQ(db_eap_baseline_read("no-such-ssid", &out, err, sizeof(err)), 0);
+    db_close();
+    unlink(db_path);
+}
+
+static void test_eap_baseline_write_and_read_roundtrip(void) {
+    fresh_db();
+    eap_baseline_t b; memset(&b, 0, sizeof(b));
+    snprintf(b.ssid, sizeof(b.ssid), "lab-corp");
+    snprintf(b.subject_cn, sizeof(b.subject_cn), "radius.corp.example");
+    snprintf(b.issuer_cn, sizeof(b.issuer_cn), "Corp Internal CA");
+    b.identity_policy = EAP_IDENTITY_REALM_ONLY;
+    b.learned_at = 1700000000;
+    eb_hash(b.certs[0], 0xaa);
+    b.cert_n = 1;
+    snprintf(b.san_dns[0], EAP_BASELINE_NAME_LEN, "radius.corp.example");
+    b.san_n = 1;
+    memset(b.bssid_allow[0], 0, 6); b.bssid_allow[0][0] = 0x02;
+    b.bssid_allow[0][5] = 0x01;
+    b.allow_n = 1;
+
+    char err[128] = "";
+    ASSERT_EQ(db_eap_baseline_write(&b, err, sizeof(err)), 0);
+
+    eap_baseline_t out;
+    ASSERT_EQ(db_eap_baseline_read("lab-corp", &out, err, sizeof(err)), 1);
+    ASSERT_STR(out.ssid, "lab-corp");
+    ASSERT_STR(out.subject_cn, "radius.corp.example");
+    ASSERT_STR(out.issuer_cn, "Corp Internal CA");
+    ASSERT_EQ(out.identity_policy, EAP_IDENTITY_REALM_ONLY);
+    ASSERT_EQ((long long)out.learned_at, 1700000000);
+    ASSERT_EQ(out.cert_n, 1);
+    ASSERT_EQ(memcmp(out.certs[0], b.certs[0], 32), 0);
+    ASSERT_EQ(out.san_n, 1);
+    ASSERT_STR(out.san_dns[0], "radius.corp.example");
+    ASSERT_EQ(out.allow_n, 1);
+    ASSERT_EQ(memcmp(out.bssid_allow[0], b.bssid_allow[0], 6), 0);
+    db_close();
+    unlink(db_path);
+}
+
+/* An unset CN is NULL in the column, not "" -- read back as "", so a
+ * caller cannot tell "the operator left this blank" from "the operator
+ * set it to the empty string", because the schema never stores the
+ * second one. */
+static void test_eap_baseline_unset_cn_reads_back_empty(void) {
+    fresh_db();
+    eap_baseline_t b; memset(&b, 0, sizeof(b));
+    snprintf(b.ssid, sizeof(b.ssid), "lab-open");
+    b.learned_at = 1700000000;
+    char err[128] = "";
+    ASSERT_EQ(db_eap_baseline_write(&b, err, sizeof(err)), 0);
+    ASSERT_EQ(q_int("SELECT subject_cn IS NULL AND issuer_cn IS NULL"
+                    " FROM eap_baseline WHERE ssid='lab-open'"), 1);
+    eap_baseline_t out;
+    ASSERT_EQ(db_eap_baseline_read("lab-open", &out, err, sizeof(err)), 1);
+    ASSERT_STR(out.subject_cn, "");
+    ASSERT_STR(out.issuer_cn, "");
+    db_close();
+    unlink(db_path);
+}
+
+/* A rewrite replaces the SSID's child rows rather than merging: a cert
+ * dropped from the new set is gone, one still present keeps its
+ * original first_seen (the rotation's "when was this hash first
+ * trusted") and gets the new last_seen, and a newly-added one gets
+ * both at the new write's time. Seen to fail (the stale-cert row
+ * survives) with the DELETE ... NOT IN step's WHERE clause mutated to
+ * "1=1" (deletes everything, not just the stale one) -- the opposite
+ * mutation from the one that matters here, so the real check is
+ * leaving the NOT IN subject out of the DELETE entirely (the stale
+ * cert then never leaves). */
+static void test_eap_baseline_rewrite_replaces_cert_rows(void) {
+    fresh_db();
+    eap_baseline_t b; memset(&b, 0, sizeof(b));
+    snprintf(b.ssid, sizeof(b.ssid), "lab-corp");
+    b.learned_at = 1000;
+    eb_hash(b.certs[0], 0x11);          /* X: dropped on rewrite */
+    eb_hash(b.certs[1], 0x22);          /* Y: kept across rewrite */
+    b.cert_n = 2;
+    char err[128] = "";
+    ASSERT_EQ(db_eap_baseline_write(&b, err, sizeof(err)), 0);
+
+    memset(&b, 0, sizeof(b));
+    snprintf(b.ssid, sizeof(b.ssid), "lab-corp");
+    b.learned_at = 2000;
+    eb_hash(b.certs[0], 0x22);          /* Y again */
+    eb_hash(b.certs[1], 0x33);          /* Z: new */
+    b.cert_n = 2;
+    ASSERT_EQ(db_eap_baseline_write(&b, err, sizeof(err)), 0);
+
+    char hex_x[65], hex_y[65], hex_z[65];
+    hex32_test(0x11, hex_x); hex32_test(0x22, hex_y); hex32_test(0x33, hex_z);
+    char sql[256];
+
+    snprintf(sql, sizeof(sql), "SELECT COUNT(*) FROM eap_baseline_certs"
+             " WHERE ssid='lab-corp' AND leaf_sha256='%s'", hex_x);
+    ASSERT_EQ(q_int(sql), 0);   /* X is gone */
+
+    snprintf(sql, sizeof(sql), "SELECT first_seen=1000 AND last_seen=2000"
+             " FROM eap_baseline_certs"
+             " WHERE ssid='lab-corp' AND leaf_sha256='%s'", hex_y);
+    ASSERT_EQ(q_int(sql), 1);   /* Y's first_seen survived the rewrite */
+
+    snprintf(sql, sizeof(sql), "SELECT first_seen=2000 AND last_seen=2000"
+             " FROM eap_baseline_certs"
+             " WHERE ssid='lab-corp' AND leaf_sha256='%s'", hex_z);
+    ASSERT_EQ(q_int(sql), 1);   /* Z is new, both timestamps at the rewrite */
+
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline_certs"
+                    " WHERE ssid='lab-corp'"), 2);
+    db_close();
+    unlink(db_path);
+}
+
+static void test_eap_baseline_delete_removes_header_and_children(void) {
+    fresh_db();
+    eap_baseline_t b; memset(&b, 0, sizeof(b));
+    snprintf(b.ssid, sizeof(b.ssid), "lab-corp");
+    b.learned_at = 1700000000;
+    eb_hash(b.certs[0], 0xaa); b.cert_n = 1;
+    snprintf(b.san_dns[0], EAP_BASELINE_NAME_LEN, "radius.corp.example");
+    b.san_n = 1;
+    b.bssid_allow[0][5] = 1; b.allow_n = 1;
+    char err[128] = "";
+    ASSERT_EQ(db_eap_baseline_write(&b, err, sizeof(err)), 0);
+
+    ASSERT_EQ(db_eap_baseline_delete("lab-corp", err, sizeof(err)), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline_certs"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline_san"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline_bssid_allow"), 0);
+    eap_baseline_t out;
+    ASSERT_EQ(db_eap_baseline_read("lab-corp", &out, err, sizeof(err)), 0);
+
+    /* Deleting an SSID with no baseline is not an error. */
+    ASSERT_EQ(db_eap_baseline_delete("never-had-one", err, sizeof(err)), 0);
+    db_close();
+    unlink(db_path);
+}
+
+/* Each of these is an assertion that nothing was written -- proved by
+ * mutating eap_baseline_valid() to accept the bad input (return 1
+ * unconditionally), confirming the row then appears, and reverting. */
+static void test_eap_baseline_write_rejects_empty_ssid(void) {
+    fresh_db();
+    eap_baseline_t b; memset(&b, 0, sizeof(b));
+    b.learned_at = 1700000000;
+    char err[128] = "";
+    ASSERT_EQ(db_eap_baseline_write(&b, err, sizeof(err)), -1);
+    ASSERT(err[0] != '\0');
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline"), 0);
+    db_close();
+    unlink(db_path);
+}
+
+static void test_eap_baseline_write_rejects_unknown_identity_policy(void) {
+    fresh_db();
+    eap_baseline_t b; memset(&b, 0, sizeof(b));
+    snprintf(b.ssid, sizeof(b.ssid), "lab-corp");
+    b.learned_at = 1700000000;
+    b.identity_policy = (eap_identity_policy_t)99;
+    char err[128] = "";
+    ASSERT_EQ(db_eap_baseline_write(&b, err, sizeof(err)), -1);
+    ASSERT(err[0] != '\0');
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline"), 0);
+    db_close();
+    unlink(db_path);
+}
+
+static void test_eap_baseline_write_rejects_oversized_cert_n(void) {
+    fresh_db();
+    eap_baseline_t b; memset(&b, 0, sizeof(b));
+    snprintf(b.ssid, sizeof(b.ssid), "lab-corp");
+    b.learned_at = 1700000000;
+    b.cert_n = EAP_BASELINE_MAX_CERTS + 1;
+    char err[128] = "";
+    ASSERT_EQ(db_eap_baseline_write(&b, err, sizeof(err)), -1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline"), 0);
+    db_close();
+    unlink(db_path);
+}
+
+static void test_eap_baseline_write_rejects_empty_san_entry(void) {
+    fresh_db();
+    eap_baseline_t b; memset(&b, 0, sizeof(b));
+    snprintf(b.ssid, sizeof(b.ssid), "lab-corp");
+    b.learned_at = 1700000000;
+    b.san_n = 1;   /* san_dns[0] left all-zero: an empty string */
+    char err[128] = "";
+    ASSERT_EQ(db_eap_baseline_write(&b, err, sizeof(err)), -1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline"), 0);
+    db_close();
+    unlink(db_path);
+}
+
+/* eap_baseline is exempt from the never-aged-out check by name
+ * (test_every_table_has_a_retention_tier above) and outside every
+ * TIER_* array (src/db.c): a baseline, and its child rows, must
+ * survive db_maintain() untouched regardless of how old learned_at /
+ * first_seen / last_seen are. Seen to fail (the cert row is pruned)
+ * with "eap_baseline_certs" added to TIER_OBSERVATION in src/db.c. */
+static void test_eap_baseline_survives_maintenance(void) {
+    fresh_db();
+    eap_baseline_t b; memset(&b, 0, sizeof(b));
+    snprintf(b.ssid, sizeof(b.ssid), "lab-corp");
+    b.learned_at = 1;   /* as old as a timestamp gets */
+    eb_hash(b.certs[0], 0xaa); b.cert_n = 1;
+    char err[128] = "";
+    ASSERT_EQ(db_eap_baseline_write(&b, err, sizeof(err)), 0);
+    db_maintain(2000000000);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline"
+                    " WHERE ssid='lab-corp'"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline_certs"
+                    " WHERE ssid='lab-corp'"), 1);
+    db_close();
     unlink(db_path);
 }
 
@@ -7903,6 +8261,19 @@ void run_db_tests(void) {
     RUN_TEST(test_v24_migration_failure_leaves_file_unchanged);
     RUN_TEST(test_v25_file_migrates_additively);
     RUN_TEST(test_v25_migration_failure_leaves_file_unchanged);
+    RUN_TEST(test_v26_file_migrates_additively);
+    RUN_TEST(test_v26_migration_failure_leaves_file_unchanged);
+    RUN_TEST(test_eap_baseline_write_requires_open_db);
+    RUN_TEST(test_eap_baseline_read_missing_ssid_returns_zero);
+    RUN_TEST(test_eap_baseline_write_and_read_roundtrip);
+    RUN_TEST(test_eap_baseline_unset_cn_reads_back_empty);
+    RUN_TEST(test_eap_baseline_rewrite_replaces_cert_rows);
+    RUN_TEST(test_eap_baseline_delete_removes_header_and_children);
+    RUN_TEST(test_eap_baseline_write_rejects_empty_ssid);
+    RUN_TEST(test_eap_baseline_write_rejects_unknown_identity_policy);
+    RUN_TEST(test_eap_baseline_write_rejects_oversized_cert_n);
+    RUN_TEST(test_eap_baseline_write_rejects_empty_san_entry);
+    RUN_TEST(test_eap_baseline_survives_maintenance);
     RUN_TEST(test_drone_rows_written);
     RUN_TEST(test_drone_no_position_no_point);
     RUN_TEST(test_site_epochs_follow_the_label);

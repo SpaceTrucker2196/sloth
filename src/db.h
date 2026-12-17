@@ -182,7 +182,18 @@
  * tier (src/db_schema.c, DRONES_DDL). The v25 -> v26 step creates them
  * and their indexes with the stamp in one transaction. No existing
  * table or value changes. */
-#define DB_SCHEMA_VERSION 26
+/* Bumped to 27 on 2026-12-17 (#273 week 2): eap_baseline and its three
+ * child tables (eap_baseline_certs, eap_baseline_san,
+ * eap_baseline_bssid_allow) are new tables, the operator's per-SSID
+ * EAP/802.1X reference (expected server cert, SAN names, outer-identity
+ * policy, an optional BSSID allow-list) — src/db_schema.c,
+ * EAP_BASELINE_DDL. Outside every retention tier, same reasoning as
+ * `sites`: operator-authored reference data, never aged out and never
+ * written by db_tick(). The v26 -> v27 step creates them with the
+ * stamp in one transaction. No existing table or value changes, and
+ * nothing calls db_eap_baseline_write()/_read()/_delete() yet outside
+ * tests. */
+#define DB_SCHEMA_VERSION 27
 
 /* The least time between two drains of the probe counter into
  * probe_history (src/probe_hist.h), and a drain at db_close(). Each
@@ -462,6 +473,72 @@ int db_count_new_since(db_new_kind_t kind, time_t since);
  * Returns the number written. */
 int db_akm_regressions(db_akm_regression_t *out, int max);
 
+/* ── eap_baseline: the operator's per-SSID EAP/802.1X reference
+ * (#273 week 2, docs/wiki/eap-baseline.md) ──────────────────────────
+ *
+ * Primary data, same role as a site label: set by the operator (today
+ * by hand with sqlite3, or by calling db_eap_baseline_write()
+ * directly; `--preflight --learn-eap` is a later slice), never derived
+ * from what a rule observed, so db_tick() never writes it and no
+ * retention tier ages it out. Nothing calls the three functions below
+ * yet outside tests — no rule reads a baseline, no CLI flag writes
+ * one. */
+
+#define EAP_BASELINE_NAME_LEN  64  /* subject/issuer CN, one SAN entry */
+#define EAP_BASELINE_MAX_CERTS  4  /* leaf SHA-256 hashes kept per SSID,
+                                    * across a cert rotation */
+#define EAP_BASELINE_MAX_SAN    8  /* expected SAN dNSName entries kept
+                                    * per SSID (matches X509_LEAF_MAX_SAN;
+                                    * an independent constant — this store
+                                    * does not link x509_leaf.c) */
+#define EAP_BASELINE_MAX_ALLOW  8  /* optional BSSID allow-list entries
+                                    * per SSID */
+
+typedef enum {
+    EAP_IDENTITY_FREE = 0,          /* no outer-identity policy enforced */
+    EAP_IDENTITY_REALM_ONLY,        /* a bare @realm is accepted; a full
+                                     * identity (user@realm) is not */
+    EAP_IDENTITY_MUST_BE_ANONYMOUS, /* only "anonymous" or
+                                     * "anonymous@realm" is accepted */
+} eap_identity_policy_t;
+
+typedef struct {
+    char     ssid[33];
+    char     subject_cn[EAP_BASELINE_NAME_LEN]; /* "" = not set */
+    char     issuer_cn[EAP_BASELINE_NAME_LEN];  /* "" = not set */
+    eap_identity_policy_t identity_policy;
+    time_t   learned_at;
+
+    uint8_t  certs[EAP_BASELINE_MAX_CERTS][32]; /* leaf SHA-256 digests */
+    int      cert_n;
+
+    char     san_dns[EAP_BASELINE_MAX_SAN][EAP_BASELINE_NAME_LEN];
+    int      san_n;
+
+    uint8_t  bssid_allow[EAP_BASELINE_MAX_ALLOW][6];
+    int      allow_n;
+} eap_baseline_t;
+
+/* Insert or replace the baseline for b->ssid: the header row and all
+ * three child tables, in one BEGIN IMMEDIATE transaction — a partial
+ * write is never visible. Replaces the SSID's whole child-table
+ * contents rather than merging, since the caller (today a test, later
+ * --learn-eap) always supplies the complete, current baseline, the
+ * same "whole row" contract db_site_epoch's label update uses. 0 ok,
+ * -1 with the reason in err. Requires an open --db (db_is_open()). */
+int db_eap_baseline_write(const eap_baseline_t *b, char *err, size_t errsz);
+
+/* Read the baseline for `ssid` into *out. 1 found, 0 no such SSID,
+ * -1 with the reason in err. Requires an open --db. */
+int db_eap_baseline_read(const char *ssid, eap_baseline_t *out,
+                         char *err, size_t errsz);
+
+/* Forget the baseline for `ssid` (the operator re-learning it from
+ * scratch): the header row and all three child tables' rows for it.
+ * 0 whether or not one existed, -1 with the reason in err. Requires an
+ * open --db. */
+int db_eap_baseline_delete(const char *ssid, char *err, size_t errsz);
+
 /* ── persisted association evidence (#183 item 3) ────────────────────
  *
  * When `sta` was last recorded as associated to a network the operator
@@ -701,6 +778,11 @@ const char *db_schema_migrate_v24_sql(void);
 /* v25 -> v26 (#265 slice 3): CREATE TABLE IF NOT EXISTS drones and
  * drone_track and their indexes. */
 const char *db_schema_migrate_v25_sql(void);
+/* v26 -> v27 (#273 week 2): CREATE TABLE IF NOT EXISTS eap_baseline and
+ * its three child tables (eap_baseline_certs, eap_baseline_san,
+ * eap_baseline_bssid_allow), the same DDL the unconditional schema
+ * carries. */
+const char *db_schema_migrate_v26_sql(void);
 
 /* victron_readings' value column `i` (0 from voltage_v, in the writer's
  * bind order), NULL past the last. From DB_VICTRON_FIRST_ENUM on, an enumeration

@@ -292,6 +292,79 @@
     "CREATE INDEX IF NOT EXISTS idx_drone_track_last_seen" \
     "  ON drone_track(last_seen);\n"
 
+/* eap_baseline (#273 week 2, schema v27). The operator's reference for
+ * one SSID's enterprise (802.1X) exchange, same role as `sites`: set by
+ * the operator (today by hand; `--preflight --learn-eap` is a later
+ * slice of #273) rather than derived from what a rule observed, so it
+ * is never aged out by any retention tier and never rewritten by
+ * db_tick() — only db_eap_baseline_write()/_delete() touch it, and
+ * nothing calls those yet outside tests.
+ *
+ * `eap_baseline` is the header, one row per SSID: the expected
+ * `Subject CN` / `Issuer CN` (either may be unset — NULL — if the
+ * operator only wants the cert-hash or identity-policy half of the
+ * baseline) and the outer-identity policy ('free' default, matching
+ * "no policy enforced yet" rather than silently assuming the
+ * strictest). `learned_at` is when the baseline itself was last
+ * (re)written, not a span, which is why this table is exempted in
+ * test_schema_tables_have_seen_columns — the same exemption `sites`
+ * has, for the same reason (one stay / one baseline per row, not an
+ * observation with a first and last sighting).
+ *
+ * The multi-valued fields the issue's design calls BLOB[] / TEXT[] are
+ * child tables, not an array column — the schema has no array type and
+ * every existing one-to-many field in this file (beacon_ap_ssids,
+ * scan_entry_ports, device_sites) is already a child table keyed by its
+ * parent plus the value. Each child row *does* carry first_seen/
+ * last_seen: when that particular cert hash / SAN name / allowed BSSID
+ * was first added to the baseline and when it was last reconfirmed, so
+ * a rotation (old cert's last_seen stops moving, new cert's first_seen
+ * starts) is visible without a history table. `eap_baseline_certs`
+ * holds one or more expected leaf SHA-256 hashes (lowercase hex, same
+ * encoding alert_pcap.c and evidence_export.c already use for a
+ * capture's SHA-256) during a cert rotation window. `eap_baseline_san`
+ * holds the expected `subjectAltName` dNSName entries. The BSSID
+ * allow-list is optional per SSID — an empty child table means "every
+ * BSSID advertising this SSID is in scope", not "none are".
+ *
+ * All four tables are outside TIER_OBSERVATION / TIER_ENTITY /
+ * TIER_FINDING in src/db.c, by the same omission that keeps `sites` and
+ * `random_devices_daily` unpruned: operator-authored reference data, not
+ * an observation to age out.
+ *
+ * Not wired to anything yet: no rule reads this table (that is #273's
+ * next slice, the three EAP_CERT_* rules), no JSONL record, no CLI
+ * flag. Shared by the unconditional schema and the v26 -> v27 step. */
+#define EAP_BASELINE_DDL \
+    "CREATE TABLE IF NOT EXISTS eap_baseline (" \
+    "  ssid             TEXT PRIMARY KEY," \
+    "  subject_cn       TEXT," \
+    "  issuer_cn        TEXT," \
+    "  identity_policy  TEXT NOT NULL DEFAULT 'free'," \
+    "  learned_at       INTEGER NOT NULL" \
+    ");\n" \
+    "CREATE TABLE IF NOT EXISTS eap_baseline_certs (" \
+    "  ssid        TEXT NOT NULL," \
+    "  leaf_sha256 TEXT NOT NULL," \
+    "  first_seen  INTEGER NOT NULL," \
+    "  last_seen   INTEGER NOT NULL," \
+    "  PRIMARY KEY (ssid, leaf_sha256)" \
+    ");\n" \
+    "CREATE TABLE IF NOT EXISTS eap_baseline_san (" \
+    "  ssid        TEXT NOT NULL," \
+    "  dns         TEXT NOT NULL," \
+    "  first_seen  INTEGER NOT NULL," \
+    "  last_seen   INTEGER NOT NULL," \
+    "  PRIMARY KEY (ssid, dns)" \
+    ");\n" \
+    "CREATE TABLE IF NOT EXISTS eap_baseline_bssid_allow (" \
+    "  ssid        TEXT NOT NULL," \
+    "  bssid       TEXT NOT NULL," \
+    "  first_seen  INTEGER NOT NULL," \
+    "  last_seen   INTEGER NOT NULL," \
+    "  PRIMARY KEY (ssid, bssid)" \
+    ");\n"
+
 static const char SCHEMA_SQL[] =
     /* ── meta ────────────────────────────────────────────── */
     "CREATE TABLE IF NOT EXISTS meta ("
@@ -1373,7 +1446,8 @@ static const char SCHEMA_SQL[] =
     COVERAGE_INTERVALS_DDL
     QUESTION_STATUS_DDL
     PROBE_HISTORY_DDL
-    DRONES_DDL;
+    DRONES_DDL
+    EAP_BASELINE_DDL;
 
 /* Applied before the version check — see db.h. */
 static const char META_SQL[] =
@@ -1641,6 +1715,12 @@ static const char MIGRATE_V24_SQL[] = SITES_DDL;
  * new tables and their indexes. No existing table or value changes. */
 static const char MIGRATE_V25_SQL[] = DRONES_DDL;
 
+/* v26 -> v27 (#273 week 2, 2026-12-17): eap_baseline and its three
+ * child tables, created (the same DDL the unconditional schema
+ * carries). No existing table or value changes, and nothing is wired
+ * to read or write these yet outside tests. */
+static const char MIGRATE_V26_SQL[] = EAP_BASELINE_DDL;
+
 const char *db_schema_sql(void)        { return SCHEMA_SQL; }
 const char *db_schema_meta_sql(void)   { return META_SQL; }
 int db_schema_version(void)            { return DB_SCHEMA_VERSION; }
@@ -1669,6 +1749,7 @@ const char *db_schema_migrate_v22_sql(void) { return MIGRATE_V22_SQL; }
 const char *db_schema_migrate_v23_sql(void) { return MIGRATE_V23_SQL; }
 const char *db_schema_migrate_v24_sql(void) { return MIGRATE_V24_SQL; }
 const char *db_schema_migrate_v25_sql(void) { return MIGRATE_V25_SQL; }
+const char *db_schema_migrate_v26_sql(void) { return MIGRATE_V26_SQL; }
 
 /* --print-schema (#185 item 4). The statements a new file gets, in the
  * order db_open() applies them, then the version row check_version()

@@ -1186,6 +1186,36 @@ static void bind_txt(sqlite3_stmt *st, int i, const char *s) {
     sqlite3_bind_text(st, i, s ? s : "", -1, SQLITE_TRANSIENT);
 }
 
+/* Lowercase hex, same encoding alert_pcap.c / evidence_export.c use for
+ * a capture's SHA-256 (#273 week 2, eap_baseline). */
+static void hex32(const uint8_t in[32], char out[65]) {
+    static const char d[] = "0123456789abcdef";
+    for (int i = 0; i < 32; i++) {
+        out[i * 2]     = d[in[i] >> 4];
+        out[i * 2 + 1] = d[in[i] & 0xf];
+    }
+    out[64] = '\0';
+}
+
+static int hex_nibble(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+/* The inverse of hex32(). 1 ok, 0 on anything that is not exactly 64
+ * lowercase hex characters -- a row this build never wrote, or a file
+ * hand-edited with uppercase hex, is skipped rather than crashing. */
+static int unhex32(const char *s, uint8_t out[32]) {
+    if (!s || strlen(s) != 64) return 0;
+    for (int i = 0; i < 32; i++) {
+        int hi = hex_nibble(s[i * 2]), lo = hex_nibble(s[i * 2 + 1]);
+        if (hi < 0 || lo < 0) return 0;
+        out[i] = (uint8_t)((hi << 4) | lo);
+    }
+    return 1;
+}
+
 /* Run one prepared upsert and reset it for the next row. Any error
  * disables the sink; the caller keeps going either way. */
 static void step_reset(int which) {
@@ -1456,6 +1486,8 @@ static const db_step_t g_steps[] = {
       " alert_incidents gained site_id (#256)" },
     { 25, db_schema_migrate_v25_sql, TABLES_NONE,
       "drones and drone_track created (#265)" },
+    { 26, db_schema_migrate_v26_sql, TABLES_NONE,
+      "eap_baseline and its three child tables created (#273 week 2)" },
 };
 #define DB_STEP_N ((int)(sizeof(g_steps) / sizeof(g_steps[0])))
 /* The oldest version db_open() upgrades from. */
@@ -4135,6 +4167,289 @@ time_t db_sta_designated_assoc_last_seen(const uint8_t sta[6]) {
     }
     sqlite3_finalize(st);
     return found;
+}
+
+/* ── eap_baseline (#273 week 2) ───────────────────────────────────────
+ *
+ * Primary data: the operator's own reference for one SSID, not an
+ * observation db_tick() ever writes. Unlike db_site_epoch(), which
+ * opens its own file because --site-epoch runs as its own offline
+ * command, these three require an already-open --db — there is no CLI
+ * flag yet that would need the open-write-close shape, and the tests
+ * that call these open the file themselves the way every other db.c
+ * test does. */
+
+static int eap_baseline_valid(const eap_baseline_t *b, char *err,
+                              size_t errsz) {
+    if (!b || !b->ssid[0]) { snprintf(err, errsz, "empty SSID"); return 0; }
+    if (b->cert_n < 0 || b->cert_n > EAP_BASELINE_MAX_CERTS) {
+        snprintf(err, errsz, "cert_n out of range"); return 0;
+    }
+    if (b->san_n < 0 || b->san_n > EAP_BASELINE_MAX_SAN) {
+        snprintf(err, errsz, "san_n out of range"); return 0;
+    }
+    if (b->allow_n < 0 || b->allow_n > EAP_BASELINE_MAX_ALLOW) {
+        snprintf(err, errsz, "allow_n out of range"); return 0;
+    }
+    for (int i = 0; i < b->san_n; i++)
+        if (!b->san_dns[i][0]) {
+            snprintf(err, errsz, "empty SAN entry"); return 0;
+        }
+    switch (b->identity_policy) {
+    case EAP_IDENTITY_FREE:
+    case EAP_IDENTITY_REALM_ONLY:
+    case EAP_IDENTITY_MUST_BE_ANONYMOUS:
+        return 1;
+    default:
+        snprintf(err, errsz, "unknown identity_policy");
+        return 0;
+    }
+}
+
+static const char *eap_identity_policy_str(eap_identity_policy_t p) {
+    switch (p) {
+    case EAP_IDENTITY_REALM_ONLY:        return "realm_only";
+    case EAP_IDENTITY_MUST_BE_ANONYMOUS: return "must_be_anonymous";
+    case EAP_IDENTITY_FREE: default:     return "free";
+    }
+}
+
+static int eap_identity_policy_parse(const char *s,
+                                     eap_identity_policy_t *out) {
+    if (s && !strcmp(s, "realm_only"))
+        { *out = EAP_IDENTITY_REALM_ONLY; return 1; }
+    if (s && !strcmp(s, "must_be_anonymous"))
+        { *out = EAP_IDENTITY_MUST_BE_ANONYMOUS; return 1; }
+    if (s && !strcmp(s, "free")) { *out = EAP_IDENTITY_FREE; return 1; }
+    return 0;
+}
+
+int db_eap_baseline_write(const eap_baseline_t *b, char *err, size_t errsz) {
+    if (!err || !errsz) return -1;
+    err[0] = '\0';
+    if (!db_is_open()) { snprintf(err, errsz, "no database (--db)"); return -1; }
+    if (!eap_baseline_valid(b, err, errsz)) return -1;
+
+    sqlite3_stmt *st = NULL;
+    if (!exec("BEGIN IMMEDIATE", "eap baseline begin")) {
+        snprintf(err, errsz, "the database is busy");
+        return -1;
+    }
+#define EB_STEP(sql, bindings) do { \
+        st = NULL; \
+        if (sqlite3_prepare_v2(g_db, sql, -1, &st, NULL) != SQLITE_OK) \
+            goto bad; \
+        bindings; \
+        int rc_ = sqlite3_step(st); \
+        sqlite3_finalize(st); st = NULL; \
+        if (rc_ != SQLITE_DONE) goto bad; \
+    } while (0)
+
+    EB_STEP(
+        "INSERT INTO eap_baseline (ssid,subject_cn,issuer_cn,"
+        "identity_policy,learned_at) VALUES (?1,?2,?3,?4,?5)"
+        " ON CONFLICT(ssid) DO UPDATE SET subject_cn=excluded.subject_cn,"
+        " issuer_cn=excluded.issuer_cn,"
+        " identity_policy=excluded.identity_policy,"
+        " learned_at=excluded.learned_at",
+        (bind_txt(st, 1, b->ssid),
+         b->subject_cn[0] ? bind_txt(st, 2, b->subject_cn)
+                          : (void)sqlite3_bind_null(st, 2),
+         b->issuer_cn[0] ? bind_txt(st, 3, b->issuer_cn)
+                        : (void)sqlite3_bind_null(st, 3),
+         bind_txt(st, 4, eap_identity_policy_str(b->identity_policy)),
+         sqlite3_bind_int64(st, 5, (sqlite3_int64)b->learned_at)));
+
+    {
+        char hex[EAP_BASELINE_MAX_CERTS][65];
+        for (int i = 0; i < EAP_BASELINE_MAX_CERTS; i++) {
+            if (i < b->cert_n) hex32(b->certs[i], hex[i]);
+            else hex[i][0] = '\0';
+        }
+        EB_STEP(
+            "DELETE FROM eap_baseline_certs WHERE ssid=?1 AND"
+            " leaf_sha256 NOT IN (?2,?3,?4,?5)",
+            (bind_txt(st, 1, b->ssid),
+             bind_txt(st, 2, hex[0]), bind_txt(st, 3, hex[1]),
+             bind_txt(st, 4, hex[2]), bind_txt(st, 5, hex[3])));
+        for (int i = 0; i < b->cert_n; i++)
+            EB_STEP(
+                "INSERT INTO eap_baseline_certs (ssid,leaf_sha256,"
+                "first_seen,last_seen) VALUES (?1,?2,?3,?3)"
+                " ON CONFLICT(ssid,leaf_sha256) DO UPDATE SET"
+                " last_seen=excluded.last_seen",
+                (bind_txt(st, 1, b->ssid), bind_txt(st, 2, hex[i]),
+                 sqlite3_bind_int64(st, 3, (sqlite3_int64)b->learned_at)));
+    }
+
+    {
+        const char *san[EAP_BASELINE_MAX_SAN];
+        for (int i = 0; i < EAP_BASELINE_MAX_SAN; i++)
+            san[i] = i < b->san_n ? b->san_dns[i] : "";
+        EB_STEP(
+            "DELETE FROM eap_baseline_san WHERE ssid=?1 AND"
+            " dns NOT IN (?2,?3,?4,?5,?6,?7,?8,?9)",
+            (bind_txt(st, 1, b->ssid),
+             bind_txt(st, 2, san[0]), bind_txt(st, 3, san[1]),
+             bind_txt(st, 4, san[2]), bind_txt(st, 5, san[3]),
+             bind_txt(st, 6, san[4]), bind_txt(st, 7, san[5]),
+             bind_txt(st, 8, san[6]), bind_txt(st, 9, san[7])));
+        for (int i = 0; i < b->san_n; i++)
+            EB_STEP(
+                "INSERT INTO eap_baseline_san (ssid,dns,first_seen,"
+                "last_seen) VALUES (?1,?2,?3,?3)"
+                " ON CONFLICT(ssid,dns) DO UPDATE SET"
+                " last_seen=excluded.last_seen",
+                (bind_txt(st, 1, b->ssid), bind_txt(st, 2, b->san_dns[i]),
+                 sqlite3_bind_int64(st, 3, (sqlite3_int64)b->learned_at)));
+    }
+
+    {
+        char mac[EAP_BASELINE_MAX_ALLOW][18];
+        for (int i = 0; i < EAP_BASELINE_MAX_ALLOW; i++) {
+            if (i < b->allow_n) mac_str(b->bssid_allow[i], mac[i]);
+            else mac[i][0] = '\0';
+        }
+        EB_STEP(
+            "DELETE FROM eap_baseline_bssid_allow WHERE ssid=?1 AND"
+            " bssid NOT IN (?2,?3,?4,?5,?6,?7,?8,?9)",
+            (bind_txt(st, 1, b->ssid),
+             bind_txt(st, 2, mac[0]), bind_txt(st, 3, mac[1]),
+             bind_txt(st, 4, mac[2]), bind_txt(st, 5, mac[3]),
+             bind_txt(st, 6, mac[4]), bind_txt(st, 7, mac[5]),
+             bind_txt(st, 8, mac[6]), bind_txt(st, 9, mac[7])));
+        for (int i = 0; i < b->allow_n; i++)
+            EB_STEP(
+                "INSERT INTO eap_baseline_bssid_allow (ssid,bssid,"
+                "first_seen,last_seen) VALUES (?1,?2,?3,?3)"
+                " ON CONFLICT(ssid,bssid) DO UPDATE SET"
+                " last_seen=excluded.last_seen",
+                (bind_txt(st, 1, b->ssid), bind_txt(st, 2, mac[i]),
+                 sqlite3_bind_int64(st, 3, (sqlite3_int64)b->learned_at)));
+    }
+
+    if (!exec("COMMIT", "eap baseline commit")) goto bad;
+    return 0;
+bad:
+    sqlite3_finalize(st);
+    if (!err[0]) snprintf(err, errsz, "%s", sqlite3_errmsg(g_db));
+    sqlite3_exec(g_db, "ROLLBACK", NULL, NULL, NULL);
+    return -1;
+#undef EB_STEP
+}
+
+int db_eap_baseline_read(const char *ssid, eap_baseline_t *out,
+                         char *err, size_t errsz) {
+    if (!err || !errsz) return -1;
+    err[0] = '\0';
+    if (!out || !ssid || !ssid[0]) {
+        snprintf(err, errsz, "empty SSID");
+        return -1;
+    }
+    if (!db_is_open()) { snprintf(err, errsz, "no database (--db)"); return -1; }
+
+    memset(out, 0, sizeof(*out));
+    snprintf(out->ssid, sizeof(out->ssid), "%s", ssid);
+
+    sqlite3_stmt *st = NULL;
+    int found = 0;
+    if (sqlite3_prepare_v2(g_db,
+            "SELECT subject_cn,issuer_cn,identity_policy,learned_at"
+            " FROM eap_baseline WHERE ssid=?1", -1, &st, NULL) != SQLITE_OK)
+        goto bad;
+    bind_txt(st, 1, ssid);
+    if (sqlite3_step(st) == SQLITE_ROW) {
+        found = 1;
+        const unsigned char *cn  = sqlite3_column_text(st, 0);
+        const unsigned char *iss = sqlite3_column_text(st, 1);
+        const unsigned char *pol = sqlite3_column_text(st, 2);
+        if (cn)  snprintf(out->subject_cn, sizeof(out->subject_cn),
+                         "%s", cn);
+        if (iss) snprintf(out->issuer_cn, sizeof(out->issuer_cn),
+                         "%s", iss);
+        if (!pol || !eap_identity_policy_parse((const char *)pol,
+                                               &out->identity_policy))
+            out->identity_policy = EAP_IDENTITY_FREE;
+        out->learned_at = (time_t)sqlite3_column_int64(st, 3);
+    }
+    sqlite3_finalize(st); st = NULL;
+    if (!found) return 0;
+
+    if (sqlite3_prepare_v2(g_db,
+            "SELECT leaf_sha256 FROM eap_baseline_certs WHERE ssid=?1"
+            " ORDER BY first_seen", -1, &st, NULL) != SQLITE_OK) goto bad;
+    bind_txt(st, 1, ssid);
+    while (out->cert_n < EAP_BASELINE_MAX_CERTS &&
+           sqlite3_step(st) == SQLITE_ROW) {
+        const unsigned char *h = sqlite3_column_text(st, 0);
+        if (h && unhex32((const char *)h, out->certs[out->cert_n]))
+            out->cert_n++;
+    }
+    sqlite3_finalize(st); st = NULL;
+
+    if (sqlite3_prepare_v2(g_db,
+            "SELECT dns FROM eap_baseline_san WHERE ssid=?1"
+            " ORDER BY first_seen", -1, &st, NULL) != SQLITE_OK) goto bad;
+    bind_txt(st, 1, ssid);
+    while (out->san_n < EAP_BASELINE_MAX_SAN &&
+           sqlite3_step(st) == SQLITE_ROW) {
+        const unsigned char *d = sqlite3_column_text(st, 0);
+        if (d) snprintf(out->san_dns[out->san_n++], EAP_BASELINE_NAME_LEN,
+                       "%s", d);
+    }
+    sqlite3_finalize(st); st = NULL;
+
+    if (sqlite3_prepare_v2(g_db,
+            "SELECT bssid FROM eap_baseline_bssid_allow WHERE ssid=?1"
+            " ORDER BY first_seen", -1, &st, NULL) != SQLITE_OK) goto bad;
+    bind_txt(st, 1, ssid);
+    while (out->allow_n < EAP_BASELINE_MAX_ALLOW &&
+           sqlite3_step(st) == SQLITE_ROW) {
+        const unsigned char *m = sqlite3_column_text(st, 0);
+        if (m && ownership_parse_mac((const char *)m,
+                                     out->bssid_allow[out->allow_n]))
+            out->allow_n++;
+    }
+    sqlite3_finalize(st); st = NULL;
+    return 1;
+bad:
+    sqlite3_finalize(st);
+    snprintf(err, errsz, "%s", sqlite3_errmsg(g_db));
+    return -1;
+}
+
+int db_eap_baseline_delete(const char *ssid, char *err, size_t errsz) {
+    if (!err || !errsz) return -1;
+    err[0] = '\0';
+    if (!ssid || !ssid[0]) { snprintf(err, errsz, "empty SSID"); return -1; }
+    if (!db_is_open()) { snprintf(err, errsz, "no database (--db)"); return -1; }
+
+    sqlite3_stmt *st = NULL;
+    if (!exec("BEGIN IMMEDIATE", "eap baseline delete begin")) {
+        snprintf(err, errsz, "the database is busy");
+        return -1;
+    }
+#define EBD_STEP(sql) do { \
+        st = NULL; \
+        if (sqlite3_prepare_v2(g_db, sql, -1, &st, NULL) != SQLITE_OK) \
+            goto bad; \
+        bind_txt(st, 1, ssid); \
+        int rc_ = sqlite3_step(st); \
+        sqlite3_finalize(st); st = NULL; \
+        if (rc_ != SQLITE_DONE) goto bad; \
+    } while (0)
+    EBD_STEP("DELETE FROM eap_baseline WHERE ssid=?1");
+    EBD_STEP("DELETE FROM eap_baseline_certs WHERE ssid=?1");
+    EBD_STEP("DELETE FROM eap_baseline_san WHERE ssid=?1");
+    EBD_STEP("DELETE FROM eap_baseline_bssid_allow WHERE ssid=?1");
+    if (!exec("COMMIT", "eap baseline delete commit")) goto bad;
+    return 0;
+bad:
+    sqlite3_finalize(st);
+    if (!err[0]) snprintf(err, errsz, "%s", sqlite3_errmsg(g_db));
+    sqlite3_exec(g_db, "ROLLBACK", NULL, NULL, NULL);
+    return -1;
+#undef EBD_STEP
 }
 
 void db_tick(const sloth_state_t *s, time_t now) {
