@@ -50,9 +50,24 @@
 #define NAME_RES_NAME_MAX        32 /* bytes kept of one folded name        */
 #define NAME_RES_ADDR_MAX        16 /* "255.255.255.255" + NUL              */
 
+/* Which snoop fed a name (#288's field data: an honest mDNS host
+ * routinely answers for several names of its own — service-instance
+ * hosts, the sleep-proxy name, per-interface variants — in a way an
+ * honest LLMNR/NBT-NS host does not; see name_res_distinct_count_non_mdns().
+ * Set once, at the name's first insertion, and never changed on a
+ * repeat answer — a folded name keeps the protocol it was first seen
+ * under, matching name_res_record()'s existing "repeat only refreshes
+ * last_seen" rule. */
+typedef enum {
+    NAME_RES_PROTO_MDNS = 0,
+    NAME_RES_PROTO_LLMNR,
+    NAME_RES_PROTO_NBNS,
+} name_res_proto_t;
+
 typedef struct {
-    char   name[NAME_RES_NAME_MAX];
-    time_t last_seen;
+    char             name[NAME_RES_NAME_MAX];
+    time_t           last_seen;
+    name_res_proto_t proto;
 } name_res_entry_t;
 
 typedef struct {
@@ -78,20 +93,22 @@ void name_res_init(name_res_table_t *t);
  * excluding the NUL. */
 size_t name_res_fold(const char *raw, char *out, size_t outsz);
 
-/* Records that responder answered for folded_name at now. folded_name
- * is compared as given — call name_res_fold() first. If the responder
- * has an existing row, this call first drops that row's names whose
- * last_seen is more than window_s before now, bounding the table's
- * growth over a run that never reaches N. If folded_name is already a
- * live name for this responder, only its last_seen advances. Otherwise
- * it is inserted; if the responder's name table is full, the name with
- * the oldest last_seen is evicted first. If responder is new and the
- * table of responders is itself full, the responder row with the
- * oldest last_seen is evicted first. responder longer than
- * NAME_RES_ADDR_MAX - 1 or folded_name longer than NAME_RES_NAME_MAX -
- * 1 is truncated, not refused. */
+/* Records that responder answered for folded_name, via proto, at now.
+ * folded_name is compared as given — call name_res_fold() first. If the
+ * responder has an existing row, this call first drops that row's
+ * names whose last_seen is more than window_s before now, bounding the
+ * table's growth over a run that never reaches N. If folded_name is
+ * already a live name for this responder, only its last_seen advances
+ * (proto is left as first recorded). Otherwise it is inserted with
+ * proto; if the responder's name table is full, the name with the
+ * oldest last_seen is evicted first. If responder is new and the table
+ * of responders is itself full, the responder row with the oldest
+ * last_seen is evicted first. responder longer than NAME_RES_ADDR_MAX -
+ * 1 or folded_name longer than NAME_RES_NAME_MAX - 1 is truncated, not
+ * refused. */
 void name_res_record(name_res_table_t *t, const char *responder,
-                      const char *folded_name, time_t now, int window_s);
+                      const char *folded_name, name_res_proto_t proto,
+                      time_t now, int window_s);
 
 /* The count of distinct folded names responder has answered that are
  * still within window_s of now. 0 if responder has no row. Read-only:
@@ -99,5 +116,18 @@ void name_res_record(name_res_table_t *t, const char *responder,
  * the table's growth bound is name_res_record()'s, not this call's. */
 int name_res_distinct_count(const name_res_table_t *t, const char *responder,
                              time_t now, int window_s);
+
+/* The same count, restricted to names whose recorded proto is not
+ * NAME_RES_PROTO_MDNS — i.e. LLMNR or NBT-NS. #288: an honest mDNS host
+ * (avahi, an Apple sleep proxy) routinely answers 3+ distinct names of
+ * its own, which the plain count above cannot tell apart from a
+ * Responder/Inveigh run; LLMNR and NBT-NS answers carry no such benign
+ * multi-name shape, so rule_nr_poison() gates its default threshold on
+ * this count instead and reserves the plain count (above) for a much
+ * higher, mDNS-inclusive bar. Same window and eviction rules as
+ * name_res_distinct_count(). */
+int name_res_distinct_count_non_mdns(const name_res_table_t *t,
+                                      const char *responder,
+                                      time_t now, int window_s);
 
 #endif /* SLOTH_NAME_RES_H */

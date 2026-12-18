@@ -142,7 +142,7 @@ static int nbns_core(const char *sender_ip, const uint8_t *msg, int len,
             pthread_mutex_unlock(&g_mu);
             if (ip[0]) {
                 dns_set_resolved(ip, name);
-                if (sender_ip) name_res_feed(sender_ip, name, now);
+                if (sender_ip) name_res_feed(sender_ip, name, NAME_RES_PROTO_NBNS, now);
                 if (info && infosz > 0)
                     snprintf(info, (size_t)infosz,
                              "NBNS %s -> %s", name, ip);

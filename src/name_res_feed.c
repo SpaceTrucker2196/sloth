@@ -16,7 +16,8 @@ static void ensure_init_locked(void) {
     }
 }
 
-void name_res_feed(const char *responder, const char *raw_name, time_t now) {
+void name_res_feed(const char *responder, const char *raw_name,
+                    name_res_proto_t proto, time_t now) {
     if (!responder || !responder[0] || !raw_name || !raw_name[0]) return;
     if (strchr(responder, ':') != NULL) return;   /* IPv4 only (name_res.h) */
 
@@ -25,7 +26,8 @@ void name_res_feed(const char *responder, const char *raw_name, time_t now) {
 
     pthread_mutex_lock(&g_mu);
     ensure_init_locked();
-    name_res_record(&g_table, responder, folded, now, NAME_RES_FEED_WINDOW_S);
+    name_res_record(&g_table, responder, folded, proto, now,
+                     NAME_RES_FEED_WINDOW_S);
     pthread_mutex_unlock(&g_mu);
 }
 
@@ -34,6 +36,15 @@ int name_res_feed_count(const char *responder, time_t now) {
     ensure_init_locked();
     int n = name_res_distinct_count(&g_table, responder, now,
                                      NAME_RES_FEED_WINDOW_S);
+    pthread_mutex_unlock(&g_mu);
+    return n;
+}
+
+int name_res_feed_count_non_mdns(const char *responder, time_t now) {
+    pthread_mutex_lock(&g_mu);
+    ensure_init_locked();
+    int n = name_res_distinct_count_non_mdns(&g_table, responder, now,
+                                              NAME_RES_FEED_WINDOW_S);
     pthread_mutex_unlock(&g_mu);
     return n;
 }

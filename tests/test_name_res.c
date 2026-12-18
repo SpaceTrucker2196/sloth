@@ -70,8 +70,8 @@ static void test_rfc4795_two_name_forms_fold_to_one(void) {
     char a[NAME_RES_NAME_MAX], b[NAME_RES_NAME_MAX];
     name_res_fold("host1.", a, sizeof(a));
     name_res_fold("host1.example.com.", b, sizeof(b));
-    name_res_record(&t, "10.0.0.5", a, 0, 0);
-    name_res_record(&t, "10.0.0.5", b, 1, 0);
+    name_res_record(&t, "10.0.0.5", a, NAME_RES_PROTO_LLMNR, 0, 0);
+    name_res_record(&t, "10.0.0.5", b, NAME_RES_PROTO_LLMNR, 1, 0);
     ASSERT_EQ(name_res_distinct_count(&t, "10.0.0.5", 1, 0), 1);
 }
 
@@ -83,8 +83,8 @@ static void test_rfc4795_two_name_forms_fold_to_one(void) {
 static void test_netbios_unique_and_group_name_count_as_two(void) {
     name_res_table_t t;
     name_res_init(&t);
-    name_res_record(&t, "10.0.0.6", "myhost", 0, 0);
-    name_res_record(&t, "10.0.0.6", "mygroup", 1, 0);
+    name_res_record(&t, "10.0.0.6", "myhost", NAME_RES_PROTO_LLMNR, 0, 0);
+    name_res_record(&t, "10.0.0.6", "mygroup", NAME_RES_PROTO_LLMNR, 1, 0);
     ASSERT_EQ(name_res_distinct_count(&t, "10.0.0.6", 1, 0), 2);
 }
 
@@ -95,17 +95,17 @@ static void test_netbios_unique_and_group_name_count_as_two(void) {
 static void test_a_responder_answering_three_names_reaches_three(void) {
     name_res_table_t t;
     name_res_init(&t);
-    name_res_record(&t, "10.0.0.7", "wpad", 0, 900);
-    name_res_record(&t, "10.0.0.7", "fileserver", 10, 900);
-    name_res_record(&t, "10.0.0.7", "printer01", 20, 900);
+    name_res_record(&t, "10.0.0.7", "wpad", NAME_RES_PROTO_LLMNR, 0, 900);
+    name_res_record(&t, "10.0.0.7", "fileserver", NAME_RES_PROTO_LLMNR, 10, 900);
+    name_res_record(&t, "10.0.0.7", "printer01", NAME_RES_PROTO_LLMNR, 20, 900);
     ASSERT_EQ(name_res_distinct_count(&t, "10.0.0.7", 20, 900), 3);
 }
 
 static void test_responders_do_not_share_a_count(void) {
     name_res_table_t t;
     name_res_init(&t);
-    name_res_record(&t, "10.0.0.8", "alpha", 0, 0);
-    name_res_record(&t, "10.0.0.9", "beta", 0, 0);
+    name_res_record(&t, "10.0.0.8", "alpha", NAME_RES_PROTO_LLMNR, 0, 0);
+    name_res_record(&t, "10.0.0.9", "beta", NAME_RES_PROTO_LLMNR, 0, 0);
     ASSERT_EQ(name_res_distinct_count(&t, "10.0.0.8", 0, 0), 1);
     ASSERT_EQ(name_res_distinct_count(&t, "10.0.0.9", 0, 0), 1);
 }
@@ -119,8 +119,8 @@ static void test_a_responder_never_recorded_counts_zero(void) {
 static void test_recording_the_same_name_again_does_not_grow_the_count(void) {
     name_res_table_t t;
     name_res_init(&t);
-    name_res_record(&t, "10.0.0.7", "wpad", 0, 900);
-    name_res_record(&t, "10.0.0.7", "wpad", 5, 900);
+    name_res_record(&t, "10.0.0.7", "wpad", NAME_RES_PROTO_LLMNR, 0, 900);
+    name_res_record(&t, "10.0.0.7", "wpad", NAME_RES_PROTO_LLMNR, 5, 900);
     ASSERT_EQ(name_res_distinct_count(&t, "10.0.0.7", 5, 900), 1);
 }
 
@@ -136,14 +136,14 @@ static void test_recording_the_same_name_again_does_not_grow_the_count(void) {
 static void test_a_name_outside_the_window_does_not_count(void) {
     name_res_table_t t;
     name_res_init(&t);
-    name_res_record(&t, "10.0.0.7", "wpad", 0, 900);
+    name_res_record(&t, "10.0.0.7", "wpad", NAME_RES_PROTO_LLMNR, 0, 900);
     ASSERT_EQ(name_res_distinct_count(&t, "10.0.0.7", 901, 900), 0);
 }
 
 static void test_a_name_exactly_at_the_window_edge_counts(void) {
     name_res_table_t t;
     name_res_init(&t);
-    name_res_record(&t, "10.0.0.7", "wpad", 0, 900);
+    name_res_record(&t, "10.0.0.7", "wpad", NAME_RES_PROTO_LLMNR, 0, 900);
     ASSERT_EQ(name_res_distinct_count(&t, "10.0.0.7", 900, 900), 1);
 }
 
@@ -153,7 +153,7 @@ static void test_a_name_exactly_at_the_window_edge_counts(void) {
 static void test_zero_window_counts_everything(void) {
     name_res_table_t t;
     name_res_init(&t);
-    name_res_record(&t, "10.0.0.7", "wpad", 0, 0);
+    name_res_record(&t, "10.0.0.7", "wpad", NAME_RES_PROTO_LLMNR, 0, 0);
     ASSERT_EQ(name_res_distinct_count(&t, "10.0.0.7", 100000, 0), 1);
 }
 
@@ -167,8 +167,8 @@ static void test_zero_window_counts_everything(void) {
 static void test_record_purges_a_responders_own_stale_names(void) {
     name_res_table_t t;
     name_res_init(&t);
-    name_res_record(&t, "10.0.0.7", "wpad", 0, 100);
-    name_res_record(&t, "10.0.0.7", "fileserver", 200, 100);
+    name_res_record(&t, "10.0.0.7", "wpad", NAME_RES_PROTO_LLMNR, 0, 100);
+    name_res_record(&t, "10.0.0.7", "fileserver", NAME_RES_PROTO_LLMNR, 200, 100);
     ASSERT_EQ(name_res_distinct_count(&t, "10.0.0.7", 200, 0), 1);
 }
 
@@ -186,7 +186,7 @@ static void test_a_full_name_table_evicts_the_oldest_name(void) {
     char name[8];
     for (int i = 0; i < NAME_RES_MAX_NAMES + 1; i++) {
         snprintf(name, sizeof(name), "n%d", i);
-        name_res_record(&t, "10.0.0.7", name, (time_t)i, 0);
+        name_res_record(&t, "10.0.0.7", name, NAME_RES_PROTO_LLMNR, (time_t)i, 0);
     }
     ASSERT_EQ(name_res_distinct_count(&t, "10.0.0.7", NAME_RES_MAX_NAMES, 0),
               NAME_RES_MAX_NAMES);
@@ -216,20 +216,73 @@ static void test_a_full_responder_table_evicts_the_oldest_responder(void) {
     char addr[NAME_RES_ADDR_MAX];
     for (int i = 0; i < NAME_RES_MAX_RESPONDERS; i++) {
         snprintf(addr, sizeof(addr), "10.1.0.%d", i);
-        name_res_record(&t, addr, "a", (time_t)i, 0);
+        name_res_record(&t, addr, "a", NAME_RES_PROTO_LLMNR, (time_t)i, 0);
     }
     ASSERT_EQ(t.n, NAME_RES_MAX_RESPONDERS);
 
     /* Row 0 ("10.1.0.0") is now the newest; row 1 is the true oldest. */
-    name_res_record(&t, "10.1.0.0", "a", (time_t)1000, 0);
+    name_res_record(&t, "10.1.0.0", "a", NAME_RES_PROTO_LLMNR, (time_t)1000, 0);
 
-    name_res_record(&t, "10.1.0.200", "a", (time_t)1001, 0);
+    name_res_record(&t, "10.1.0.200", "a", NAME_RES_PROTO_LLMNR, (time_t)1001, 0);
     ASSERT_EQ(t.n, NAME_RES_MAX_RESPONDERS);  /* still capped */
 
     ASSERT_EQ(name_res_distinct_count(&t, "10.1.0.1", 0, 0), 0);    /* evicted */
     ASSERT_EQ(name_res_distinct_count(&t, "10.1.0.200", 0, 0), 1);  /* admitted */
     ASSERT_EQ(name_res_distinct_count(&t, "10.1.0.0", 0, 0), 1);    /* refreshed, kept */
     ASSERT_EQ(name_res_distinct_count(&t, "10.1.0.2", 0, 0), 1);    /* untouched */
+}
+
+/* ── Protocol-split counting (#288) ───────────────────────────────── */
+
+/* An mDNS-only responder's distinct count does not count toward the
+ * non-mDNS total at all, however many names it answers. */
+static void test_non_mdns_count_excludes_mdns_only_responder(void) {
+    name_res_table_t t;
+    name_res_init(&t);
+    name_res_record(&t, "10.0.0.68", "a", NAME_RES_PROTO_MDNS, 0, 900);
+    name_res_record(&t, "10.0.0.68", "b", NAME_RES_PROTO_MDNS, 0, 900);
+    name_res_record(&t, "10.0.0.68", "c", NAME_RES_PROTO_MDNS, 0, 900);
+    ASSERT_EQ(name_res_distinct_count(&t, "10.0.0.68", 0, 900), 3);
+    ASSERT_EQ(name_res_distinct_count_non_mdns(&t, "10.0.0.68", 0, 900), 0);
+}
+
+/* LLMNR and NBT-NS both count toward the non-mDNS total; only mDNS is
+ * excluded. */
+static void test_non_mdns_count_includes_llmnr_and_nbns(void) {
+    name_res_table_t t;
+    name_res_init(&t);
+    name_res_record(&t, "10.0.0.7", "wpad", NAME_RES_PROTO_LLMNR, 0, 900);
+    name_res_record(&t, "10.0.0.7", "fileserver", NAME_RES_PROTO_NBNS, 0, 900);
+    name_res_record(&t, "10.0.0.7", "avahi", NAME_RES_PROTO_MDNS, 0, 900);
+    ASSERT_EQ(name_res_distinct_count_non_mdns(&t, "10.0.0.7", 0, 900), 2);
+}
+
+/* A repeat answer for an already-live name does not change its
+ * recorded protocol — the first protocol it was seen under sticks, so
+ * a later mDNS echo of an LLMNR-tagged name cannot pull it out of the
+ * non-mDNS count by re-tagging it. */
+static void test_repeat_answer_does_not_change_the_recorded_protocol(void) {
+    name_res_table_t t;
+    name_res_init(&t);
+    name_res_record(&t, "10.0.0.7", "wpad", NAME_RES_PROTO_LLMNR, 0, 900);
+    name_res_record(&t, "10.0.0.7", "wpad", NAME_RES_PROTO_MDNS, 5, 900);
+    ASSERT_EQ(name_res_distinct_count_non_mdns(&t, "10.0.0.7", 5, 900), 1);
+}
+
+/* The window applies to the non-mDNS count exactly as it does to the
+ * plain count. */
+static void test_non_mdns_count_respects_the_window(void) {
+    name_res_table_t t;
+    name_res_init(&t);
+    name_res_record(&t, "10.0.0.7", "wpad", NAME_RES_PROTO_LLMNR, 0, 900);
+    ASSERT_EQ(name_res_distinct_count_non_mdns(&t, "10.0.0.7", 901, 900), 0);
+    ASSERT_EQ(name_res_distinct_count_non_mdns(&t, "10.0.0.7", 900, 900), 1);
+}
+
+static void test_non_mdns_count_of_an_unknown_responder_is_zero(void) {
+    name_res_table_t t;
+    name_res_init(&t);
+    ASSERT_EQ(name_res_distinct_count_non_mdns(&t, "10.0.0.1", 0, 900), 0);
 }
 
 void run_name_res_tests(void) {
@@ -257,4 +310,11 @@ void run_name_res_tests(void) {
     TEST_SUITE("name_res: bounded growth");
     RUN_TEST(test_a_full_name_table_evicts_the_oldest_name);
     RUN_TEST(test_a_full_responder_table_evicts_the_oldest_responder);
+
+    TEST_SUITE("name_res: protocol-split counting (#288)");
+    RUN_TEST(test_non_mdns_count_excludes_mdns_only_responder);
+    RUN_TEST(test_non_mdns_count_includes_llmnr_and_nbns);
+    RUN_TEST(test_repeat_answer_does_not_change_the_recorded_protocol);
+    RUN_TEST(test_non_mdns_count_respects_the_window);
+    RUN_TEST(test_non_mdns_count_of_an_unknown_responder_is_zero);
 }

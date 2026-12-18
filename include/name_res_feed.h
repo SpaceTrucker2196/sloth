@@ -29,19 +29,36 @@
 /* rule (a)'s N, before the operator moves it (src/tune.c "nr.poison_n").
  * The research note's floor: RFC 4795's own example host answers for
  * two names and a NetBIOS node for at least a unique name and usually
- * a group name, so N below 3 fires on hosts the RFCs describe. */
+ * a group name, so N below 3 fires on hosts the RFCs describe. Applied
+ * to the non-mDNS count (name_res_feed_count_non_mdns()) since #288. */
 #define NAME_RES_POISON_N_DEFAULT 3
 
-/* Folds raw_name (name_res_fold) and records it for responder at now.
- * No-op if responder or raw_name is empty/NULL, or responder is an
- * IPv6 literal (contains ':'). Thread-safe. */
-void name_res_feed(const char *responder, const char *raw_name, time_t now);
+/* rule (a)'s mDNS-inclusive N (src/tune.c "nr.poison_n_mdns"), #288's
+ * field data: an honest avahi/Bonjour host answers for several of its
+ * own names (service-instance hosts, the sleep-proxy name, per-
+ * interface variants) well past NAME_RES_POISON_N_DEFAULT in ordinary
+ * operation, so a responder with no LLMNR/NBT-NS answers needs a much
+ * higher bar before rule (a) fires. Capped at NAME_RES_MAX_NAMES like
+ * nr.poison_n — above it the rule could never fire on this path either. */
+#define NAME_RES_POISON_N_MDNS_DEFAULT NAME_RES_MAX_NAMES
+
+/* Folds raw_name (name_res_fold) and records it for responder, tagged
+ * with proto, at now. No-op if responder or raw_name is empty/NULL, or
+ * responder is an IPv6 literal (contains ':'). Thread-safe. */
+void name_res_feed(const char *responder, const char *raw_name,
+                    name_res_proto_t proto, time_t now);
 
 /* name_res_distinct_count() at the fixed window above. 0 if responder
  * has no row. Thread-safe. Read by rule_nr_poison()
  * (src/alerts/rules_wired.c) for every address name_res_feed_responders()
  * lists. */
 int name_res_feed_count(const char *responder, time_t now);
+
+/* name_res_distinct_count_non_mdns() at the fixed window above — the
+ * count rule_nr_poison() gates its default (non-mDNS-inclusive)
+ * threshold on, since #288. Same contract as name_res_feed_count()
+ * otherwise. */
+int name_res_feed_count_non_mdns(const char *responder, time_t now);
 
 /* Copies up to max tracked responder addresses (NAME_RES_ADDR_MAX bytes
  * each, NUL-terminated) into out[]. Returns the number written. The

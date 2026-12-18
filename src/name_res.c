@@ -60,7 +60,8 @@ static void age_out(name_res_responder_t *r, time_t now, int window_s) {
 }
 
 void name_res_record(name_res_table_t *t, const char *responder,
-                      const char *folded_name, time_t now, int window_s) {
+                      const char *folded_name, name_res_proto_t proto,
+                      time_t now, int window_s) {
     int idx = find_responder(t, responder);
     name_res_responder_t *r;
 
@@ -96,6 +97,7 @@ void name_res_record(name_res_table_t *t, const char *responder,
     netstr_copy(r->names[slot].name, sizeof(r->names[slot].name),
                 (const uint8_t *)folded_name, strlen(folded_name));
     r->names[slot].last_seen = now;
+    r->names[slot].proto = proto;
     r->last_seen = now;
 }
 
@@ -110,5 +112,21 @@ int name_res_distinct_count(const name_res_table_t *t, const char *responder,
     int count = 0;
     for (int i = 0; i < r->name_n; i++)
         if (now - r->names[i].last_seen <= (time_t)window_s) count++;
+    return count;
+}
+
+int name_res_distinct_count_non_mdns(const name_res_table_t *t,
+                                      const char *responder,
+                                      time_t now, int window_s) {
+    int idx = find_responder(t, responder);
+    if (idx < 0) return 0;
+    const name_res_responder_t *r = &t->rows[idx];
+
+    int count = 0;
+    for (int i = 0; i < r->name_n; i++) {
+        if (r->names[i].proto == NAME_RES_PROTO_MDNS) continue;
+        if (window_s <= 0 || now - r->names[i].last_seen <= (time_t)window_s)
+            count++;
+    }
     return count;
 }

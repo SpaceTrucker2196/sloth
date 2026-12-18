@@ -66,7 +66,7 @@ int llmnr_snoop_from_at(const char *sender_ip, const uint8_t *msg, int len,
             memcpy(&a, msg + rdata, 4);
             char ip[INET_ADDRSTRLEN] = "";
             inet_ntop(AF_INET, &a, ip, sizeof(ip));
-            if (sender_ip) name_res_feed(sender_ip, rname, now);
+            if (sender_ip) name_res_feed(sender_ip, rname, NAME_RES_PROTO_LLMNR, now);
             if (ip[0] && info && infosz > 0)
                 snprintf(info, (size_t)infosz, "LLMNR %s -> %s", rname, ip);
         } else if (rtype == 28 && rdlen == 16) {         /* AAAA */
@@ -74,7 +74,7 @@ int llmnr_snoop_from_at(const char *sender_ip, const uint8_t *msg, int len,
             memcpy(&a6, msg + rdata, 16);
             char ip[INET6_ADDRSTRLEN] = "";
             inet_ntop(AF_INET6, &a6, ip, sizeof(ip));
-            if (sender_ip) name_res_feed(sender_ip, rname, now);
+            if (sender_ip) name_res_feed(sender_ip, rname, NAME_RES_PROTO_LLMNR, now);
             if (ip[0] && info && infosz > 0)
                 snprintf(info, (size_t)infosz, "LLMNR %s -> %s", rname, ip);
         }

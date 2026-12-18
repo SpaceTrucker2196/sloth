@@ -5704,9 +5704,9 @@ static void test_nr_poison_at_threshold_fires(void) {
     sloth_state_t s; seed_state(&s);
     g_nrp_wall = 1000;
     sloth_clock_test_set(NULL, nrp_wall);
-    name_res_feed("10.0.0.5", "FILESERVER", 1000);
-    name_res_feed("10.0.0.5", "PRINTER", 1000);
-    name_res_feed("10.0.0.5", "WPAD", 1000);
+    name_res_feed("10.0.0.5", "FILESERVER", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.5", "PRINTER", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.5", "WPAD", NAME_RES_PROTO_LLMNR, 1000);
     alerts_update(&s);
     int idx = find_alert(&s, ALERT_TYPE_NR_POISON);
     ASSERT(idx >= 0);
@@ -5720,8 +5720,8 @@ static void test_nr_poison_below_threshold_no_fire(void) {
     sloth_state_t s; seed_state(&s);
     g_nrp_wall = 1000;
     sloth_clock_test_set(NULL, nrp_wall);
-    name_res_feed("10.0.0.5", "FILESERVER", 1000);
-    name_res_feed("10.0.0.5", "PRINTER", 1000);
+    name_res_feed("10.0.0.5", "FILESERVER", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.5", "PRINTER", NAME_RES_PROTO_LLMNR, 1000);
     alerts_update(&s);
     ASSERT_EQ(find_alert(&s, ALERT_TYPE_NR_POISON), -1);
 }
@@ -5731,9 +5731,9 @@ static void test_nr_poison_below_threshold_no_fire(void) {
 static void test_nr_poison_names_outside_window_do_not_count(void) {
     alerts_clear();
     sloth_state_t s; seed_state(&s);
-    name_res_feed("10.0.0.5", "FILESERVER", 1000);
-    name_res_feed("10.0.0.5", "PRINTER", 1000);
-    name_res_feed("10.0.0.5", "WPAD", 1000);
+    name_res_feed("10.0.0.5", "FILESERVER", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.5", "PRINTER", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.5", "WPAD", NAME_RES_PROTO_LLMNR, 1000);
     g_nrp_wall = 1000 + NAME_RES_FEED_WINDOW_S + 1;
     sloth_clock_test_set(NULL, nrp_wall);
     alerts_update(&s);
@@ -5747,12 +5747,12 @@ static void test_nr_poison_two_responders_two_incidents(void) {
     sloth_state_t s; seed_state(&s);
     g_nrp_wall = 1000;
     sloth_clock_test_set(NULL, nrp_wall);
-    name_res_feed("10.0.0.5", "FILESERVER", 1000);
-    name_res_feed("10.0.0.5", "PRINTER", 1000);
-    name_res_feed("10.0.0.5", "WPAD", 1000);
-    name_res_feed("10.0.0.9", "ONE", 1000);
-    name_res_feed("10.0.0.9", "TWO", 1000);
-    name_res_feed("10.0.0.9", "THREE", 1000);
+    name_res_feed("10.0.0.5", "FILESERVER", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.5", "PRINTER", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.5", "WPAD", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.9", "ONE", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.9", "TWO", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.9", "THREE", NAME_RES_PROTO_LLMNR, 1000);
     alerts_update(&s);
     int n = 0;
     for (int i = 0; i < s.alert_count; i++)
@@ -5765,9 +5765,9 @@ static void test_nr_poison_match_ip_and_detail(void) {
     sloth_state_t s; seed_state(&s);
     g_nrp_wall = 1000;
     sloth_clock_test_set(NULL, nrp_wall);
-    name_res_feed("10.0.0.5", "FILESERVER", 1000);
-    name_res_feed("10.0.0.5", "PRINTER", 1000);
-    name_res_feed("10.0.0.5", "WPAD", 1000);
+    name_res_feed("10.0.0.5", "FILESERVER", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.5", "PRINTER", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.5", "WPAD", NAME_RES_PROTO_LLMNR, 1000);
     alerts_update(&s);
     int idx = find_alert(&s, ALERT_TYPE_NR_POISON);
     ASSERT(idx >= 0);
@@ -5785,8 +5785,8 @@ static void test_nr_poison_respects_tune_n(void) {
     g_nrp_wall = 1000;
     sloth_clock_test_set(NULL, nrp_wall);
     ASSERT_EQ(tune_set_id(TUNE_NR_POISON_N, 2), 1);
-    name_res_feed("10.0.0.5", "FILESERVER", 1000);
-    name_res_feed("10.0.0.5", "PRINTER", 1000);
+    name_res_feed("10.0.0.5", "FILESERVER", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.5", "PRINTER", NAME_RES_PROTO_LLMNR, 1000);
     alerts_update(&s);
     ASSERT(find_alert(&s, ALERT_TYPE_NR_POISON) >= 0);
 }
@@ -5800,9 +5800,132 @@ static void test_nr_poison_respects_tune_n_raised(void) {
     g_nrp_wall = 1000;
     sloth_clock_test_set(NULL, nrp_wall);
     ASSERT_EQ(tune_set_id(TUNE_NR_POISON_N, 4), 1);
-    name_res_feed("10.0.0.5", "FILESERVER", 1000);
-    name_res_feed("10.0.0.5", "PRINTER", 1000);
-    name_res_feed("10.0.0.5", "WPAD", 1000);
+    name_res_feed("10.0.0.5", "FILESERVER", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.5", "PRINTER", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.5", "WPAD", NAME_RES_PROTO_LLMNR, 1000);
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_NR_POISON), -1);
+}
+
+/* ── NR_POISON, mDNS split — #288's field data ─────────────────── */
+
+/* The issue's own worked example: an avahi-style host answering 4
+ * distinct mDNS names in the window must not fire — the default
+ * nr.poison_n_mdns (8) is not reached, and nr.poison_n (3) is never
+ * consulted because there are no non-mDNS answers at all. */
+static void test_nr_poison_mdns_only_below_mdns_threshold_no_fire(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    g_nrp_wall = 1000;
+    sloth_clock_test_set(NULL, nrp_wall);
+    name_res_feed("10.0.0.68", "host.local", NAME_RES_PROTO_MDNS, 1000);
+    name_res_feed("10.0.0.68", "host-svc1.local", NAME_RES_PROTO_MDNS, 1000);
+    name_res_feed("10.0.0.68", "host-svc2.local", NAME_RES_PROTO_MDNS, 1000);
+    name_res_feed("10.0.0.68", "host-sleep.local", NAME_RES_PROTO_MDNS, 1000);
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_NR_POISON), -1);
+}
+
+/* An mDNS-only responder that does reach the higher bar is still a
+ * candidate — the rule is split by protocol, not disabled for mDNS. */
+static void test_nr_poison_mdns_only_at_mdns_threshold_fires(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    g_nrp_wall = 1000;
+    sloth_clock_test_set(NULL, nrp_wall);
+    char name[16];
+    for (int i = 0; i < NAME_RES_POISON_N_MDNS_DEFAULT; i++) {
+        snprintf(name, sizeof(name), "n%d.local", i);
+        name_res_feed("10.0.0.68", name, NAME_RES_PROTO_MDNS, 1000);
+    }
+    alerts_update(&s);
+    ASSERT(find_alert(&s, ALERT_TYPE_NR_POISON) >= 0);
+}
+
+/* The issue's second worked example: the same host answering 3
+ * distinct LLMNR names (no mDNS at all) still fires at the default
+ * nr.poison_n — unchanged behaviour for a genuine LLMNR/NBT-NS
+ * poisoner. */
+static void test_nr_poison_llmnr_only_still_fires_at_default_n(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    g_nrp_wall = 1000;
+    sloth_clock_test_set(NULL, nrp_wall);
+    name_res_feed("10.0.0.68", "ONE", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.68", "TWO", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.68", "THREE", NAME_RES_PROTO_LLMNR, 1000);
+    alerts_update(&s);
+    ASSERT(find_alert(&s, ALERT_TYPE_NR_POISON) >= 0);
+}
+
+/* mDNS answers must not help a responder reach the regular, low bar:
+ * 2 LLMNR (below nr.poison_n=3 alone) plus 3 mDNS reaches a total of 5,
+ * which the pre-#288 rule would have fired on (it read the plain
+ * total against nr.poison_n) but the split rule must not, since 5 is
+ * also below nr.poison_n_mdns (8) and the non-mDNS count alone (2) is
+ * below nr.poison_n (3). */
+static void test_nr_poison_mdns_answers_do_not_help_reach_the_low_bar(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    g_nrp_wall = 1000;
+    sloth_clock_test_set(NULL, nrp_wall);
+    name_res_feed("10.0.0.68", "ONE", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.68", "TWO", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.68", "a.local", NAME_RES_PROTO_MDNS, 1000);
+    name_res_feed("10.0.0.68", "b.local", NAME_RES_PROTO_MDNS, 1000);
+    name_res_feed("10.0.0.68", "c.local", NAME_RES_PROTO_MDNS, 1000);
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_NR_POISON), -1);
+}
+
+/* detail breaks the total down by protocol (#288 item 3: an operator
+ * could not previously tell which protocol drove an NR_POISON
+ * incident). */
+static void test_nr_poison_detail_shows_the_non_mdns_breakdown(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    g_nrp_wall = 1000;
+    sloth_clock_test_set(NULL, nrp_wall);
+    name_res_feed("10.0.0.68", "ONE", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.68", "TWO", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.68", "THREE", NAME_RES_PROTO_LLMNR, 1000);
+    name_res_feed("10.0.0.68", "a.local", NAME_RES_PROTO_MDNS, 1000);
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_NR_POISON);
+    ASSERT(idx >= 0);
+    if (idx < 0) return;
+    ASSERT(strstr(s.alerts[idx].detail, "4 distinct") != NULL);
+    ASSERT(strstr(s.alerts[idx].detail, "3 via LLMNR/NBT-NS") != NULL);
+}
+
+/* nr.poison_n_mdns is operator-tunable, same shape as nr.poison_n's
+ * pair above: lowered, a count the default would not have reached now
+ * fires; raised, a count the default would have reached no longer
+ * does. Both use mDNS-only responders so nr.poison_n is never in play. */
+static void test_nr_poison_respects_tune_n_mdns_lowered(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    g_nrp_wall = 1000;
+    sloth_clock_test_set(NULL, nrp_wall);
+    ASSERT_EQ(tune_set_id(TUNE_NR_POISON_N_MDNS, 4), 1);
+    name_res_feed("10.0.0.68", "a.local", NAME_RES_PROTO_MDNS, 1000);
+    name_res_feed("10.0.0.68", "b.local", NAME_RES_PROTO_MDNS, 1000);
+    name_res_feed("10.0.0.68", "c.local", NAME_RES_PROTO_MDNS, 1000);
+    name_res_feed("10.0.0.68", "d.local", NAME_RES_PROTO_MDNS, 1000);
+    alerts_update(&s);
+    ASSERT(find_alert(&s, ALERT_TYPE_NR_POISON) >= 0);
+}
+
+static void test_nr_poison_respects_tune_n_mdns_raised(void) {
+    alerts_clear();
+    sloth_state_t s; seed_state(&s);
+    g_nrp_wall = 1000;
+    sloth_clock_test_set(NULL, nrp_wall);
+    ASSERT_EQ(tune_set_id(TUNE_NR_POISON_N_MDNS, 6), 1);
+    name_res_feed("10.0.0.68", "a.local", NAME_RES_PROTO_MDNS, 1000);
+    name_res_feed("10.0.0.68", "b.local", NAME_RES_PROTO_MDNS, 1000);
+    name_res_feed("10.0.0.68", "c.local", NAME_RES_PROTO_MDNS, 1000);
+    name_res_feed("10.0.0.68", "d.local", NAME_RES_PROTO_MDNS, 1000);
     alerts_update(&s);
     ASSERT_EQ(find_alert(&s, ALERT_TYPE_NR_POISON), -1);
 }
@@ -14349,6 +14472,13 @@ void run_alerts_tests(void) {
     RUN_TEST(test_nr_poison_match_ip_and_detail);
     RUN_TEST(test_nr_poison_respects_tune_n);
     RUN_TEST(test_nr_poison_respects_tune_n_raised);
+    RUN_TEST(test_nr_poison_mdns_only_below_mdns_threshold_no_fire);
+    RUN_TEST(test_nr_poison_mdns_only_at_mdns_threshold_fires);
+    RUN_TEST(test_nr_poison_llmnr_only_still_fires_at_default_n);
+    RUN_TEST(test_nr_poison_mdns_answers_do_not_help_reach_the_low_bar);
+    RUN_TEST(test_nr_poison_detail_shows_the_non_mdns_breakdown);
+    RUN_TEST(test_nr_poison_respects_tune_n_mdns_lowered);
+    RUN_TEST(test_nr_poison_respects_tune_n_mdns_raised);
     RUN_TEST(test_rogue_ra_single_router_no_fire);
     RUN_TEST(test_rogue_ra_two_routers_fires);
     RUN_TEST(test_rogue_ra_zero_lifetime_dont_count);

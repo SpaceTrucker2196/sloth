@@ -299,3 +299,35 @@ poisoned answer on a quiet segment, raise nothing under this
 recommendation. Letting (b) fire alone would cover both only for
 responders with a known name, at the price of firing on honest
 multi-name hosts at their first answer.
+
+## Field data update (#288, 2026-12-18)
+
+The "cannot be told without a capture" list above included "how many
+distinct names real Windows hosts, Samba servers, printers and mDNS
+proxies answer for." A sensor's own field data (one CHD site,
+2026-12-15 to 2026-12-18, ~3.8 days) answered it for mDNS specifically:
+19 WARN incidents, 16 an honest mDNS multi-name host (14 of them one
+LAN client, avahi-style, answering for service-instance names and a
+sleep-proxy name routinely past N = 3) and 2 the sensor's own avahi
+traffic; 0 an LLMNR/NBT-NS answer, an NTLM follow-up or a name-ownership
+mismatch. Rule (a) as shipped counted all three protocols in one
+total, so this recommendation's own N = 3 floor fired on exactly the
+honest-mDNS-host case this note predicted.
+
+LLMNR/NBT-NS answer volume is still unmeasured — none of the 19
+incidents were LLMNR or NBT-NS, so this data says nothing about whether
+N = 3 is clear of a real Windows/Samba host over those two protocols.
+
+**Fix shipped in #288**: rule (a) now counts LLMNR/NBT-NS answers
+separately from mDNS (`name_res_proto_t`, `include/name_res.h`). The
+original N = 3 / T = 900 s applies to the non-mDNS count alone
+(unchanged for a genuine Responder/Inveigh run); an mDNS-only responder
+needs a separate, much higher `nr.poison_n_mdns` (default 8, the
+per-responder ring's own ceiling) before it fires. This is a threshold
+adjustment within the existing recommendation, not a change to which
+rule fires — (a) still fires alone, (b) is still a mark, not built.
+
+Not settled by this data: the sensor's own mDNS/avahi traffic (2 of 19
+incidents) is not excluded by address, because no sensor-own-IPv4
+roster exists to exclude it against (the self roster, #183, is
+MAC-only) — a follow-up, not this note's question to answer.

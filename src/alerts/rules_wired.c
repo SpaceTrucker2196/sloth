@@ -1007,8 +1007,21 @@ void rule_dhcp_opt121_vpn_decloak(const sloth_state_t *s, time_t now) {
  * answered nr.poison_n (default 3) or more distinct names within
  * name_res_feed.c's fixed 900s window. Responder and Inveigh, as
  * shipped, answer whatever is asked with no bound on distinct names;
- * an honest LLMNR/NBT-NS/mDNS host answers for at most a handful of
- * its own names (the research note's floor for N).
+ * an honest LLMNR/NBT-NS host answers for at most a handful of its own
+ * names (the research note's floor for N).
+ *
+ * Split by protocol since #288's field data (19 WARN incidents, one
+ * CHD sensor, ~3.8 days; 16 of 19 an honest mDNS multi-name host or the
+ * sensor's own avahi traffic, zero an NTLM follow-up, a WPAD answer or
+ * a name-ownership mismatch): an honest avahi/Bonjour host routinely
+ * answers 3+ distinct names of its own over mDNS (service-instance
+ * hosts, the sleep-proxy name, per-interface variants) in ordinary
+ * operation — a shape LLMNR and NBT-NS do not share. The rule now fires
+ * on nr.poison_n against the non-mDNS count alone (unchanged behaviour
+ * for an LLMNR/NBT-NS poisoner), or on the much higher nr.poison_n_mdns
+ * against the mDNS-inclusive total (an mDNS-heavy responder with no
+ * LLMNR/NBT-NS answers at all still a candidate, just at a bar an
+ * honest multi-name host does not reach).
  *
  * Rule (b) (the answered name differs from the responder's own known
  * name) is a confidence mark on top of this per the same ruling and is
@@ -1024,11 +1037,13 @@ void rule_nr_poison(const sloth_state_t *s, time_t now) {
     (void)s;
     char responders[NAME_RES_MAX_RESPONDERS][NAME_RES_ADDR_MAX];
     int n = name_res_feed_responders(responders, NAME_RES_MAX_RESPONDERS);
-    int poison_n = (int)tune_val(TUNE_NR_POISON_N);
+    int poison_n      = (int)tune_val(TUNE_NR_POISON_N);
+    int poison_n_mdns = (int)tune_val(TUNE_NR_POISON_N_MDNS);
 
     for (int i = 0; i < n; i++) {
-        int count = name_res_feed_count(responders[i], now);
-        if (count < poison_n) continue;
+        int count    = name_res_feed_count(responders[i], now);
+        int non_mdns = name_res_feed_count_non_mdns(responders[i], now);
+        if (non_mdns < poison_n && count < poison_n_mdns) continue;
 
         char key[ALERT_KEY_LEN];
         akey_t k;
@@ -1038,10 +1053,11 @@ void rule_nr_poison(const sloth_state_t *s, time_t now) {
 
         char detail[ALERT_DETAIL_LEN];
         snprintf(detail, sizeof(detail),
-                 "%.15s answered %d distinct LLMNR/NBT-NS/mDNS names within "
-                 "%ds - Responder/Inveigh-style poisoning (CISA AA23-278A, "
-                 "AA23-349A; T1557.001)",
-                 responders[i], count, NAME_RES_FEED_WINDOW_S);
+                 "%.15s answered %d distinct name%s within %ds (%d via "
+                 "LLMNR/NBT-NS) - Responder/Inveigh-style poisoning "
+                 "(CISA AA23-278A, AA23-349A; T1557.001)",
+                 responders[i], count, count == 1 ? "" : "s",
+                 NAME_RES_FEED_WINDOW_S, non_mdns);
 
         fire(ALERT_TYPE_NR_POISON, ALERT_SEV_WARN,
              "NR_POISON", detail, key, responders[i], 0, now);

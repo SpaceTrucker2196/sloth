@@ -138,7 +138,7 @@ static int process_rrs(const char *sender_ip, const uint8_t *msg, int len,
             char ip[46];
             inet_ntop(AF_INET, &a, ip, sizeof(ip));
             dns_set_resolved(ip, rname);
-            if (sender_ip) name_res_feed(sender_ip, rname, now);
+            if (sender_ip) name_res_feed(sender_ip, rname, NAME_RES_PROTO_MDNS, now);
             /* fill ip in any service whose host matches this name */
             int cnt = stab_count(&g_svcs);
             for (int j = 0; j < cnt; j++) {
@@ -156,7 +156,7 @@ static int process_rrs(const char *sender_ip, const uint8_t *msg, int len,
             char ip[46];
             inet_ntop(AF_INET6, &a6, ip, sizeof(ip));
             dns_set_resolved(ip, rname);
-            if (sender_ip) name_res_feed(sender_ip, rname, now);
+            if (sender_ip) name_res_feed(sender_ip, rname, NAME_RES_PROTO_MDNS, now);
             int cnt = stab_count(&g_svcs);
             for (int j = 0; j < cnt; j++) {
                 mdns_service_t *sv = stab_at(&g_svcs, j);

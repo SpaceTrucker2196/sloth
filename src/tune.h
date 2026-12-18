@@ -232,9 +232,13 @@ typedef enum {
     /* #248: the fourth signal, cue refusals at a limit. Unmeasured. */
     TUNE_SUPPRESS_CUE_REFUSED_PER_MIN,
     /* #220, research/tools/responder.md rule (a): distinct
-       LLMNR/NBT-NS/mDNS names one responder must answer within the
-       (fixed) 900s window to raise NR_POISON. */
+       LLMNR/NBT-NS names (mDNS excluded, #288) one responder must
+       answer within the (fixed) 900s window to raise NR_POISON. */
     TUNE_NR_POISON_N,
+    /* #288: the much higher N applied to the mDNS-inclusive count when
+       the non-mDNS count above does not reach TUNE_NR_POISON_N — an
+       honest avahi/Bonjour host's own multi-name answers. */
+    TUNE_NR_POISON_N_MDNS,
     /* sloth#256 step 2 (--site-move-km): metres between the last
        position before a session and the first one in it that open a
        new site epoch. Owner ruling 2026-11-28: default 1 km. */

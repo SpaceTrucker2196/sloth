@@ -371,7 +371,14 @@ static const tune_spec_t g_specs[TUNE_COUNT] = {
      * NAME_RES_MAX_NAMES, the per-responder ring size — above it the
      * rule could never fire. The window (900s) is not yet a knob; see
      * name_res_feed.h. */
-    { "nr.poison_n", NAME_RES_POISON_N_DEFAULT, 1, NAME_RES_MAX_NAMES, "distinct LLMNR/NBT-NS/mDNS names one responder must answer within 900s for NR_POISON" },
+    { "nr.poison_n", NAME_RES_POISON_N_DEFAULT, 1, NAME_RES_MAX_NAMES, "distinct LLMNR/NBT-NS names (mDNS excluded, #288) one responder must answer within 900s for NR_POISON" },
+    /* #288: field data (19 WARN incidents, one CHD sensor, ~3.8 days) -
+     * every one an honest mDNS multi-name host or the sensor's own
+     * avahi traffic, none an LLMNR/NBT-NS answer. An mDNS-only
+     * responder now needs this much higher bar instead of nr.poison_n;
+     * default is NAME_RES_MAX_NAMES, the per-responder ring size, same
+     * ceiling reasoning as nr.poison_n's row above. */
+    { "nr.poison_n_mdns", NAME_RES_POISON_N_MDNS_DEFAULT, 1, NAME_RES_MAX_NAMES, "distinct names (mDNS included) one responder must answer within 900s for NR_POISON when its non-mDNS count alone does not reach nr.poison_n" },
     /* sloth#256 step 2: the owner's default (2026-11-28) is 1 km; 0
      * turns the check off. The top is more than half the Earth's
      * circumference, so no move passes it by accident of the bound. */
