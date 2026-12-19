@@ -265,6 +265,7 @@ void run_remote_id_tests(void);           /* tests/test_remote_id.c (#265) */
 void run_eap_tls_reassemble_tests(void);  /* tests/test_eap_tls_reassemble.c (#273) */
 void run_x509_leaf_tests(void);           /* tests/test_x509_leaf.c (#273) */
 void run_eap_session_tests(void);         /* tests/test_eap_session.c (#273) */
+void run_eap_cert_verdict_tests(void);    /* tests/test_eap_cert_verdict.c (#273) */
 void run_eapol_log_tests(void);
 void run_seqnum_track_tests(void);
 void run_assoc_track_tests(void);
@@ -514,6 +515,7 @@ int main(void) {
     run_eap_tls_reassemble_tests();
     run_x509_leaf_tests();
     run_eap_session_tests();
+    run_eap_cert_verdict_tests();
     run_eapol_log_tests();
     run_seqnum_track_tests();
     run_assoc_track_tests();

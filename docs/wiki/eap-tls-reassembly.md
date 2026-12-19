@@ -10,7 +10,7 @@ type: reference
 
 **Sources**: `src/eap_tls_reassemble.h`, `src/eap_tls_reassemble.c`, `tests/test_eap_tls_reassemble.c`, `tests/fuzz/fuzz_eap_tls_reassemble.c`, `src/eap_parse.{c,h}` (the existing single-packet TLS-handshake scan, `tls_scan_handshake()`; the `eap_parse()` call that already extracts a fragment's Flags octet and TLS bytes; and `tls_extract_leaf_cert()`), `tests/test_eap_track.c` (the leaf-extraction tests sit beside `tls_scan_handshake()`'s own), `src/eap_session.{c,h}`, `tests/test_eap_session.c`, `tests/fuzz/fuzz_eap_session.c`, issue #273, RFC 5216 §3.1 (EAP-TLS fragmentation), RFC 5281 §3.3.3 (EAP-TTLS, same octet), RFC 5246 §7.4.2 (TLS 1.2 Certificate message / `certificate_list` wire shape).
 
-**Last updated**: 2026-12-17 (#273 week 2: [[eap-baseline]], the `eap_baseline` store, exists now but is not yet read by anything this module produces), 2026-12-16 (#273 week 2: `src/eap_session.c`, the session assembler).
+**Last updated**: 2026-12-19 (#273 week 2/3: [[eap-cert-verdict]] now compares a decoded session against the `eap_baseline` store, as a standalone pure function — `eap_session.c` itself still calls into nothing), 2026-12-17 (#273 week 2: [[eap-baseline]], the `eap_baseline` store, exists now but is not yet read by anything this module produces), 2026-12-16 (#273 week 2: `src/eap_session.c`, the session assembler).
 
 ---
 
@@ -62,10 +62,12 @@ The table's own eviction is least-recently-**seen** (every call touches a pair's
 
 - **No certificate field parsing** in the reassembly or extraction modules themselves. Reading a leaf's fields is `src/x509_leaf.c` ([[x509-leaf-decode]]); assembling the full record is `src/eap_session.c`, above.
 - **`src/eap_session.c` is itself wired to nothing.** No `ALERT_TYPE_*`, no JSONL record, no call from `src/eapol_log.c` or `src/eap_track.c`. `tests/test_eap_session.c :: test_nothing_calls_the_module` enforces its own isolation the same way `tests/test_ssid_pattern.c` and `tests/test_probe_feature.c` do, and is removed by whichever slice wires *it* in (week 3: `eap_track.c` calling `eap_session_tls_fragment()` / `eap_session_identity()` from the capture path, plus the three cert alert rules). `tests/test_eap_tls_reassemble.c` and `tests/test_x509_leaf.c` no longer carry their own `test_nothing_calls_the_module` — `eap_session.c` is now a real caller of both, so a dir-wide absence check on their names would be checking something no longer true.
-- **The `eap_baseline` store ([[eap-baseline]]) exists now (schema v27)
-  but is not yet compared against anything this module produces** — no
-  rule reads a baseline, and `src/eap_session.c` does not call into
-  `src/db.c` at all. That comparison is the `EAP_CERT_*` rules, #273's
+- **The `eap_baseline` store ([[eap-baseline]], schema v27) is now
+  compared against a decoded session** — [[eap-cert-verdict]]'s
+  `eap_cert_check()` — **but only as a standalone, pure function.**
+  `src/eap_session.c` itself still does not call into `src/db.c`; the
+  comparison lives in its own module, read by nothing yet. The three
+  `EAP_CERT_*` rules that add severity and fire the result are #273's
   next slice.
 - **No decryption.** A flight is the clear-text handshake only (ServerHello, Certificate, etc.); nothing past that point is attempted (`MISSION.md` §2).
 - **No `sensor_health` eviction counter** on either table. `eap_tls_reasm_t.evictions` and `eap_session_tab_t.evictions` are each the module's own field, the same pattern `src/probe_feature.c` uses while wired to nothing. They fold into `sh_evict_t` the day something actually calls into this chain from the capture path.
@@ -76,4 +78,5 @@ The table's own eviction is least-recently-**seen** (every call touches a pair's
 - [[enterprise-rogue]]
 - [[x509-leaf-decode]]
 - [[eap-baseline]]
+- [[eap-cert-verdict]]
 - [[contract]]

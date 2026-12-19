@@ -442,7 +442,7 @@ PCAP_CORE_SRCS      = src/capture/probe.c src/capture/bt_monitor.c \
 # so it goes wherever SQLite goes. query.h stubs to no-ops without it, and
 # every caller already tolerates a NULL handle — the additive contract
 # means the no-SQLite build simply never has research context.
-SQLITE_CORE_SRCS    = src/db.c research/query.c
+SQLITE_CORE_SRCS    = src/db.c research/query.c src/eap_cert_verdict.c
 
 CORE_SRCS_ALL = $(CORE_COMMON_SRCS) $(LINUX_PLATFORM_SRCS) $(LINUX_WIFI_SRCS) \
                 $(PCAP_CORE_SRCS) $(SQLITE_CORE_SRCS)

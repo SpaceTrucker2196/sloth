@@ -1,0 +1,117 @@
+---
+name: eap-cert-verdict
+description: The pure comparison between a decoded EAP-TLS session (src/eap_session.c) and the operator's per-SSID baseline (eap_baseline) that the EAP_CERT_CN_MISMATCH and EAP_CERT_SELF_SIGNED rules still need (#273 week 2/3) — fail-closed semantics, what it does not decide, and what is still unbuilt
+type: reference
+---
+
+# EAP certificate verdict (session vs. baseline)
+
+**Summary**: `eap_cert_check()` (`src/eap_cert_verdict.c`) compares one
+decoded `sloth_eap_session_t` ([[eap-tls-reassembly]]) against the
+operator's [[eap-baseline]] row for the session's SSID, and reports two
+independent booleans: `cn_mismatch` (neither the subject CN nor any SAN
+dNSName the session's leaf carries matched the baseline, and the
+session's BSSID is not on the SSID's allow-list) and `self_signed` (the
+leaf is self-signed and a baseline exists for the SSID at all). It is
+pure comparison logic — no severity, no confidence, no corroboration
+with `EVIL_TWIN`/`KARMA_AP`, no `fire()` — kept as its own slice so the
+logic is mutation-tested before any alert plumbing touches it, the same
+reason `eap_session.c` and the `eap_baseline` store were each their own
+day's module. **It is itself called by nothing**: no rule, no switch, no
+JSONL record, no call from the capture path.
+
+**Sources**: `src/eap_cert_verdict.h`, `src/eap_cert_verdict.c`,
+`tests/test_eap_cert_verdict.c`, `src/eap_session.h`
+(`sloth_eap_session_t`, [[eap-tls-reassembly]]), `src/db.h`
+(`eap_baseline_t`, [[eap-baseline]]), issue #273 ("Detection design"
+table, rows for `EAP_CERT_CN_MISMATCH` and `EAP_CERT_SELF_SIGNED`).
+
+**Last updated**: 2026-12-19 (#273 week 2/3: first module to actually
+compare a session against a baseline).
+
+---
+
+## Why a separate module
+
+`eap_session.c` decodes what the AP presented; `eap_baseline` stores
+what the operator expects. Nothing joined the two before this: the
+`eap_tls-reassembly` wiki page's own note said the baseline "exists now
+but is not yet compared against anything" the session assembler
+produces. The three `EAP_CERT_*` rules the issue still names each need
+that comparison, plus severity, plus (for `EAP_CERT_CN_MISMATCH`)
+corroboration against an existing `EVIL_TWIN`/`KARMA_AP` on the same
+BSSID — a mix of concerns that is easier to get right, and to mutation-
+test, split apart. This module is only the comparison.
+
+## The two verdicts
+
+### `cn_mismatch`
+
+Fires when **all** of these hold:
+
+- the session has a decoded certificate (`sess->have_cert`);
+- the baseline names something to compare against — a `subject_cn` or
+  at least one `san_dns[]` entry. A baseline row that sets neither (an
+  operator who configured only an `identity_policy` or an allow-list)
+  leaves `cn_mismatch` at 0 rather than treating "nothing recorded" as
+  "everything differs" — fail-closed in the direction of not alerting
+  on missing operator input, same stance [[eap-baseline]] takes for an
+  unset field;
+- neither the session's `subject_cn` nor any of its `san_dns[]` entries
+  matches the baseline's `subject_cn` or `san_dns[]` (a SAN-only match is
+  enough — the issue's own negative-acceptance test names "same Subject
+  CN, same issuer" as what lets a legitimate cert rotation pass even
+  though the leaf SHA changed, so the gate is the human-readable identity
+  fields, not the SHA list);
+- the session's BSSID is not on the baseline's `bssid_allow[]`.
+
+The baseline's `certs[]` (expected leaf SHA-256, kept for rotation
+history) is **not** read by this comparison — it is the baseline
+store's own audit trail, not this module's gate. See
+[[eap-baseline]] for why the SHA list and the CN/SAN fields serve
+different jobs.
+
+### `self_signed`
+
+Fires when the session's leaf is self-signed (`sess->self_signed`,
+[[x509-leaf-decode]]'s byte-for-byte issuer/subject check) and a
+baseline row exists for the SSID at all — the baseline's own fields are
+not consulted for this verdict, matching the issue's condition exactly
+("Leaf cert is self-signed ... and SSID baseline exists").
+
+## Fail-closed, both ways
+
+No baseline for the SSID (`baseline == NULL`, no row learned yet) or no
+cert decoded yet for the session (`sess->have_cert == 0`) leaves **both**
+outputs at 0. This is "no finding possible," not "no finding" — the
+caller (a future rule) is expected to know the difference between "this
+BSSID is clean" and "this BSSID has not been checked yet," the same
+distinction [[coverage-assessment]] draws for every rule.
+
+## What is deliberately not here
+
+- **No severity, confidence or corroboration.** `CRIT`/`WARN`, the
+  confidence-80-vs-95 split against an existing `EVIL_TWIN`/`KARMA_AP`,
+  and withdrawing `PEAP_NO_SERVER_CERT` for the same session once a
+  cert *was* seen are all the rule file's job, not this module's.
+- **No `EAP_CERT_DEFAULT`.** The known-default-certificate-string match
+  (`hostapd-wpe`/`eaphammer`/FreeRADIUS bootstrap defaults) is a
+  different, baseline-free comparison against a cited table and needs
+  its own research pass before it ships (#73's citation discipline) —
+  not built here, and not this module's job even once it exists.
+- **No `fire()`, no JSONL, no capture-path call.** `tests/test_eap_cert_verdict.c
+  :: test_nothing_calls_the_module` enforces the first; `eap_session.c`
+  and `eap_track.c` still are not wired into the live capture path
+  either (see [[eap-tls-reassembly]]), so there is nothing live for a
+  rule to read yet even once one exists.
+- **The `certs[]` SHA list stays unread here**, by design — see above.
+
+## Related pages
+
+- [[eap-tls-reassembly]] — produces the `sloth_eap_session_t` this
+  module reads.
+- [[eap-baseline]] — produces the `eap_baseline_t` this module reads.
+- [[attack-hardware-fingerprints]] — names the original gap (#151's
+  deferral) that issue #273 as a whole closes.
+- [[enterprise-rogue]] — the alert-level narrative this comparison will
+  eventually back.
