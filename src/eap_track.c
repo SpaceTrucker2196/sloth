@@ -1,6 +1,7 @@
 #include "eap_track.h"
 #include "eap_parse.h"
 #include "sensor_health.h"
+#include "sloth_clock.h"
 #include "stab.h"
 #include <stdio.h>
 #include <string.h>
@@ -51,6 +52,12 @@ typedef struct {
 } eap_session_t;
 
 static eap_session_t g_sess[EAP_SESSIONS_MAX];
+
+/* #273 week 3: the (station, bssid) outer-identity / server-certificate
+ * assembler, fed from the same frames as g_sess above. Zero-initialised
+ * by BSS, same as g_sess and g_tab; eap_track_clear() re-zeroes it
+ * through eap_session_init() for tests. */
+static eap_session_tab_t g_eap_sessions;
 
 /* Caller holds g_mu. */
 static eap_session_t *session_for(const uint8_t *bssid, const uint8_t *sta,
@@ -129,6 +136,22 @@ void eap_track_observe(const uint8_t *bssid, const uint8_t *sta,
             tls_scan_handshake(info.tls, info.tls_len, &sh, &cert);
             if (sh)   ss->server_hello = 1;
             if (cert) ss->certificate  = 1;
+            /* #273: feed the same AP-sourced fragment to the session
+             * assembler, which reassembles across fragments instead of
+             * scanning one at a time — the flight a continuation
+             * fragment belongs to, tls_scan_handshake() above cannot
+             * see at all. Only from_ap, same reason as above: the
+             * client's own fragments are a different flight under the
+             * same key and must not be spliced into the AP's. Not
+             * fed: a bare EAP_TLS_FLAG_START frame with no TLS bytes
+             * (tls_len == 0) never reaches eap_tls_reasm_feed()'s own
+             * start-of-flight reset, so a session that abandons a
+             * flight mid-fragment and restarts without ever sending a
+             * fresh Start carrying data keeps the old partial bytes —
+             * a known, unfixed gap, not exercised by a test. */
+            eap_session_tls_fragment(&g_eap_sessions, sta, bssid,
+                                     info.tls_flags, info.tls, info.tls_len,
+                                     (uint64_t)sloth_mono_ms(), now);
         }
     }
 
@@ -146,6 +169,10 @@ void eap_track_observe(const uint8_t *bssid, const uint8_t *sta,
             r->identity_leaks++;
             snprintf(r->last_identity, sizeof(r->last_identity), "%s", id);
         }
+        /* #273: record the raw identity regardless of anon — the
+         * session assembler does its own anonymous/@realm
+         * classification (same rule as above) to set outer_leak. */
+        if (sta) eap_session_identity(&g_eap_sessions, sta, bssid, id, now);
     }
     pthread_mutex_unlock(&g_mu);
 }
@@ -162,5 +189,17 @@ void eap_track_clear(void) {
     pthread_mutex_lock(&g_mu);
     stab_clear(&g_tab);
     memset(g_sess, 0, sizeof(g_sess));
+    eap_session_init(&g_eap_sessions);
     pthread_mutex_unlock(&g_mu);
+}
+
+int eap_track_eap_session(const uint8_t *bssid, const uint8_t *sta,
+                          sloth_eap_session_t *out) {
+    if (!bssid || !sta || !out) return 0;
+    pthread_mutex_lock(&g_mu);
+    const sloth_eap_session_t *s = eap_session_find(&g_eap_sessions, sta, bssid);
+    int found = s != NULL;
+    if (found) memcpy(out, s, sizeof(*out));
+    pthread_mutex_unlock(&g_mu);
+    return found;
 }

@@ -2,6 +2,7 @@
 #define EAP_TRACK_H
 
 #include "sloth.h"
+#include "eap_session.h"
 
 /* Per-BSSID accumulation of observed 802.1X EAP methods (issue #31),
  * feeding the ROGUE_RADIUS alert. Thread-safe: eap_track_observe runs on
@@ -28,5 +29,15 @@ void eap_track_snapshot(sloth_state_t *s);
 
 /* Erase all tracked state (tests). */
 void eap_track_clear(void);
+
+/* The #273 session record for (bssid, sta) — the outer identity and
+ * any decoded server certificate eap_track_observe() has fed into
+ * src/eap_session.h's assembler for this pair — copied into *out.
+ * Returns 1 and fills *out if a row is held, 0 (out untouched)
+ * otherwise. Thread-safe, same lock as the rest of this module; the
+ * future EAP_CERT_* rules and --preflight --learn-eap read a session
+ * through this, never the table directly. */
+int eap_track_eap_session(const uint8_t *bssid, const uint8_t *sta,
+                          sloth_eap_session_t *out);
 
 #endif /* EAP_TRACK_H */

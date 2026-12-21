@@ -26,8 +26,10 @@ JSONL record, no call from the capture path.
 (`eap_baseline_t`, [[eap-baseline]]), issue #273 ("Detection design"
 table, rows for `EAP_CERT_CN_MISMATCH` and `EAP_CERT_SELF_SIGNED`).
 
-**Last updated**: 2026-12-19 (#273 week 2/3: first module to actually
-compare a session against a baseline).
+**Last updated**: 2026-12-21 (#273 week 3: corrected — `eap_track.c` is
+now wired into the capture path, see [[eap-tls-reassembly]]; this
+module itself is still called by nothing), 2026-12-19 (#273 week 2/3:
+first module to actually compare a session against a baseline).
 
 ---
 
@@ -99,11 +101,13 @@ distinction [[coverage-assessment]] draws for every rule.
   different, baseline-free comparison against a cited table and needs
   its own research pass before it ships (#73's citation discipline) —
   not built here, and not this module's job even once it exists.
-- **No `fire()`, no JSONL, no capture-path call.** `tests/test_eap_cert_verdict.c
-  :: test_nothing_calls_the_module` enforces the first; `eap_session.c`
-  and `eap_track.c` still are not wired into the live capture path
-  either (see [[eap-tls-reassembly]]), so there is nothing live for a
-  rule to read yet even once one exists.
+- **No `fire()`, no JSONL, no call into this module from the capture
+  path.** `tests/test_eap_cert_verdict.c :: test_nothing_calls_the_module`
+  enforces it. `eap_track.c` itself *is* now wired into the capture
+  path (#273 week 3: `eap_session_identity()` / `eap_session_tls_fragment()`
+  from `eap_track_observe()`, see [[eap-tls-reassembly]]) and holds
+  real per-`(station, bssid)` sessions, but nothing yet calls
+  `eap_cert_check()` against one of them — a rule has to exist first.
 - **The `certs[]` SHA list stays unread here**, by design — see above.
 
 ## Related pages

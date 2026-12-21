@@ -1,4 +1,3 @@
-#include <dirent.h>
 #include <stdio.h>
 #include <string.h>
 #include "runner.h"
@@ -363,45 +362,6 @@ static void test_module_performs_no_output(void) {
         ASSERT_EQ(file_names(src, no[i]), 0);
 }
 
-static int dir_hits(const char *d, int *own) {
-    DIR *dir = opendir(d);
-    struct dirent *de;
-    int hits = 0;
-    if (!dir) { hits = 1; return hits; }
-    while ((de = readdir(dir)) != NULL) {
-        char path[512];
-        size_t n = strlen(de->d_name);
-        if (n < 3 || (strcmp(de->d_name + n - 2, ".c") &&
-                      strcmp(de->d_name + n - 2, ".h"))) continue;
-        snprintf(path, sizeof(path), "%s/%s", d, de->d_name);
-        if (strncmp(de->d_name, "eap_session.", 12) == 0) {
-            ++*own; continue;
-        }
-        /* The bare prefix "eap_session_" also matches src/eap_track.c's
-         * pre-existing, unrelated eap_session_t (a CVE-2023-52160
-         * tracking struct that predates this module by years), so the
-         * four actual call sites are matched by name instead. */
-        hits += file_names(path, "eap_session_init(")        ||
-                file_names(path, "eap_session_identity(")    ||
-                file_names(path, "eap_session_tls_fragment(") ||
-                file_names(path, "eap_session_find(");
-    }
-    closedir(dir);
-    return hits;
-}
-
-/* The slice that wires this module in (week 3: eap_track.c calling
- * eap_session_tls_fragment()/eap_session_identity() from the capture
- * path) removes this. */
-static void test_nothing_calls_the_module(void) {
-    static const char *const dirs[] = { "include", "src", "src/capture", "src/rf",
-                                        "src/platform", "src/alerts", "src/views" };
-    int own = 0;
-    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
-        ASSERT_EQ(dir_hits(dirs[i], &own), 0);
-    ASSERT_EQ(own, 2);
-}
-
 void run_eap_session_tests(void) {
     TEST_SUITE("eap_session: per-(station, bssid) EAP session record (#273)");
     RUN_TEST(test_real_identity_is_a_leak);
@@ -418,5 +378,4 @@ void run_eap_session_tests(void) {
     RUN_TEST(test_independent_pairs_do_not_cross_contaminate);
     RUN_TEST(test_table_evicts_least_recently_seen);
     RUN_TEST(test_module_performs_no_output);
-    RUN_TEST(test_nothing_calls_the_module);
 }

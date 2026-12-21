@@ -7,9 +7,13 @@
 #include "eap_tls_reassemble.h"
 #include "x509_leaf.h"
 
-/* Per-(station, bssid) EAP session record (#273 week 2). WIRED TO
- * NOTHING: no caller in the capture path, no alert, no JSONL, no
- * schema; neither daemon links a symbol of it.
+/* Per-(station, bssid) EAP session record (#273 week 2). Fed from the
+ * capture path since week 3: src/eap_track.c :: eap_track_observe()
+ * calls eap_session_identity() on every EAP-Response/Identity and
+ * eap_session_tls_fragment() on every AP-sourced TLS-based fragment,
+ * and src/eap_track.c :: eap_track_eap_session() is the read side. No
+ * alert, no JSONL and no schema read this yet — those, and
+ * `--preflight --learn-eap`, remain #273 week 2/3.
  *
  * This is the assembler the issue's design calls `sloth_eap_session_t`
  * for. It is the first thing that actually calls the two week-1/2

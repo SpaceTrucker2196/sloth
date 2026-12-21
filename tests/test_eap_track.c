@@ -459,6 +459,203 @@ static void test_bssid_table_full_evicts_oldest_and_tallies(void) {
     eap_track_clear();
 }
 
+/* ── #273 week 3: capture-path wiring into eap_session_t ──────────
+ *
+ * Minimal DER certificate builder, duplicated from
+ * tests/test_eap_session.c / tests/test_x509_leaf.c rather than
+ * shared — same call as the WSC device-password constants in
+ * eap_parse.h. tls_cert_record() above already chains an arbitrary
+ * byte string as the leaf entry, so a real cert built here drops
+ * straight into it. */
+
+static const uint8_t OID_CN_ET[3] = { 0x55, 0x04, 0x03 };
+
+static size_t et_enc_len(size_t n, uint8_t *out) {
+    if (n < 0x80) { out[0] = (uint8_t)n; return 1; }
+    uint8_t tmp[8]; int k = 0;
+    size_t v = n;
+    while (v) { tmp[k++] = (uint8_t)(v & 0xFF); v >>= 8; }
+    out[0] = (uint8_t)(0x80 | k);
+    for (int i = 0; i < k; i++) out[1 + i] = tmp[k - 1 - i];
+    return (size_t)(1 + k);
+}
+
+static size_t et_put_tlv(uint8_t *buf, size_t pos, uint8_t tag,
+                         const uint8_t *content, size_t content_len) {
+    uint8_t lb[9];
+    size_t ll = et_enc_len(content_len, lb);
+    buf[pos++] = tag;
+    memcpy(buf + pos, lb, ll); pos += ll;
+    if (content_len) memcpy(buf + pos, content, content_len);
+    return pos + content_len;
+}
+
+static size_t et_build_name(uint8_t *out, const char *cn) {
+    uint8_t atv_inner[256];
+    size_t ap = et_put_tlv(atv_inner, 0, 0x06, OID_CN_ET, 3);
+    ap = et_put_tlv(atv_inner, ap, 0x13, (const uint8_t *)cn, strlen(cn));
+    uint8_t atv[256]; size_t at = et_put_tlv(atv, 0, 0x30, atv_inner, ap);
+    uint8_t rdn[256]; size_t rt = et_put_tlv(rdn, 0, 0x31, atv, at);
+    return et_put_tlv(out, 0, 0x30, rdn, rt);
+}
+
+/* Certificate { TBSCertificate { serial, sigalg, issuer, validity,
+ * subject, spki } } — the minimum x509_leaf_parse() accepts. */
+static size_t et_build_cert(const char *issuer_cn, const char *subject_cn,
+                            uint8_t *out) {
+    uint8_t tbs[2048]; size_t p = 0;
+    static const uint8_t serial[] = { 0x2a };
+    p = et_put_tlv(tbs, p, 0x02, serial, sizeof serial);
+    p = et_put_tlv(tbs, p, 0x30, NULL, 0);   /* signature AlgId, empty */
+
+    uint8_t issuer[256];
+    size_t issuer_len = et_build_name(issuer, issuer_cn);
+    memcpy(tbs + p, issuer, issuer_len); p += issuer_len;
+
+    static const uint8_t nb[] = "261213000000Z";
+    static const uint8_t na[] = "271213000000Z";
+    uint8_t vinner[64];
+    size_t vp = et_put_tlv(vinner, 0, 0x17, nb, sizeof(nb) - 1);
+    vp = et_put_tlv(vinner, vp, 0x17, na, sizeof(na) - 1);
+    uint8_t validity[80]; size_t vlen = et_put_tlv(validity, 0, 0x30, vinner, vp);
+    memcpy(tbs + p, validity, vlen); p += vlen;
+
+    uint8_t subject[256];
+    size_t subject_len = et_build_name(subject, subject_cn);
+    memcpy(tbs + p, subject, subject_len); p += subject_len;
+
+    p = et_put_tlv(tbs, p, 0x30, NULL, 0);   /* SPKI placeholder */
+
+    uint8_t tbs_wrapped[2200];
+    size_t twlen = et_put_tlv(tbs_wrapped, 0, 0x30, tbs, p);
+    return et_put_tlv(out, 0, 0x30, tbs_wrapped, twlen);
+}
+
+/* tls_req() above hardcodes the Flags octet to 0; this variant takes
+ * one, to drive EAP_TLS_FLAG_MORE across two calls. */
+static int tls_req_frag(uint8_t *f, int type, uint8_t flags,
+                        const uint8_t *tls, int tls_len) {
+    f[0] = 0x01; f[1] = 0x03;
+    f[2] = 0x00; f[3] = (uint8_t)(6 + tls_len);
+    f[4] = (uint8_t)type;
+    f[5] = flags;
+    if (tls_len > 0) memcpy(f + 6, tls, (size_t)tls_len);
+    return 6 + tls_len;
+}
+
+static void test_real_identity_reaches_eap_session(void) {
+    eap_track_clear();
+    uint8_t f[80];
+    eap_track_observe(BSSID, STA, 1, f, resp_id(f, "alice@corp.example"), 1000);
+
+    sloth_eap_session_t es;
+    ASSERT_EQ(eap_track_eap_session(BSSID, STA, &es), 1);
+    ASSERT_EQ(es.outer_set, 1);
+    ASSERT_EQ(es.outer_leak, 1);
+    ASSERT_STR(es.outer_identity, "alice@corp.example");
+}
+
+static void test_anonymous_identity_reaches_eap_session_as_not_leaked(void) {
+    eap_track_clear();
+    uint8_t f[80];
+    eap_track_observe(BSSID, STA, 1, f, resp_id(f, "anonymous@corp.example"), 1000);
+
+    sloth_eap_session_t es;
+    ASSERT_EQ(eap_track_eap_session(BSSID, STA, &es), 1);
+    ASSERT_EQ(es.outer_set, 1);
+    ASSERT_EQ(es.outer_leak, 0);
+}
+
+static void test_no_sta_skips_eap_session_identity(void) {
+    eap_track_clear();
+    uint8_t f[80];
+    eap_track_observe(BSSID, NULL, 1, f, resp_id(f, "alice@corp.example"), 1000);
+
+    sloth_eap_session_t es;
+    ASSERT_EQ(eap_track_eap_session(BSSID, STA, &es), 0);
+}
+
+static void test_no_row_for_a_never_seen_pair(void) {
+    eap_track_clear();
+    sloth_eap_session_t es;
+    ASSERT_EQ(eap_track_eap_session(BSSID, STA, &es), 0);
+}
+
+static void test_ap_certificate_reaches_eap_session(void) {
+    eap_track_clear();
+    uint8_t cert[512];
+    size_t clen = et_build_cert("Test Root CA", "radius.example", cert);
+    const uint8_t *certs[1] = { cert };
+    int lens[1] = { (int)clen };
+    uint8_t rec[600];
+    int rn = tls_cert_record(rec, 0, certs, lens, 1);
+    uint8_t f[700];
+    int n = tls_req(f, EAP_TYPE_PEAP, rec, rn);
+    eap_track_observe(BSSID, STA, 1, f, n, 1000);
+
+    sloth_eap_session_t es;
+    ASSERT_EQ(eap_track_eap_session(BSSID, STA, &es), 1);
+    ASSERT_EQ(es.have_cert, 1);
+    ASSERT_EQ(es.has_subject_cn, 1);
+    ASSERT_STR(es.subject_cn, "radius.example");
+    ASSERT_EQ(es.has_issuer_cn, 1);
+    ASSERT_STR(es.issuer_cn, "Test Root CA");
+}
+
+/* The whole point of #273 week 1's reassembler: a cert chain split
+ * across two EAP-TLS fragments was invisible to tls_scan_handshake()
+ * alone (it refuses a continuation fragment by design), but the
+ * session assembler holds the bytes across both calls. */
+static void test_fragmented_ap_certificate_reaches_eap_session(void) {
+    eap_track_clear();
+    uint8_t cert[512];
+    size_t clen = et_build_cert("Test Root CA", "radius.example", cert);
+    const uint8_t *certs[1] = { cert };
+    int lens[1] = { (int)clen };
+    uint8_t rec[600];
+    int rn = tls_cert_record(rec, 0, certs, lens, 1);
+    int split = rn / 2;
+
+    uint8_t f1[700];
+    int n1 = tls_req_frag(f1, EAP_TYPE_PEAP, EAP_TLS_FLAG_MORE, rec, split);
+    eap_track_observe(BSSID, STA, 1, f1, n1, 1000);
+
+    sloth_eap_session_t es;
+    ASSERT_EQ(eap_track_eap_session(BSSID, STA, &es), 1);
+    ASSERT_EQ(es.have_cert, 0);   /* flight still in progress */
+
+    uint8_t f2[700];
+    int n2 = tls_req_frag(f2, EAP_TYPE_PEAP, 0, rec + split, rn - split);
+    eap_track_observe(BSSID, STA, 1, f2, n2, 1001);
+
+    ASSERT_EQ(eap_track_eap_session(BSSID, STA, &es), 1);
+    ASSERT_EQ(es.have_cert, 1);
+    ASSERT_STR(es.subject_cn, "radius.example");
+}
+
+/* A Certificate travelling STA->AP is the client authenticating, same
+ * reason the CVE-2023-52160 tracking above excludes it — it must not
+ * reach the session's cert fields either. */
+static void test_client_certificate_bytes_do_not_reach_eap_session(void) {
+    eap_track_clear();
+    uint8_t f[80];
+    eap_track_observe(BSSID, STA, 1, f, resp_id(f, "alice@corp.example"), 1000);
+
+    uint8_t cert[512];
+    size_t clen = et_build_cert("Test Root CA", "radius.example", cert);
+    const uint8_t *certs[1] = { cert };
+    int lens[1] = { (int)clen };
+    uint8_t rec[600];
+    int rn = tls_cert_record(rec, 0, certs, lens, 1);
+    uint8_t f2[700];
+    int n = tls_req(f2, EAP_TYPE_PEAP, rec, rn);
+    eap_track_observe(BSSID, STA, /* from_ap */ 0, f2, n, 1001);
+
+    sloth_eap_session_t es;
+    ASSERT_EQ(eap_track_eap_session(BSSID, STA, &es), 1);
+    ASSERT_EQ(es.have_cert, 0);
+}
+
 void run_eap_track_tests(void) {
     TEST_SUITE("EAP method tracking (#31)");
     RUN_TEST(test_weak_method_recorded);
@@ -488,4 +685,12 @@ void run_eap_track_tests(void) {
     RUN_TEST(test_leaf_cert_list_longer_than_message_returns_0);
     RUN_TEST(test_leaf_cert_entry_longer_than_list_returns_0);
     RUN_TEST(test_leaf_cert_non_tls_data_returns_0);
+    TEST_SUITE("Capture-path wiring into eap_session_t (#273 week 3)");
+    RUN_TEST(test_real_identity_reaches_eap_session);
+    RUN_TEST(test_anonymous_identity_reaches_eap_session_as_not_leaked);
+    RUN_TEST(test_no_sta_skips_eap_session_identity);
+    RUN_TEST(test_no_row_for_a_never_seen_pair);
+    RUN_TEST(test_ap_certificate_reaches_eap_session);
+    RUN_TEST(test_fragmented_ap_certificate_reaches_eap_session);
+    RUN_TEST(test_client_certificate_bytes_do_not_reach_eap_session);
 }
