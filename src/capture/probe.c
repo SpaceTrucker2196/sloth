@@ -36,6 +36,7 @@
 #include "fragattack.h"
 #include "pm_forge.h"
 #include "queue_evict.h"
+#include "iso_port_steal.h"
 #include "seqnum_track.h"
 #include "assoc_track.h"
 #include "auth_track.h"
@@ -706,6 +707,10 @@ static void on_radio_frame(int radio, const struct pcap_pkthdr *hdr,
          * change already opened a window for, so the common case —
          * every data frame on the air — costs one direction test. */
         queue_evict_observe_downlink_frame(&fr, fts, (long)fv.ts_usec);
+        /* Client-isolation port stealing (#277): a ToDS frame to a
+         * second, related BSSID inside the overlap window of the last
+         * one this STA sent. */
+        iso_observe_frame(&fr, channel, fts, (long)fv.ts_usec, signal);
         return;
     }
     if (type != 0) return;  /* management frames only beyond this point */

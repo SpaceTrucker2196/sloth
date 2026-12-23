@@ -70,6 +70,7 @@
 #include "onvif_discovery.h"
 #include "ownership.h"
 #include "pm_forge.h"
+#include "iso_port_steal.h"
 #include "probe_pnl.h"
 #include "probe_hist.h"
 #include "probe_latency.h"

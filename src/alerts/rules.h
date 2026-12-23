@@ -165,6 +165,7 @@ void rule_unknown_device(const sloth_state_t *s, time_t now);
 void rule_rf_degraded(const sloth_state_t *s, time_t now);
 void rule_pm_forge(const sloth_state_t *s, time_t now);
 void rule_queue_evict(const sloth_state_t *s, time_t now);
+void rule_iso_port_steal(const sloth_state_t *s, time_t now);
 void rule_mgmt_fuzz(const sloth_state_t *s, time_t now);
 
 /* src/alerts/rules_twin.c */

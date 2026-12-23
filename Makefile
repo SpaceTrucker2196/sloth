@@ -182,6 +182,7 @@ CORE_BASE_SRCS = \
        src/wps_track.c       \
        src/pm_forge.c        \
        src/queue_evict.c     \
+       src/iso_port_steal.c  \
        src/wifi_merge.c      \
        src/twins.c           \
        src/views/twins.c     \

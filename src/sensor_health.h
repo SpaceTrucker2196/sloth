@@ -157,6 +157,7 @@ typedef enum {
      * (MAC, SSID, bucket) key refused, drop-on-full like DEVICE, its
      * probe not counted. Appended. */
     SH_EVICT_PROBE_HIST,    /* src/probe_hist.c — a NEW (MAC, SSID, 10-minute bucket) key refused, its probe uncounted */
+    SH_EVICT_ISO_STA,       /* src/iso_port_steal.c — least-recently-seen station row dropped (#277) */
     SH_EVICT_KIND_COUNT
 } sh_evict_t;
 

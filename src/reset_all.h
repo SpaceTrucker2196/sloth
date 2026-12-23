@@ -77,6 +77,7 @@
     X(icmp_log_clear) \
     X(inventory_clear) \
     X(ip_index_clear) \
+    X(iso_sta_clear) \
     X(jsonl_dedup_reset) \
     X(jsonl_lures_reset) \
     X(jsonl_aprs_reset) \

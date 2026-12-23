@@ -415,3 +415,8 @@ X(SSID_WATCH, "") /* owner-defined watch, not adversary technique (#264) */
  * exemption form): no adversary, so no ATT&CK ID and no source to cite.
  * Raised by whichever daemon has --gps. Its detail has no position. */
 X(SENSOR_RELOCATED, "") /* own operational state (first exemption form) */
+/* #277, AirSnitch (NDSS 2026) section V-B / MacStealer CVE-2022-47522:
+ * one non-AP MAC sends ToDS data to a second, related BSSID (one
+ * physical AP or ESS) inside the overlap window of the last BSSID it
+ * sent to — the client-isolation port-stealing primitive. research/papers/airsnitch-ndss2026.md. */
+X(ISO_PORT_STEAL, "T1557") /* AiTM — client-isolation port stealing */

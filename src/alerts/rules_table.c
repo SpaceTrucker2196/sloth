@@ -68,6 +68,7 @@ static const alert_rule_t wifi_rules[] = {
     R(rule_wps_pixie_likely_success),
     R(rule_pm_forge),
     R(rule_queue_evict),
+    R(rule_iso_port_steal),
     R(rule_mle_invalid_link_id),
     R(rule_mle_common_info_len_bad),
     R(rule_mle_subelem_overrun),

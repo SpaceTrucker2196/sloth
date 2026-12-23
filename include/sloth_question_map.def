@@ -128,6 +128,7 @@ X(DHCP_OPT121_VPN_DECLOAK,          QM(Q1),           "")
 X(NR_POISON,                        QM(Q1),           "")
 X(SSID_WATCH,                       0,                "the owner's own watch for a network name: its question is the owner's, not a default one")
 X(SENSOR_RELOCATED,                 0,                "the sensor's own move between sessions: a new site epoch, not a finding about the site")
+X(ISO_PORT_STEAL,                   QM(Q1),           "")
 #undef Q_LAN_HOST
 #undef Q_LAN_SVC
 #undef Q_HYGIENE

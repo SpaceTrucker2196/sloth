@@ -320,6 +320,7 @@ void run_wps_pixie_tests(void);
 void run_pm_forge_tests(void);
 void run_evidence_cite_tests(void);
 void run_queue_evict_tests(void);
+void run_iso_port_steal_tests(void);
 void run_wifi_merge_tests(void);
 void run_df_tests(void);
 void run_mon_radios_tests(void);
@@ -570,6 +571,7 @@ int main(void) {
     run_pm_forge_tests();
     run_evidence_cite_tests();
     run_queue_evict_tests();
+    run_iso_port_steal_tests();
     run_wifi_merge_tests();
     run_df_tests();
     run_mon_radios_tests();

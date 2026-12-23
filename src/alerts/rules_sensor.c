@@ -395,7 +395,7 @@ static unsigned evict_scope(sh_evict_t k, unsigned *frames) {
         *frames = COV_F_EAPOL; return dot11;
     case SH_EVICT_DEAUTH_OBS: case SH_EVICT_DEAUTH_VICTIM:
         *frames = COV_F_DEAUTH; return dot11;
-    case SH_EVICT_PM_FORGE: case SH_EVICT_QUEUE_EVICT:
+    case SH_EVICT_PM_FORGE: case SH_EVICT_QUEUE_EVICT: case SH_EVICT_ISO_STA:
     case SH_EVICT_FRAG_BSS: case SH_EVICT_FRAG_STA: case SH_EVICT_FRAG_SESSION:
     case SH_EVICT_FRAG_ASSOC: case SH_EVICT_FRAG_MPDU: case SH_EVICT_FRAG_AP_IDENT:
         *frames = COV_F_DATA; return dot11;

@@ -22,6 +22,7 @@
 #include "rf_quality.h"
 #include "pm_forge.h"
 #include "queue_evict.h"
+#include "iso_port_steal.h"
 #include "rules.h"
 #include "engine_internal.h"
 #include "wired_attach.h"
@@ -34,6 +35,8 @@ SLOTH_STATIC_ASSERT(PM_FORGE_EVIDENCE_IDS <= ALERT_EVIDENCE_IDS,
                     pm_forge_cites_within_the_alert);
 SLOTH_STATIC_ASSERT(QUEUE_EVICT_EVIDENCE_IDS <= ALERT_EVIDENCE_IDS,
                     queue_evict_cites_within_the_alert);
+SLOTH_STATIC_ASSERT(ISO_PORT_STEAL_EVIDENCE_IDS <= ALERT_EVIDENCE_IDS,
+                    iso_port_steal_cites_within_the_alert);
 
 /* #183 item 2: a rule with no roster exoneration still evaluates when
  * the MAC on one side of the finding turns out to be the sensor's own
@@ -1350,6 +1353,63 @@ void rule_queue_evict(const sloth_state_t *s, time_t now) {
                  TWIN_CLASS_UNKNOWN, WIRED_ATTACH_UNKNOWN, NULL,
                  q->release_ids, q->release_id_count,
                  "QUEUE_EVICT", detail, key, NULL, 0, now);
+    }
+}
+
+/* Client-isolation port stealing — AirSnitch, NDSS 2026 section V-B;
+ * MacStealer, CVE-2022-47522 (#277).
+ *
+ * iso_observe_frame() (capture thread) has already found the overlap:
+ * this station sent a ToDS data frame to one BSSID, then — inside
+ * ISO_OVERLAP_MS — to a second BSSID the first is related to (one
+ * physical AP or ESS, src/iso_port_steal.c's bssid_related()). One
+ * honest, half-duplex station associated to one AP at a time cannot do
+ * that; the ordinary alternative (a roam) is sequential, not
+ * overlapping, and does not produce this shape.
+ *
+ * WARN with no ownership match, the same discipline PM_FORGE uses and
+ * for the same reason: sloth has no key and no location fix, so it
+ * cannot tell which half is the attacker, only that the two claims
+ * overlap. CRIT only when the related BSSIDs are operator-designated. */
+#define ISO_PORT_STEAL_REPORT_SECS 900
+
+void rule_iso_port_steal(const sloth_state_t *s, time_t now) {
+    (void)s;
+    iso_sta_t tbl[MAX_ISO_STA];
+    int n = iso_sta_snapshot(tbl, MAX_ISO_STA);
+    for (int i = 0; i < n; i++) {
+        const iso_sta_t *e = &tbl[i];
+        if (e->overlap_count == 0) continue;
+        if (e->last_overlap_arrival <= 0 ||
+            now - e->last_overlap_arrival > ISO_PORT_STEAL_REPORT_SECS)
+            continue;
+
+        char sta[20], bssa[20], bssb[20];
+        mac_to_str(e->mac,            sta,  sizeof(sta));
+        mac_to_str(e->overlap_bssid_a, bssa, sizeof(bssa));
+        mac_to_str(e->overlap_bssid_b, bssb, sizeof(bssb));
+        int mine = ownership_is_my_bssid(e->overlap_bssid_a) ||
+                  ownership_is_my_bssid(e->overlap_bssid_b);
+        int self = ownership_is_self_mac(e->mac);
+
+        char key[ALERT_KEY_LEN], detail[ALERT_DETAIL_LEN];
+        snprintf(key, sizeof(key), "isoportsteal:%s", sta);
+        snprintf(detail, sizeof(detail),
+                 "%s sent data to %s (ch %d) and %s (ch %d) %d ms apart "
+                 "x%u - pattern consistent with client-isolation port "
+                 "stealing, AirSnitch NDSS 2026 S:V-B / CVE-2022-47522 "
+                 "MacStealer%s%s",
+                 sta, bssa, e->overlap_channel_a, bssb, e->overlap_channel_b,
+                 e->overlap_gap_ms, e->overlap_count,
+                 mine ? " - YOUR network" : "",
+                 self ? " - self (the sensor's own radio)" : "");
+
+        uint64_t ev[ISO_PORT_STEAL_EVIDENCE_IDS];
+        int ev_n = iso_port_steal_evidence(e, ev, ISO_PORT_STEAL_EVIDENCE_IDS);
+        alert_sev_t sev = mine ? ALERT_SEV_CRIT : ALERT_SEV_WARN;
+        if (self) sev = sev_demote_one(sev);
+        fire_ev(ALERT_TYPE_ISO_PORT_STEAL, sev,
+                ev, ev_n, "ISO_PORT_STEAL", detail, key, NULL, 0, now);
     }
 }
 
