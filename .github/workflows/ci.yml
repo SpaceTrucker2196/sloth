@@ -302,14 +302,16 @@ jobs:
       # are built, so the units install-service puts in place have their
       # binaries and verify can hold them. systemd: systemd-analyze and
       # systemd-sysusers (nothing starts it). util-linux's setpriv runs
-      # the modes as sloth.
+      # the modes as sloth. libcurl4-openssl-dev: sloth-comint-agent links
+      # libcurl, and sloth-comint's `make` builds it (#289).
       - name: Install dependencies
         if: steps.mesh.outputs.token == 'yes'
         run: |
           apt-get update
           apt-get install -y --no-install-recommends build-essential pkg-config git \
             ca-certificates curl python3 systemd util-linux \
-            libncurses-dev libpcap-dev libsqlite3-dev libsoapysdr-dev libsystemd-dev
+            libncurses-dev libpcap-dev libsqlite3-dev libsoapysdr-dev libsystemd-dev \
+            libcurl4-openssl-dev
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         if: steps.mesh.outputs.token == 'yes'

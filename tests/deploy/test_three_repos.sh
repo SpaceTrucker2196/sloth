@@ -126,7 +126,16 @@ print(json.dumps(v) if not isinstance(v, str) else v)' "$1"
 }
 
 # ── Build: sloth, its contract; sloth-mesh against it; sloth-comint ───
-mk() { d=$1; shift; make -C "$work/src/$d" -j"$jobs" "$@" > "$work/log/$d.$(echo "$*" | tr ' /=' '___').log" 2>&1; }
+# A step that fails prints the end of its log: in CI the work directory
+# goes away with the container, and the reason with it (#289).
+mk() {
+    d=$1; shift
+    l=$work/log/$d.$(echo "$*" | tr ' /=' '___').log
+    make -C "$work/src/$d" -j"$jobs" "$@" > "$l" 2>&1 && return 0
+    echo "  make $* in $d failed; the last 30 lines of its log:"
+    tail -n 30 "$l" | sed 's/^/  | /'
+    return 1
+}
 mkdir -p "$work/src" "$work/log"
 for pair in "sloth:$sloth_src" "mesh:$mesh_src" "comint:$comint_src"; do
     name=${pair%%:*} src=${pair#*:}
