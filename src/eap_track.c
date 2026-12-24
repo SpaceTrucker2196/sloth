@@ -203,3 +203,14 @@ int eap_track_eap_session(const uint8_t *bssid, const uint8_t *sta,
     pthread_mutex_unlock(&g_mu);
     return found;
 }
+
+int eap_track_sessions_snapshot(sloth_eap_session_t *out, int max) {
+    if (!out || max <= 0) return 0;
+    pthread_mutex_lock(&g_mu);
+    int n = 0;
+    for (int i = 0; i < EAP_SESSION_MAX && n < max; i++) {
+        if (g_eap_sessions.slot[i].in_use) out[n++] = g_eap_sessions.slot[i];
+    }
+    pthread_mutex_unlock(&g_mu);
+    return n;
+}

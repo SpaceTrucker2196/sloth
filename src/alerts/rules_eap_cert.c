@@ -1,0 +1,110 @@
+/* EAP_CERT_CN_MISMATCH -- issue #273 week 4, the "smallest real
+ * version" the issue's own plan recommends shipping first ("Cert-CN
+ * capture + operator baseline + one alert. The default-string table
+ * and self-signed flag can land in the follow-up PR without breaking
+ * the design"). EAP_CERT_SELF_SIGNED, EAP_CERT_DEFAULT, the JSONL
+ * record and `--preflight --learn-eap` are not built here; #273 stays
+ * open for them.
+ *
+ * The comparison itself (src/eap_cert_verdict.c, #273 week 2) and the
+ * decoded-session table it compares against (src/eap_track.c, fed
+ * from the capture path since week 3) both already exist and are
+ * already mutation-tested on their own terms. This file is the thin
+ * remaining layer: walk every live session with a decoded
+ * certificate, find its BSSID's SSID, read that SSID's operator
+ * baseline, and fire when eap_cert_check() says the cert does not
+ * match.
+ *
+ * Both the baseline store (src/db.h's eap_baseline_t) and the
+ * comparison (src/eap_cert_verdict.c, in SQLITE_CORE_SRCS) are
+ * SQLite-only -- db.h declares neither under WITH_SQLITE=0, with no
+ * stub, unlike db_akm_regressions()'s always-available no-op. This
+ * file is always compiled (CORE_BASE_SRCS, like every other rule
+ * file) and supplies that missing stub itself: the #else branch below
+ * is the rule's whole contribution under WITH_SQLITE=0 -- silent, same
+ * as rule_akm_regression already is when db_akm_regressions() hands
+ * it nothing, for the same reason (no store, nothing to compare). */
+#include "engine_internal.h"
+#include "sloth.h"
+#include "eap_track.h"
+
+#ifdef WITH_SQLITE
+#include "eap_cert_verdict.h"
+#include "db.h"
+#include <string.h>
+
+/* The SSID beaconed by `bssid`, or NULL if the sensor has not heard a
+ * beacon from it. A session with no matching beacon has no SSID to
+ * look a baseline up by -- correctly "no finding possible" (fail
+ * closed, same reading agents/AGENTS.md's fleet-sharing rule gives an
+ * unknown-provenance field), never "mismatch". */
+static const char *ssid_for_bssid(const sloth_state_t *s,
+                                  const uint8_t bssid[6]) {
+    for (int i = 0; i < s->beacon_count; i++) {
+        if (memcmp(s->beacon_aps[i].bssid, bssid, 6) == 0)
+            return s->beacon_aps[i].ssid;
+    }
+    return NULL;
+}
+
+/* Does this BSSID already carry an EVIL_TWIN taint or a KARMA_AP
+ * candidate row? Either is independent corroboration that the BSSID
+ * is a lure rather than a cert that merely drifted -- the issue's own
+ * confidence split (95 corroborated, 80 alone). */
+static int bssid_already_flagged(const sloth_state_t *s,
+                                  const uint8_t bssid[6]) {
+    if (evil_twin_bssid_is_tainted(bssid)) return 1;
+    for (int i = 0; i < s->karma_count && i < MAX_KARMA_APS; i++) {
+        if (memcmp(s->karma_aps[i].bssid, bssid, 6) == 0) return 1;
+    }
+    return 0;
+}
+
+void rule_eap_cert_cn_mismatch(const sloth_state_t *s, time_t now) {
+    sloth_eap_session_t sess[EAP_SESSION_MAX];
+    int n = eap_track_sessions_snapshot(sess, EAP_SESSION_MAX);
+
+    for (int i = 0; i < n; i++) {
+        const sloth_eap_session_t *sv = &sess[i];
+        if (!sv->have_cert) continue;
+
+        const char *ssid = ssid_for_bssid(s, sv->bssid);
+        if (!ssid || !ssid[0]) continue;
+
+        eap_baseline_t baseline;
+        char err[128];
+        if (db_eap_baseline_read(ssid, &baseline, err, sizeof(err)) != 1)
+            continue;   /* no baseline learned for this SSID: not checked */
+
+        eap_cert_check_t check;
+        eap_cert_check(sv, &baseline, &check);
+        if (!check.cn_mismatch) continue;
+
+        int corroborated = bssid_already_flagged(s, sv->bssid);
+
+        char bssid_s[20], sta_s[20];
+        fmt_bssid(bssid_s, sv->bssid);
+        mac_to_str(sv->station_mac, sta_s, sizeof(sta_s));
+
+        char key[ALERT_KEY_LEN];
+        char detail[ALERT_DETAIL_LEN];
+        snprintf(key, sizeof(key), "eapcertcn:%s", bssid_s);
+        snprintf(detail, sizeof(detail),
+                 "%.17s -> %.17s EAP-TLS server certificate for \"%.32s\" "
+                 "matches neither the SSID's baseline Subject CN nor any "
+                 "SAN entry, and the BSSID is not allow-listed%s",
+                 sta_s, bssid_s, ssid,
+                 corroborated
+                     ? " - BSSID already flagged EVIL_TWIN/KARMA_AP"
+                     : "");
+
+        fire_conf(ALERT_TYPE_EAP_CERT_CN_MISMATCH, ALERT_SEV_CRIT,
+                  corroborated ? 95 : 80,
+                  "EAP_CERT_CN_MISMATCH", detail, key, NULL, 0, now);
+    }
+}
+#else
+void rule_eap_cert_cn_mismatch(const sloth_state_t *s, time_t now) {
+    (void)s; (void)now;
+}
+#endif /* WITH_SQLITE */

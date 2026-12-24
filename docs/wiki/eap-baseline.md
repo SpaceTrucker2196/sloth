@@ -14,13 +14,16 @@ DNS names, an outer-identity policy, and an optional BSSID allow-list.
 It is **primary data** — set by the operator, not derived from
 anything a rule observed — the same role `sites` plays for a sensor's
 location. Schema v27, four tables (`eap_baseline` and its three
-children), outside every retention tier. **Wired to nothing outside
-tests**: no rule reads a baseline yet, no JSONL record, no CLI flag. A
-decoded session is now compared against it — [[eap-cert-verdict]]'s
-`eap_cert_check()` — but that comparison is itself a standalone module
-nothing calls yet. The three `EAP_CERT_*` alert rules that will fire on
-its result, the cert-sighting JSONL record and
-`sloth --preflight --learn-eap` are #273's next slices.
+children), outside every retention tier. **Since #273 week 4,
+`db_eap_baseline_read()` has a real caller**:
+`rule_eap_cert_cn_mismatch()` (`src/alerts/rules_eap_cert.c`) reads a
+baseline for every BSSID with a decoded certificate and compares it
+through [[eap-cert-verdict]]'s `eap_cert_check()`. `db_eap_baseline_write()`
+and `_delete()` are still only exercised by tests — no CLI flag writes
+a row yet. The cert-sighting JSONL record and
+`sloth --preflight --learn-eap` (which would populate a row from a
+supervised connection instead of by hand or by test) remain #273's
+next slices.
 
 **Sources**: `src/db.h` (`eap_baseline_t`, `EAP_BASELINE_MAX_*`,
 `eap_identity_policy_t`, the three function declarations and the
@@ -33,7 +36,7 @@ v27 migration tests), [[sqlite-schema]] § EAP baseline and § Schema,
 [[eap-tls-reassembly]] (the capture-side chain), [[eap-cert-verdict]]
 (the comparison against it), issue #273.
 
-**Last updated**: 2026-12-19 (#273 week 2/3: [[eap-cert-verdict]] now compares a decoded session against this store), 2026-12-17 (#273 week 2, first version).
+**Last updated**: 2026-12-24 (#273 week 4: `rule_eap_cert_cn_mismatch()` is a real caller of `db_eap_baseline_read()` — the store is no longer read by tests alone), 2026-12-19 (#273 week 2/3: [[eap-cert-verdict]] now compares a decoded session against this store), 2026-12-17 (#273 week 2, first version).
 
 ---
 
@@ -152,11 +155,12 @@ two-way mapping; an unreadable or absent column on read defaults to
 - **No comparison logic in this module.** [[eap-cert-verdict]] now does
   that comparison, as its own standalone function — nothing in
   `src/db.c` itself reads an `eap_session_t`. Severity, confidence and
-  firing the result are still the `EAP_CERT_*` rules' job, #273's next
-  slice.
+  firing the result are `src/alerts/rules_eap_cert.c`'s job — built for
+  `EAP_CERT_CN_MISMATCH`, #273 week 4; `EAP_CERT_SELF_SIGNED` is not.
 - **No `--preflight --learn-eap`.** The CLI path that would populate a
-  baseline from a supervised connection is also a later slice; today
-  the only callers are `tests/test_db.c` and, by hand, `sqlite3`.
+  baseline from a supervised connection is still unbuilt; today the
+  callers of `db_eap_baseline_write()` are `tests/test_db.c` and, by
+  hand, `sqlite3` — `rule_eap_cert_cn_mismatch()` only reads.
 - **No JSONL record.** A baseline is operator state, not a sighting;
   if a cert-sighting record is ever added (week 2/3's remaining item),
   it records what `eap_session.c` saw, and a baseline comparison result

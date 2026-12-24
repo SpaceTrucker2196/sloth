@@ -35,6 +35,7 @@
 #include "pm_forge.h"
 #include "queue_evict.h"
 #include "eap_parse.h"
+#include "eap_track.h"
 #include "ctrl_frames.h"
 #include "tune.h"
 #include "name_res_feed.h"
@@ -7352,8 +7353,10 @@ static void test_peap_nocert_fires(void) {
 
 static void test_peap_nocert_wording_softer_without_hello_miss(void) {
     /* A ServerHello was seen but no Certificate. Same finding, but a
-     * large cert chain can also cross an EAP fragment boundary sloth
-     * does not reassemble — so the detail must not overclaim. */
+     * large cert chain can also cross an EAP fragment boundary this
+     * rule's own single-packet scan does not reassemble (the session
+     * assembler that does, #273, is a different module's job) — so
+     * the detail must not overclaim. */
     alerts_clear(); ownership_clear();
     sloth_state_t s; seed_state(&s);
     add_nocert(&s, 0x02, 1, 0);
@@ -7399,6 +7402,292 @@ static void test_peap_nocert_rostered_client_is_crit(void) {
     ownership_clear();
 }
 
+
+/* ── EAP_CERT_CN_MISMATCH (#273 week 4) ────────────────────
+ *
+ * Builds a real EAP-TLS session through eap_track_observe() — never a
+ * shortcut struct assignment — the same raw-bytes convention
+ * tests/test_eap_track.c already uses for the sibling sessions, so
+ * these tests exercise the actual capture-path-to-rule chain, not a
+ * stand-in for it. The DER/TLS builders are duplicated rather than
+ * shared, per that file's own comment on the same convention. */
+
+#ifdef WITH_SQLITE
+
+static int ecn_tls_req(uint8_t *f, int type, const uint8_t *tls, int tls_len) {
+    f[0] = 0x01; f[1] = 0x03;
+    f[2] = 0x00; f[3] = (uint8_t)(6 + tls_len);
+    f[4] = (uint8_t)type;
+    f[5] = 0x00;
+    if (tls_len > 0) memcpy(f + 6, tls, (size_t)tls_len);
+    return 6 + tls_len;
+}
+
+static int ecn_tls_cert_record(uint8_t *b, const uint8_t *cert, int cert_len) {
+    int list_len     = 3 + cert_len;
+    int cert_hs_body = 3 + list_len;
+    int body         = 4 + cert_hs_body;
+    int o = 0;
+    b[o++] = 22; b[o++] = 0x03; b[o++] = 0x03;
+    b[o++] = (uint8_t)(body >> 8); b[o++] = (uint8_t)(body & 0xff);
+    b[o++] = 11;
+    b[o++] = (uint8_t)(cert_hs_body >> 16);
+    b[o++] = (uint8_t)(cert_hs_body >> 8);
+    b[o++] = (uint8_t)(cert_hs_body & 0xff);
+    b[o++] = (uint8_t)(list_len >> 16);
+    b[o++] = (uint8_t)(list_len >> 8);
+    b[o++] = (uint8_t)(list_len & 0xff);
+    b[o++] = (uint8_t)(cert_len >> 16);
+    b[o++] = (uint8_t)(cert_len >> 8);
+    b[o++] = (uint8_t)(cert_len & 0xff);
+    memcpy(b + o, cert, (size_t)cert_len);
+    o += cert_len;
+    return o;
+}
+
+static const uint8_t ECN_OID_CN[3] = { 0x55, 0x04, 0x03 };
+
+static size_t ecn_enc_len(size_t n, uint8_t *out) {
+    if (n < 0x80) { out[0] = (uint8_t)n; return 1; }
+    uint8_t tmp[8]; int k = 0; size_t v = n;
+    while (v) { tmp[k++] = (uint8_t)(v & 0xFF); v >>= 8; }
+    out[0] = (uint8_t)(0x80 | k);
+    for (int i = 0; i < k; i++) out[1 + i] = tmp[k - 1 - i];
+    return (size_t)(1 + k);
+}
+
+static size_t ecn_put_tlv(uint8_t *buf, size_t pos, uint8_t tag,
+                          const uint8_t *content, size_t content_len) {
+    uint8_t lb[9];
+    size_t ll = ecn_enc_len(content_len, lb);
+    buf[pos++] = tag;
+    memcpy(buf + pos, lb, ll); pos += ll;
+    if (content_len) memcpy(buf + pos, content, content_len);
+    return pos + content_len;
+}
+
+static size_t ecn_build_name(uint8_t *out, const char *cn) {
+    uint8_t atv_inner[256];
+    size_t ap = ecn_put_tlv(atv_inner, 0, 0x06, ECN_OID_CN, 3);
+    ap = ecn_put_tlv(atv_inner, ap, 0x13, (const uint8_t *)cn, strlen(cn));
+    uint8_t atv[256]; size_t at = ecn_put_tlv(atv, 0, 0x30, atv_inner, ap);
+    uint8_t rdn[256]; size_t rt = ecn_put_tlv(rdn, 0, 0x31, atv, at);
+    return ecn_put_tlv(out, 0, 0x30, rdn, rt);
+}
+
+/* Certificate { TBSCertificate { serial, sigalg, issuer, validity,
+ * subject, spki } } — the minimum x509_leaf_parse() accepts, same
+ * shape as tests/test_eap_track.c :: et_build_cert(). */
+static size_t ecn_build_cert(const char *issuer_cn, const char *subject_cn,
+                             uint8_t *out) {
+    uint8_t tbs[2048]; size_t p = 0;
+    static const uint8_t serial[] = { 0x2a };
+    p = ecn_put_tlv(tbs, p, 0x02, serial, sizeof serial);
+    p = ecn_put_tlv(tbs, p, 0x30, NULL, 0);
+
+    uint8_t issuer[256];
+    size_t issuer_len = ecn_build_name(issuer, issuer_cn);
+    memcpy(tbs + p, issuer, issuer_len); p += issuer_len;
+
+    static const uint8_t nb[] = "261213000000Z";
+    static const uint8_t na[] = "271213000000Z";
+    uint8_t vinner[64];
+    size_t vp = ecn_put_tlv(vinner, 0, 0x17, nb, sizeof(nb) - 1);
+    vp = ecn_put_tlv(vinner, vp, 0x17, na, sizeof(na) - 1);
+    uint8_t validity[80]; size_t vlen = ecn_put_tlv(validity, 0, 0x30, vinner, vp);
+    memcpy(tbs + p, validity, vlen); p += vlen;
+
+    uint8_t subject[256];
+    size_t subject_len = ecn_build_name(subject, subject_cn);
+    memcpy(tbs + p, subject, subject_len); p += subject_len;
+
+    p = ecn_put_tlv(tbs, p, 0x30, NULL, 0);
+
+    uint8_t tbs_wrapped[2200];
+    size_t twlen = ecn_put_tlv(tbs_wrapped, 0, 0x30, tbs, p);
+    return ecn_put_tlv(out, 0, 0x30, tbs_wrapped, twlen);
+}
+
+/* Feeds a real AP certificate for (bssid, sta) through eap_track_observe()
+ * so it lands in the live session table EAP_CERT_CN_MISMATCH reads. */
+static void ecn_feed_cert(const uint8_t bssid[6], const uint8_t sta[6],
+                          const char *subject_cn) {
+    uint8_t cert[512];
+    size_t clen = ecn_build_cert("Rogue CA", subject_cn, cert);
+    uint8_t rec[600];
+    int rn = ecn_tls_cert_record(rec, cert, (int)clen);
+    uint8_t f[700];
+    int n = ecn_tls_req(f, EAP_TYPE_PEAP, rec, rn);
+    eap_track_observe(bssid, sta, 1, f, n, time(NULL));
+}
+
+static int ecn_write_baseline(const char *ssid, const char *subject_cn) {
+    eap_baseline_t b; memset(&b, 0, sizeof(b));
+    snprintf(b.ssid, sizeof(b.ssid), "%s", ssid);
+    snprintf(b.subject_cn, sizeof(b.subject_cn), "%s", subject_cn);
+    char err[128];
+    return db_eap_baseline_write(&b, err, sizeof(err));
+}
+
+/* Opens a fresh temp sqlite file, returns its path (caller db_close()s
+ * and unlink()s it). */
+static void ecn_open_db(char *path, size_t pathsz) {
+    test_tmp_path(path, pathsz, "sloth_eapcertcn_XXXXXX");
+    int fd = mkstemp(path);
+    if (fd >= 0) close(fd);
+    unlink(path);
+    db_close();
+    ASSERT_EQ(db_open(path), 1);
+}
+
+static void test_eap_cert_cn_mismatch_fires_uncorroborated(void) {
+    alerts_clear(); eap_track_clear(); evil_twin_taint_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe1,0x00,0x00,0x00,0x00,0x01};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x01};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    ecn_feed_cert(bssid, sta, "evil.example");
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(ecn_write_baseline("corp-wifi", "radius.corp.example"), 0);
+
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_EAP_CERT_CN_MISMATCH);
+    ASSERT(idx >= 0);
+    ASSERT_EQ((int)s.alerts[idx].sev, (int)ALERT_SEV_CRIT);
+    ASSERT_EQ((int)s.alerts[idx].confidence, 80);
+    ASSERT(strstr(s.alerts[idx].detail, "corp-wifi") != NULL);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_cert_cn_mismatch_confidence_95_with_evil_twin(void) {
+    alerts_clear(); eap_track_clear(); evil_twin_taint_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe1,0x00,0x00,0x00,0x00,0x02};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x02};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    ecn_feed_cert(bssid, sta, "evil.example");
+    evil_twin_taint_mark_for_test(bssid);
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(ecn_write_baseline("corp-wifi", "radius.corp.example"), 0);
+
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_EAP_CERT_CN_MISMATCH);
+    ASSERT(idx >= 0);
+    ASSERT_EQ((int)s.alerts[idx].confidence, 95);
+    ASSERT(strstr(s.alerts[idx].detail, "EVIL_TWIN/KARMA_AP") != NULL);
+
+    evil_twin_taint_clear();
+    db_close(); unlink(path);
+}
+
+static void test_eap_cert_cn_mismatch_confidence_95_with_karma_ap(void) {
+    alerts_clear(); eap_track_clear(); evil_twin_taint_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe1,0x00,0x00,0x00,0x00,0x03};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x03};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    ecn_feed_cert(bssid, sta, "evil.example");
+    memcpy(s.karma_aps[0].bssid, bssid, 6);
+    s.karma_count = 1;
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(ecn_write_baseline("corp-wifi", "radius.corp.example"), 0);
+
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_EAP_CERT_CN_MISMATCH);
+    ASSERT(idx >= 0);
+    ASSERT_EQ((int)s.alerts[idx].confidence, 95);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_cert_cn_mismatch_quiet_when_cn_matches(void) {
+    alerts_clear(); eap_track_clear(); evil_twin_taint_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe1,0x00,0x00,0x00,0x00,0x04};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x04};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    ecn_feed_cert(bssid, sta, "radius.corp.example");
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(ecn_write_baseline("corp-wifi", "radius.corp.example"), 0);
+
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_CERT_CN_MISMATCH), -1);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_cert_cn_mismatch_quiet_without_baseline(void) {
+    /* No baseline learned for the SSID: fail closed — "not checked",
+     * never guessed as a mismatch. */
+    alerts_clear(); eap_track_clear(); evil_twin_taint_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe1,0x00,0x00,0x00,0x00,0x05};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x05};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    ecn_feed_cert(bssid, sta, "evil.example");
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    /* No ecn_write_baseline() call for "corp-wifi". */
+
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_CERT_CN_MISMATCH), -1);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_cert_cn_mismatch_quiet_without_beacon(void) {
+    /* The BSSID has never beaconed: no SSID to look a baseline up by. */
+    alerts_clear(); eap_track_clear(); evil_twin_taint_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe1,0x00,0x00,0x00,0x00,0x06};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x06};
+    ecn_feed_cert(bssid, sta, "evil.example");
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(ecn_write_baseline("corp-wifi", "radius.corp.example"), 0);
+
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_CERT_CN_MISMATCH), -1);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_cert_cn_mismatch_quiet_without_db(void) {
+    /* No open database at all: db_eap_baseline_read() itself refuses
+     * (db_is_open() == 0), same fail-closed outcome. */
+    alerts_clear(); eap_track_clear(); evil_twin_taint_clear();
+    db_close();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe1,0x00,0x00,0x00,0x00,0x07};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x07};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    ecn_feed_cert(bssid, sta, "evil.example");
+
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_CERT_CN_MISMATCH), -1);
+}
+
+#endif /* WITH_SQLITE */
+
+/* Runs in every config: with no session and no beacon, the rule must
+ * not crash under WITH_SQLITE=0's no-op stub either. */
+static void test_eap_cert_cn_mismatch_empty_state_is_quiet(void) {
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_CERT_CN_MISMATCH), -1);
+}
 
 /* ── CSA abuse rule (#63) ────────────────────────────────── */
 
@@ -14424,6 +14713,16 @@ void run_alerts_tests(void) {
     RUN_TEST(test_peap_nocert_quiet_when_clean);
     RUN_TEST(test_peap_nocert_my_bssid_is_crit);
     RUN_TEST(test_peap_nocert_rostered_client_is_crit);
+#ifdef WITH_SQLITE
+    RUN_TEST(test_eap_cert_cn_mismatch_fires_uncorroborated);
+    RUN_TEST(test_eap_cert_cn_mismatch_confidence_95_with_evil_twin);
+    RUN_TEST(test_eap_cert_cn_mismatch_confidence_95_with_karma_ap);
+    RUN_TEST(test_eap_cert_cn_mismatch_quiet_when_cn_matches);
+    RUN_TEST(test_eap_cert_cn_mismatch_quiet_without_baseline);
+    RUN_TEST(test_eap_cert_cn_mismatch_quiet_without_beacon);
+    RUN_TEST(test_eap_cert_cn_mismatch_quiet_without_db);
+#endif
+    RUN_TEST(test_eap_cert_cn_mismatch_empty_state_is_quiet);
     RUN_TEST(test_csa_legit_single_target_quiet);
     RUN_TEST(test_csa_forged_transmitter_is_crit);
     RUN_TEST(test_csa_beacon_address_mismatch_is_not_a_forgery);

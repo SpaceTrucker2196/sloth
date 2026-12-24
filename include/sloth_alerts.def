@@ -420,3 +420,14 @@ X(SENSOR_RELOCATED, "") /* own operational state (first exemption form) */
  * physical AP or ESS) inside the overlap window of the last BSSID it
  * sent to — the client-isolation port-stealing primitive. research/papers/airsnitch-ndss2026.md. */
 X(ISO_PORT_STEAL, "T1557") /* AiTM — client-isolation port stealing */
+/* #273 week 4, smallest shippable slice of the issue's three cert
+ * rules: a decoded EAP-TLS/PEAP/TTLS server certificate's Subject CN
+ * and SAN dNSName entries match nothing in the SSID's operator
+ * baseline (src/db.h's eap_baseline, src/eap_cert_verdict.c's
+ * comparison), and the presenting BSSID is not allow-listed. CVE-2023-
+ * 52160 (wpa_supplicant PEAP bypass) and CVE-2023-52424 (SSID
+ * Confusion) are why a client that trusts the wrong cert is dangerous;
+ * MITRE ATT&CK T1557.004 names the AiTM pattern this fills a gap in.
+ * EAP_CERT_SELF_SIGNED, EAP_CERT_DEFAULT, the JSONL record and
+ * --preflight --learn-eap remain unbuilt (#273 stays open). */
+X(EAP_CERT_CN_MISMATCH, "T1557.004") /* AiTM — rogue 802.1X server certificate does not match the SSID's learned baseline */

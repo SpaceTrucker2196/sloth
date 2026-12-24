@@ -1,8 +1,9 @@
-# Rogue enterprise APs — the two halves of the problem
+# Rogue enterprise APs — the three shapes of the problem
 
 **Issues:** [#31](https://github.com/SpaceTrucker2196/sloth/issues/31),
-[#65](https://github.com/SpaceTrucker2196/sloth/issues/65) ·
-**Alerts:** `ROGUE_RADIUS`, `PEAP_NO_SERVER_CERT` ·
+[#65](https://github.com/SpaceTrucker2196/sloth/issues/65),
+[#273](https://github.com/SpaceTrucker2196/sloth/issues/273) ·
+**Alerts:** `ROGUE_RADIUS`, `PEAP_NO_SERVER_CERT`, `EAP_CERT_CN_MISMATCH` ·
 **View:** `[z]` RADIUS
 
 WPA-Enterprise (802.1X) moves authentication off the AP and into a
@@ -137,6 +138,40 @@ enterprise AP, which is the population the CVE actually affects.
    closes the bypass, but a handset that has not taken the update is
    still vulnerable and still yours to configure.
 
+## The cert that *was* seen, and is wrong — `EAP_CERT_CN_MISMATCH` (#273)
+
+`PEAP_NO_SERVER_CERT` covers a client that accepted no server identity
+at all. There is a third shape neither of the first two catches: a
+client that accepted *a* certificate — one that does not match what
+the operator actually runs. A rogue AP on the legitimate SSID running
+`eaphammer` or `hostapd-wpe` with its own self-signed or lookalike cert
+produces exactly this: a ServerHello and a Certificate both arrive, so
+`PEAP_NO_SERVER_CERT` stays silent, but the leaf's Subject CN and every
+SAN entry fail to match anything the operator has seen before.
+
+This needed two things neither existing detector had: reassembly of
+the certificate chain across EAP-TLS/TTLS/PEAP fragments
+([[eap-tls-reassembly]]) and an operator-maintained reference of what
+each SSID's RADIUS server is *supposed* to present
+([[eap-baseline]]). [[eap-cert-verdict]] is the pure comparison between
+the two; `rule_eap_cert_cn_mismatch()` (`src/alerts/rules_eap_cert.c`)
+is the rule that walks every live EAP-TLS session, looks up the SSID's
+baseline, and fires CRIT — confidence 95 if the BSSID already carries
+`EVIL_TWIN` or `KARMA_AP`, 80 otherwise. No baseline learned for the
+SSID means the question goes unasked, not answered "no mismatch" — the
+same fail-closed reading `agents/AGENTS.md`'s fleet-sharing rule gives
+an unknown-provenance field.
+
+CVE-2023-52424 (SSID Confusion) is the same gap read from the 802.11
+side: SSID is not cryptographically bound into the handshake, so a
+`(SSID, certificate)` baseline is the one check that closes both.
+
+Not built yet (#273 stays open): `EAP_CERT_SELF_SIGNED` (the leaf is
+self-signed, no baseline comparison needed), `EAP_CERT_DEFAULT` (a
+known default-shipped CA/server string), a JSONL record, and
+`sloth --preflight --learn-eap` to populate a baseline from a
+supervised legitimate connection instead of a hand-written row.
+
 ## Export
 
 - **`[z]` RADIUS view**: a `TLS?` column. `NONE` means a session
@@ -163,8 +198,15 @@ enterprise AP, which is the population the CVE actually affects.
 - [RFC 5216](https://datatracker.ietf.org/doc/html/rfc5216) §3.1 —
   EAP-TLS packet format, the Flags octet and fragmentation.
 - IEEE 802.1X-2020 — the exchange sequence this rule observes.
+- [CVE-2023-52424](https://bugzilla.redhat.com/show_bug.cgi?id=2282013)
+  — SSID Confusion, the 802.11-side counterpart to `EAP_CERT_CN_MISMATCH`'s
+  `(SSID, certificate)` baseline.
+- [RFC 5281](https://datatracker.ietf.org/doc/html/rfc5281) §3.3.3 —
+  EAP-TTLS fragmentation (same Flags-octet convention as RFC 5216).
 
 ## See also
 
 - [`docs/views/rogue-radius.md`](../views/rogue-radius.md) — the view.
 - [`docs/views/alerts.md`](../views/alerts.md) — the rule table.
+- [[eap-tls-reassembly]], [[eap-baseline]], [[eap-cert-verdict]] — the
+  three modules `EAP_CERT_CN_MISMATCH` is built from.

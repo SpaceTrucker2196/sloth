@@ -40,4 +40,13 @@ void eap_track_clear(void);
 int eap_track_eap_session(const uint8_t *bssid, const uint8_t *sta,
                           sloth_eap_session_t *out);
 
+/* #273 week 4: every live (station, bssid) session row, for a rule
+ * that has to walk all of them rather than look one up by key (it
+ * does not yet know which BSSID carries a mismatching cert until it
+ * has looked at the cert). Copies up to `max` in_use rows into out[]
+ * and returns the count written; out must hold at least EAP_SESSION_MAX
+ * entries to see every live row. Thread-safe, same lock as the rest of
+ * this module. */
+int eap_track_sessions_snapshot(sloth_eap_session_t *out, int max);
+
 #endif /* EAP_TRACK_H */

@@ -196,6 +196,7 @@ CORE_BASE_SRCS = \
        src/alerts/rules_table.c \
        src/alerts/rules_mle.c \
        src/alerts/rules_enterprise.c \
+       src/alerts/rules_eap_cert.c \
        src/alerts/rules_wired.c \
        src/alerts/rules_wifi_mgmt.c \
        src/alerts/rules_twin.c \

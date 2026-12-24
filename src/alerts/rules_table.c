@@ -80,6 +80,7 @@ static const alert_rule_t wifi_rules[] = {
     R(rule_mgmt_fuzz),
     R(rule_rogue_radius),
     R(rule_peap_no_server_cert),
+    R(rule_eap_cert_cn_mismatch),
     R(rule_beacon_flood),
     R(rule_auth_flood),
     R(rule_assoc_flood),

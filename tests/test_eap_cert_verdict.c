@@ -1,12 +1,15 @@
 #include "runner.h"
 #include "eap_cert_verdict.h"
-#include <dirent.h>
 #include <stdio.h>
 #include <string.h>
 
 /* tests/test_eap_cert_verdict.c -- #273 week 2/3, src/eap_cert_verdict.h.
  * Every session and baseline below is hand-built from the two headers'
- * own field contracts, never a capture. */
+ * own field contracts, never a capture. Week 4: rule_eap_cert_cn_mismatch()
+ * (src/alerts/rules_eap_cert.c) became a real caller of eap_cert_check(),
+ * so test_nothing_calls_the_module was removed here, the same way
+ * eap_session.c's and eap_tls_reassemble.c's own went when their first
+ * real caller landed. */
 
 static const uint8_t STA[6]   = { 0x02, 0, 0, 0, 0, 0x01 };
 static const uint8_t BSSID[6] = { 0x02, 0, 0, 0, 0, 0x02 };
@@ -197,35 +200,6 @@ static void test_module_performs_no_output(void) {
         ASSERT_EQ(file_names(src, no[i]), 0);
 }
 
-static int dir_hits(const char *d, int *own) {
-    DIR *dir = opendir(d);
-    struct dirent *de;
-    int hits = 0;
-    if (!dir) { hits = 1; return hits; }
-    while ((de = readdir(dir)) != NULL) {
-        char path[512];
-        size_t n = strlen(de->d_name);
-        if (n < 3 || (strcmp(de->d_name + n - 2, ".c") &&
-                      strcmp(de->d_name + n - 2, ".h"))) continue;
-        snprintf(path, sizeof(path), "%s/%s", d, de->d_name);
-        if (strncmp(de->d_name, "eap_cert_verdict.", 17) == 0) {
-            ++*own; continue;
-        }
-        hits += file_names(path, "eap_cert_check(");
-    }
-    closedir(dir);
-    return hits;
-}
-
-static void test_nothing_calls_the_module(void) {
-    static const char *const dirs[] = { "include", "src", "src/capture", "src/rf",
-                                        "src/platform", "src/alerts", "src/views" };
-    int own = 0;
-    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
-        ASSERT_EQ(dir_hits(dirs[i], &own), 0);
-    ASSERT_EQ(own, 2);
-}
-
 void run_eap_cert_verdict_tests(void) {
     TEST_SUITE("eap_cert_verdict: session-vs-baseline comparison (#273)");
     RUN_TEST(test_matching_cn_is_no_mismatch);
@@ -242,5 +216,4 @@ void run_eap_cert_verdict_tests(void) {
     RUN_TEST(test_self_signed_with_cn_mismatch_both_flag_independently);
     RUN_TEST(test_null_session_does_not_crash);
     RUN_TEST(test_module_performs_no_output);
-    RUN_TEST(test_nothing_calls_the_module);
 }
