@@ -226,12 +226,12 @@ static void test_no_radio_no_capture(void) {
 
     int ob, pa, bl;
     cov_live_counts(&ob, &pa, &bl);
-    ASSERT_EQ(ob + pa + bl, 102);
+    ASSERT_EQ(ob + pa + bl, 103);
     ASSERT_EQ(pa, 0);
-    /* 5 host kinds and the 3 sampler kinds; 60 + 28 + 4 BLE and
+    /* 5 host kinds and the 3 sampler kinds; 61 + 28 + 4 BLE and
      * SENSOR_RELOCATED (no --gps) are blind. */
     ASSERT_EQ(ob, 8);
-    ASSERT_EQ(bl, 94);
+    ASSERT_EQ(bl, 95);
     end();
 }
 
@@ -330,7 +330,7 @@ static void test_records_baseline_then_change_only(void) {
     cov_live_emit();
     const char *out = sink_read();
     /* The baseline: every kind this daemon raises, and the summary. */
-    ASSERT_EQ(count_of(out, "{\"type\":\"rule_status\""), 102);
+    ASSERT_EQ(count_of(out, "{\"type\":\"rule_status\""), 103);
     ASSERT_EQ(count_of(out, "{\"type\":\"coverage\""), 1);
     ASSERT(strstr(out, "\"ty\":18,\"kind\":\"EVIL_TWIN\",\"status\":\"observable\","
                        "\"why\":\"\",\"input\":\"dot11\"") != NULL);
@@ -339,7 +339,7 @@ static void test_records_baseline_then_change_only(void) {
     ASSERT(strstr(out, "\"kind\":\"DFS_MASKING\",\"status\":\"blind\","
                        "\"why\":\"band\"") != NULL);
     ASSERT(strstr(out, "\"kind\":\"GNSS_JAMMING\"") == NULL);
-    ASSERT(strstr(out, "\"daemon\":\"wifi\",\"rules\":102,") != NULL);
+    ASSERT(strstr(out, "\"daemon\":\"wifi\",\"rules\":103,") != NULL);
     ASSERT(strstr(out, "\"radios\":1,\"channels\":11,\"hopping\":1,"
                        "\"bands\":\"2.4,5\"") != NULL);
 
@@ -350,18 +350,18 @@ static void test_records_baseline_then_change_only(void) {
     tick();
     cov_live_emit();
     out = sink_read();
-    ASSERT_EQ(count_of(out, "\"type\":\"rule_status\""), 102);
+    ASSERT_EQ(count_of(out, "\"type\":\"rule_status\""), 103);
     ASSERT_EQ(count_of(out, "\"type\":\"coverage\""), 1);
 
-    /* The radio goes: the 60 802.11 kinds are rewritten, no other. */
+    /* The radio goes: the 62 802.11 kinds are rewritten, no other. */
     sink_open();
     cov_live_emit();
     g_s.mon_health.running = 0;
     tick();
     cov_live_emit();
     out = sink_read();
-    ASSERT_EQ(count_of(out, "\"type\":\"rule_status\""), 102 + 61);
-    ASSERT_EQ(count_of(out, "\"status\":\"blind\",\"why\":\"source_down\""), 61);
+    ASSERT_EQ(count_of(out, "\"type\":\"rule_status\""), 103 + 62);
+    ASSERT_EQ(count_of(out, "\"status\":\"blind\",\"why\":\"source_down\""), 62);
     ASSERT_EQ(count_of(out, "\"type\":\"coverage\""), 2);
     end();
 }
@@ -389,12 +389,13 @@ static void test_sensor_health_counts(void) {
     ASSERT(strstr(out, want) != NULL);
     /* One hopping radio on the default list, no capture, no BLE, no
      * designation: the 8 host and sampler kinds and the 17 beacon-state
-     * kinds that need nothing more; the 39 other 802.11 kinds (PM_FORGE,
-     * QUEUE_EVICT, ISO_PORT_STEAL and now EAP_CERT_CN_MISMATCH's
-     * EXCHANGE shape among them); and the 28 IP, 4 BLE, 4 unconfigured,
-     * 1 DFS and SENSOR_RELOCATED (no --gps) kinds. */
+     * kinds that need nothing more; the 40 other 802.11 kinds (PM_FORGE,
+     * QUEUE_EVICT, ISO_PORT_STEAL and EAP_CERT_CN_MISMATCH's EXCHANGE
+     * shape among them, now joined by EAP_CERT_SELF_SIGNED's); and the
+     * 28 IP, 4 BLE, 4 unconfigured, 1 DFS and SENSOR_RELOCATED (no
+     * --gps) kinds. */
     ASSERT_EQ(ob, 25);
-    ASSERT_EQ(pa, 39);
+    ASSERT_EQ(pa, 40);
     ASSERT_EQ(bl, 38);
     end();
 }

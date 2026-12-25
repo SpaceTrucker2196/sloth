@@ -428,6 +428,17 @@ X(ISO_PORT_STEAL, "T1557") /* AiTM — client-isolation port stealing */
  * 52160 (wpa_supplicant PEAP bypass) and CVE-2023-52424 (SSID
  * Confusion) are why a client that trusts the wrong cert is dangerous;
  * MITRE ATT&CK T1557.004 names the AiTM pattern this fills a gap in.
- * EAP_CERT_SELF_SIGNED, EAP_CERT_DEFAULT, the JSONL record and
- * --preflight --learn-eap remain unbuilt (#273 stays open). */
+ * EAP_CERT_DEFAULT, the JSONL record and --preflight --learn-eap
+ * remain unbuilt (#273 stays open). */
 X(EAP_CERT_CN_MISMATCH, "T1557.004") /* AiTM — rogue 802.1X server certificate does not match the SSID's learned baseline */
+/* #273 week 4 (second rule): the leaf is self-signed (issuer Name DER
+ * == subject Name DER, src/x509_leaf.c's byte-for-byte check) and the
+ * SSID carries a learned eap_baseline row at all -- the baseline's own
+ * CN/SAN/allow-list fields are not consulted, unlike
+ * EAP_CERT_CN_MISMATCH above. eaphammer and hostapd-wpe both default
+ * to a freshly generated self-signed leaf, so this catches the lure's
+ * out-of-the-box shape even before an operator has recorded what the
+ * legitimate server's own CN looks like. WARN alone (a self-signed
+ * internal CA is also how some legitimate enterprise deployments run);
+ * CRIT when the BSSID already carries an EVIL_TWIN/KARMA_AP finding. */
+X(EAP_CERT_SELF_SIGNED, "T1557.004") /* AiTM — self-signed EAP-TLS server certificate on an SSID with a learned baseline */

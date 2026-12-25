@@ -130,6 +130,7 @@ X(SSID_WATCH,                       0,                "the owner's own watch for
 X(SENSOR_RELOCATED,                 0,                "the sensor's own move between sessions: a new site epoch, not a finding about the site")
 X(ISO_PORT_STEAL,                   QM(Q1),           "")
 X(EAP_CERT_CN_MISMATCH,              QM(Q1) | QM(Q3),  "")
+X(EAP_CERT_SELF_SIGNED,              QM(Q1) | QM(Q3),  "")
 #undef Q_LAN_HOST
 #undef Q_LAN_SVC
 #undef Q_HYGIENE

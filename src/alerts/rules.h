@@ -196,6 +196,7 @@ void rule_wps_pixie_likely_success(const sloth_state_t *s, time_t now);
 void rule_rogue_radius(const sloth_state_t *s, time_t now);
 void rule_peap_no_server_cert(const sloth_state_t *s, time_t now);
 void rule_eap_cert_cn_mismatch(const sloth_state_t *s, time_t now);
+void rule_eap_cert_self_signed(const sloth_state_t *s, time_t now);
 
 /* src/alerts/rules_mle.c */
 void rule_mle_invalid_link_id(const sloth_state_t *s, time_t now);

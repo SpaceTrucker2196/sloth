@@ -1,10 +1,11 @@
-/* EAP_CERT_CN_MISMATCH -- issue #273 week 4, the "smallest real
- * version" the issue's own plan recommends shipping first ("Cert-CN
- * capture + operator baseline + one alert. The default-string table
- * and self-signed flag can land in the follow-up PR without breaking
- * the design"). EAP_CERT_SELF_SIGNED, EAP_CERT_DEFAULT, the JSONL
- * record and `--preflight --learn-eap` are not built here; #273 stays
- * open for them.
+/* EAP_CERT_CN_MISMATCH and EAP_CERT_SELF_SIGNED -- issue #273 week 4.
+ * CN_MISMATCH is the "smallest real version" the issue's own plan
+ * recommends shipping first ("Cert-CN capture + operator baseline +
+ * one alert. The default-string table and self-signed flag can land
+ * in the follow-up PR without breaking the design"); SELF_SIGNED is
+ * that follow-up. EAP_CERT_DEFAULT, the JSONL record and
+ * `--preflight --learn-eap` are still not built here; #273 stays open
+ * for them.
  *
  * The comparison itself (src/eap_cert_verdict.c, #273 week 2) and the
  * decoded-session table it compares against (src/eap_track.c, fed
@@ -103,8 +104,54 @@ void rule_eap_cert_cn_mismatch(const sloth_state_t *s, time_t now) {
                   "EAP_CERT_CN_MISMATCH", detail, key, NULL, 0, now);
     }
 }
+void rule_eap_cert_self_signed(const sloth_state_t *s, time_t now) {
+    sloth_eap_session_t sess[EAP_SESSION_MAX];
+    int n = eap_track_sessions_snapshot(sess, EAP_SESSION_MAX);
+
+    for (int i = 0; i < n; i++) {
+        const sloth_eap_session_t *sv = &sess[i];
+        if (!sv->have_cert) continue;
+
+        const char *ssid = ssid_for_bssid(s, sv->bssid);
+        if (!ssid || !ssid[0]) continue;
+
+        eap_baseline_t baseline;
+        char err[128];
+        if (db_eap_baseline_read(ssid, &baseline, err, sizeof(err)) != 1)
+            continue;   /* no baseline learned for this SSID: not checked */
+
+        eap_cert_check_t check;
+        eap_cert_check(sv, &baseline, &check);
+        if (!check.self_signed) continue;
+
+        int corroborated = bssid_already_flagged(s, sv->bssid);
+        alert_sev_t sev = corroborated ? ALERT_SEV_CRIT : ALERT_SEV_WARN;
+
+        char bssid_s[20], sta_s[20];
+        fmt_bssid(bssid_s, sv->bssid);
+        mac_to_str(sv->station_mac, sta_s, sizeof(sta_s));
+
+        char key[ALERT_KEY_LEN];
+        char detail[ALERT_DETAIL_LEN];
+        snprintf(key, sizeof(key), "eapcertss:%s", bssid_s);
+        snprintf(detail, sizeof(detail),
+                 "%.17s -> %.17s EAP-TLS server certificate for \"%.32s\" "
+                 "is self-signed (issuer == subject), and the SSID has a "
+                 "learned baseline%s",
+                 sta_s, bssid_s, ssid,
+                 corroborated
+                     ? " - BSSID already flagged EVIL_TWIN/KARMA_AP"
+                     : "");
+
+        fire(ALERT_TYPE_EAP_CERT_SELF_SIGNED, sev,
+             "EAP_CERT_SELF_SIGNED", detail, key, NULL, 0, now);
+    }
+}
 #else
 void rule_eap_cert_cn_mismatch(const sloth_state_t *s, time_t now) {
+    (void)s; (void)now;
+}
+void rule_eap_cert_self_signed(const sloth_state_t *s, time_t now) {
     (void)s; (void)now;
 }
 #endif /* WITH_SQLITE */

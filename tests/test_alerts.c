@@ -7689,6 +7689,180 @@ static void test_eap_cert_cn_mismatch_empty_state_is_quiet(void) {
     ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_CERT_CN_MISMATCH), -1);
 }
 
+/* ── EAP_CERT_SELF_SIGNED (#273 week 4, second rule) ───────
+ *
+ * Reuses the CN_MISMATCH test harness above (ecn_tls_req,
+ * ecn_tls_cert_record, ecn_build_cert, ecn_write_baseline, ecn_open_db)
+ * — same raw-bytes convention, same real eap_track_observe() path. A
+ * self-signed leaf is built by passing the same string as both
+ * issuer_cn and subject_cn: ecn_build_name() emits identical DER bytes
+ * for identical input, so x509_leaf.c's byte-for-byte issuer/subject
+ * comparison (src/x509_leaf.c:343) reads it as self-signed, the same
+ * way a real self-signed certificate's issuer and subject Name are the
+ * same RDNSequence. */
+
+#ifdef WITH_SQLITE
+
+static void ecn_feed_cert_ss(const uint8_t bssid[6], const uint8_t sta[6],
+                              const char *cn) {
+    uint8_t cert[512];
+    size_t clen = ecn_build_cert(cn, cn, cert);
+    uint8_t rec[600];
+    int rn = ecn_tls_cert_record(rec, cert, (int)clen);
+    uint8_t f[700];
+    int n = ecn_tls_req(f, EAP_TYPE_PEAP, rec, rn);
+    eap_track_observe(bssid, sta, 1, f, n, time(NULL));
+}
+
+static void test_eap_cert_self_signed_fires_warn_uncorroborated(void) {
+    alerts_clear(); eap_track_clear(); evil_twin_taint_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe2,0x00,0x00,0x00,0x00,0x01};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x01};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    ecn_feed_cert_ss(bssid, sta, "radius.corp.example");
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(ecn_write_baseline("corp-wifi", "radius.corp.example"), 0);
+
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_EAP_CERT_SELF_SIGNED);
+    ASSERT(idx >= 0);
+    ASSERT_EQ((int)s.alerts[idx].sev, (int)ALERT_SEV_WARN);
+    ASSERT(strstr(s.alerts[idx].detail, "self-signed") != NULL);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_cert_self_signed_crit_with_evil_twin(void) {
+    alerts_clear(); eap_track_clear(); evil_twin_taint_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe2,0x00,0x00,0x00,0x00,0x02};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x02};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    ecn_feed_cert_ss(bssid, sta, "radius.corp.example");
+    evil_twin_taint_mark_for_test(bssid);
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(ecn_write_baseline("corp-wifi", "radius.corp.example"), 0);
+
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_EAP_CERT_SELF_SIGNED);
+    ASSERT(idx >= 0);
+    ASSERT_EQ((int)s.alerts[idx].sev, (int)ALERT_SEV_CRIT);
+    ASSERT(strstr(s.alerts[idx].detail, "EVIL_TWIN/KARMA_AP") != NULL);
+
+    evil_twin_taint_clear();
+    db_close(); unlink(path);
+}
+
+static void test_eap_cert_self_signed_crit_with_karma_ap(void) {
+    alerts_clear(); eap_track_clear(); evil_twin_taint_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe2,0x00,0x00,0x00,0x00,0x03};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x03};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    ecn_feed_cert_ss(bssid, sta, "radius.corp.example");
+    memcpy(s.karma_aps[0].bssid, bssid, 6);
+    s.karma_count = 1;
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(ecn_write_baseline("corp-wifi", "radius.corp.example"), 0);
+
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_EAP_CERT_SELF_SIGNED);
+    ASSERT(idx >= 0);
+    ASSERT_EQ((int)s.alerts[idx].sev, (int)ALERT_SEV_CRIT);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_cert_self_signed_quiet_when_not_self_signed(void) {
+    /* Issuer and subject CN differ: a normal CA-issued leaf, not
+     * self-signed. ecn_feed_cert() (the CN_MISMATCH helper) always
+     * builds issuer "Rogue CA" != subject, so this also proves the two
+     * rules don't fire on each other's fixtures by accident. */
+    alerts_clear(); eap_track_clear(); evil_twin_taint_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe2,0x00,0x00,0x00,0x00,0x04};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x04};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    ecn_feed_cert(bssid, sta, "radius.corp.example");
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(ecn_write_baseline("corp-wifi", "radius.corp.example"), 0);
+
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_CERT_SELF_SIGNED), -1);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_cert_self_signed_quiet_without_baseline(void) {
+    /* No baseline learned for the SSID: fail closed, same reasoning as
+     * CN_MISMATCH's own without-baseline test. */
+    alerts_clear(); eap_track_clear(); evil_twin_taint_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe2,0x00,0x00,0x00,0x00,0x05};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x05};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    ecn_feed_cert_ss(bssid, sta, "radius.corp.example");
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    /* No ecn_write_baseline() call for "corp-wifi". */
+
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_CERT_SELF_SIGNED), -1);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_cert_self_signed_quiet_without_beacon(void) {
+    alerts_clear(); eap_track_clear(); evil_twin_taint_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe2,0x00,0x00,0x00,0x00,0x06};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x06};
+    ecn_feed_cert_ss(bssid, sta, "radius.corp.example");
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(ecn_write_baseline("corp-wifi", "radius.corp.example"), 0);
+
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_CERT_SELF_SIGNED), -1);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_cert_self_signed_quiet_without_db(void) {
+    alerts_clear(); eap_track_clear(); evil_twin_taint_clear();
+    db_close();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe2,0x00,0x00,0x00,0x00,0x07};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x07};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    ecn_feed_cert_ss(bssid, sta, "radius.corp.example");
+
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_CERT_SELF_SIGNED), -1);
+}
+
+#endif /* WITH_SQLITE */
+
+/* Runs in every config, same reasoning as CN_MISMATCH's own empty-state
+ * test. */
+static void test_eap_cert_self_signed_empty_state_is_quiet(void) {
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_CERT_SELF_SIGNED), -1);
+}
+
 /* ── CSA abuse rule (#63) ────────────────────────────────── */
 
 static void add_csa(sloth_state_t *s, const uint8_t *bssid,
@@ -14721,8 +14895,16 @@ void run_alerts_tests(void) {
     RUN_TEST(test_eap_cert_cn_mismatch_quiet_without_baseline);
     RUN_TEST(test_eap_cert_cn_mismatch_quiet_without_beacon);
     RUN_TEST(test_eap_cert_cn_mismatch_quiet_without_db);
+    RUN_TEST(test_eap_cert_self_signed_fires_warn_uncorroborated);
+    RUN_TEST(test_eap_cert_self_signed_crit_with_evil_twin);
+    RUN_TEST(test_eap_cert_self_signed_crit_with_karma_ap);
+    RUN_TEST(test_eap_cert_self_signed_quiet_when_not_self_signed);
+    RUN_TEST(test_eap_cert_self_signed_quiet_without_baseline);
+    RUN_TEST(test_eap_cert_self_signed_quiet_without_beacon);
+    RUN_TEST(test_eap_cert_self_signed_quiet_without_db);
 #endif
     RUN_TEST(test_eap_cert_cn_mismatch_empty_state_is_quiet);
+    RUN_TEST(test_eap_cert_self_signed_empty_state_is_quiet);
     RUN_TEST(test_csa_legit_single_target_quiet);
     RUN_TEST(test_csa_forged_transmitter_is_crit);
     RUN_TEST(test_csa_beacon_address_mismatch_is_not_a_forgery);

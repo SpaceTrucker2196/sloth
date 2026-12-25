@@ -83,7 +83,7 @@ static void test_input_census(void) {
      * one input to another is a deliberate edit of two files; the
      * figures are counted from the rule files, by the state each rule
      * function reads. */
-    ASSERT_EQ(count_input(COV_IN_DOT11), 61);
+    ASSERT_EQ(count_input(COV_IN_DOT11), 62);
     ASSERT_EQ(count_input(COV_IN_IP), 28);
     ASSERT_EQ(count_input(COV_IN_HOST), 5);
     ASSERT_EQ(count_input(COV_IN_BLE_ADV), 3);
@@ -176,7 +176,7 @@ static void test_daemon_split(void) {
                    || t == (int)ALERT_TYPE_SENSOR_RELOCATED);
         }
     }
-    ASSERT_EQ(wifi, 102);
+    ASSERT_EQ(wifi, 103);
     ASSERT_EQ(rf, 7);
     ASSERT_EQ(both, 2);
     /* The host has one supply; the daemon with the capture reports it. */
@@ -212,7 +212,7 @@ static void test_no_monitor_radio_blinds_every_wifi_rule(void) {
             ASSERT_EQ((int)st, (int)COV_OBSERVABLE);
         }
     }
-    ASSERT_EQ(wifi, 61);
+    ASSERT_EQ(wifi, 62);
     ASSERT_EQ(wifi + other, (int)ALERT_TYPE_COUNT);
 
     /* Configured and gone is a different word from never configured. */
