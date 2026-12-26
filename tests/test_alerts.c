@@ -7854,6 +7854,116 @@ static void test_eap_cert_self_signed_quiet_without_db(void) {
 
 #endif /* WITH_SQLITE */
 
+/* ── EAP_CERT_DEFAULT (#273 week 4, third rule) ────────────
+ *
+ * Baseline-free, unlike its two siblings above: no beacon, no
+ * eap_baseline row and no open database are needed to fire, only a
+ * decoded certificate whose Subject CN or Issuer CN matches
+ * src/eap_cert_default.h's table. Reuses this file's DER/TLS
+ * builders (ecn_tls_req, ecn_tls_cert_record, ecn_build_cert), with
+ * one more wrapper that -- unlike ecn_feed_cert/ecn_feed_cert_ss --
+ * sets issuer and subject independently, since a default-string match
+ * on either field must be provable on its own.
+ *
+ * All of this section's non-trivial tests stay inside the
+ * WITH_SQLITE guard below: not because the rule needs SQLite (it
+ * does not — see its own header comment in
+ * src/alerts/rules_eap_cert.c), but because the DER/TLS builders
+ * these tests reuse (ecn_tls_req, ecn_tls_cert_record,
+ * ecn_build_cert) are themselves declared inside the CN_MISMATCH
+ * section's WITH_SQLITE guard above. Only the empty-state test below
+ * needs no builder and runs in every config, same as its two
+ * siblings'. */
+
+#ifdef WITH_SQLITE
+
+static void ecn_feed_cert_pair(const uint8_t bssid[6], const uint8_t sta[6],
+                               const char *issuer_cn, const char *subject_cn) {
+    uint8_t cert[512];
+    size_t clen = ecn_build_cert(issuer_cn, subject_cn, cert);
+    uint8_t rec[600];
+    int rn = ecn_tls_cert_record(rec, cert, (int)clen);
+    uint8_t f[700];
+    int n = ecn_tls_req(f, EAP_TYPE_PEAP, rec, rn);
+    eap_track_observe(bssid, sta, 1, f, n, time(NULL));
+}
+
+static void test_eap_cert_default_fires_on_subject_cn_match(void) {
+    /* No beacon, no baseline, no open database: proves the rule needs
+     * none of them. */
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe3,0x00,0x00,0x00,0x00,0x01};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x01};
+    ecn_feed_cert_pair(bssid, sta, "Some Internal CA",
+                       "Example Server Certificate");
+
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_EAP_CERT_DEFAULT);
+    ASSERT(idx >= 0);
+    ASSERT_EQ((int)s.alerts[idx].sev, (int)ALERT_SEV_WARN);
+    ASSERT(strstr(s.alerts[idx].detail, "Example Server Certificate") != NULL);
+    ASSERT(strstr(s.alerts[idx].detail, "Subject CN") != NULL);
+}
+
+static void test_eap_cert_default_fires_on_issuer_cn_match(void) {
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe3,0x00,0x00,0x00,0x00,0x02};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x02};
+    ecn_feed_cert_pair(bssid, sta, "Example Certificate Authority",
+                       "radius.corp.example");
+
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_EAP_CERT_DEFAULT);
+    ASSERT(idx >= 0);
+    ASSERT(strstr(s.alerts[idx].detail, "Example Certificate Authority") != NULL);
+    ASSERT(strstr(s.alerts[idx].detail, "Issuer CN") != NULL);
+}
+
+static void test_eap_cert_default_quiet_when_neither_matches(void) {
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe3,0x00,0x00,0x00,0x00,0x03};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x03};
+    ecn_feed_cert_pair(bssid, sta, "Rogue CA", "evil.example");
+
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_CERT_DEFAULT), -1);
+}
+
+static void test_eap_cert_default_fires_regardless_of_unrelated_baseline(void) {
+    /* A beacon and a learned baseline for a *different* SSID/CN exist
+     * -- proves the baseline is never consulted by this rule, unlike
+     * its two siblings, which both read it. */
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe3,0x00,0x00,0x00,0x00,0x04};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x04};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    ecn_feed_cert_pair(bssid, sta, "Some Internal CA",
+                       "Example Server Certificate");
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(ecn_write_baseline("corp-wifi", "radius.corp.example"), 0);
+
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_EAP_CERT_DEFAULT);
+    ASSERT(idx >= 0);
+    ASSERT(strstr(s.alerts[idx].detail, "corp-wifi") != NULL);
+
+    db_close(); unlink(path);
+}
+#endif /* WITH_SQLITE */
+
+static void test_eap_cert_default_empty_state_is_quiet(void) {
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_CERT_DEFAULT), -1);
+}
+
 /* Runs in every config, same reasoning as CN_MISMATCH's own empty-state
  * test. */
 static void test_eap_cert_self_signed_empty_state_is_quiet(void) {
@@ -14902,9 +15012,14 @@ void run_alerts_tests(void) {
     RUN_TEST(test_eap_cert_self_signed_quiet_without_baseline);
     RUN_TEST(test_eap_cert_self_signed_quiet_without_beacon);
     RUN_TEST(test_eap_cert_self_signed_quiet_without_db);
+    RUN_TEST(test_eap_cert_default_fires_on_subject_cn_match);
+    RUN_TEST(test_eap_cert_default_fires_on_issuer_cn_match);
+    RUN_TEST(test_eap_cert_default_quiet_when_neither_matches);
+    RUN_TEST(test_eap_cert_default_fires_regardless_of_unrelated_baseline);
 #endif
     RUN_TEST(test_eap_cert_cn_mismatch_empty_state_is_quiet);
     RUN_TEST(test_eap_cert_self_signed_empty_state_is_quiet);
+    RUN_TEST(test_eap_cert_default_empty_state_is_quiet);
     RUN_TEST(test_csa_legit_single_target_quiet);
     RUN_TEST(test_csa_forged_transmitter_is_crit);
     RUN_TEST(test_csa_beacon_address_mismatch_is_not_a_forgery);

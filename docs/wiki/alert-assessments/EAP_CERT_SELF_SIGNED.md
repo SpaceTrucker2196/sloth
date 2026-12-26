@@ -1,7 +1,7 @@
 ---
 type: EAP_CERT_SELF_SIGNED
 technique: T1557.004
-rule_file: src/alerts/rules_eap_cert.c:107 rule_eap_cert_self_signed()
+rule_file: src/alerts/rules_eap_cert.c:117 rule_eap_cert_self_signed()
 count_semantics: fires once per poll tick for each live (station, bssid) EAP-TLS/PEAP/TTLS session that has a decoded server certificate (`have_cert`), a resolvable SSID (the BSSID has beaconed), a learned `eap_baseline` row for that SSID (any row — its fields are not consulted, only its existence), and a `self_signed` verdict from `eap_cert_check()` — the same "fires every tick the condition still holds" shape `EAP_CERT_CN_MISMATCH` has, not a per-event count. The session itself is held by `eap_track.c`'s bounded table and ages out under its own LRU/eviction rule, independent of this rule.
 severity_assessment: not yet run against field traffic, a design read rather than a measured one. WARN as the uncorroborated floor is deliberately lower than `EAP_CERT_CN_MISMATCH`'s unconditional CRIT: a self-signed leaf is weaker evidence on its own, because a legitimate internal-CA enterprise RADIUS deployment can also present a self-signed root with no lure involved — the check cannot distinguish "an operator who runs their own self-signed CA" from "eaphammer's out-of-the-box default" by this signal alone. CRIT on EVIL_TWIN/KARMA_AP corroboration follows the same reasoning `EAP_CERT_CN_MISMATCH` and `PMKID_HARVEST` already use: an independently-flagged BSSID converts a weak signal into a strong one. Neither threshold is derived from field data.
 false_positive_risk: unmeasured in the field. The single largest unexcluded shape: an operator who deliberately runs their own self-signed internal CA for 802.1X (common in smaller enterprise deployments that never bought a CA-signed server certificate) triggers this rule on every session, forever, once a baseline is learned for that SSID — there is no "this specific self-signed cert is expected" allow-list, only the SSID-level baseline-exists gate that `EAP_CERT_CN_MISMATCH` also uses. That operator reads as a permanent WARN unless and until a CA-signed cert is deployed. A second, narrower shape: a captive or guest SSID that intentionally issues its own ad hoc self-signed cert for a low-stakes 802.1X deployment, with a baseline written anyway (e.g. by a test or by an overzealous `--preflight --learn-eap`, were it to exist).
@@ -57,11 +57,11 @@ IP flow). The certificate fields themselves are held in `eap_track.c`'s
 live table but not yet written to JSONL or `sloth.db` (#273, same gap
 `EAP_CERT_CN_MISMATCH` has).
 
-What points to a real attack: the Issuer CN or Subject CN matches a
-known default-shipped string (`eaphammer`'s or `hostapd-wpe`'s bundled
-defaults) — a comparison `EAP_CERT_DEFAULT` would make but this rule
-does not, since that table is unbuilt (no cited source yet, per #73's
-citation discipline); the BSSID also carries `EVIL_TWIN` or `KARMA_AP`
+What points to a real attack: `EAP_CERT_DEFAULT` also fired for the
+same session (the Issuer CN or Subject CN matches a documented
+default-shipped string, `src/eap_cert_default.c`) — independent
+corroboration this rule does not itself check for or raise its own
+severity on; the BSSID also carries `EVIL_TWIN` or `KARMA_AP`
 (the CRIT path); the SSID's baseline was learned from a verified
 legitimate connection that is known, independently, to use a CA-issued
 certificate (so any self-signed presentation is a contradiction of a
@@ -100,10 +100,12 @@ operator should act on it alone. The same caveat as
 `EAP_CERT_CN_MISMATCH`'s assessment: **no field deployment exists yet**,
 so the one number that would most change this rule's practical value —
 what fraction of real enterprise sites run a self-signed internal CA
-with no lure involved — is absent rather than estimated. Building
-`EAP_CERT_DEFAULT` (a cited default-string match) would let a future
-revision escalate this rule's own severity when the self-signed leaf
-also carries a known-default name, without waiting on field data.
+with no lure involved — is absent rather than estimated.
+`EAP_CERT_DEFAULT` is now built and fires independently when the leaf
+also carries a known-default name, but this rule's own severity is
+not wired to that corroboration (its design is fixed WARN with no
+ladder of its own) — a future revision could change that, still
+without waiting on field data.
 
 ## Bibliography
 

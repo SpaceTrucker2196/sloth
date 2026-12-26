@@ -166,11 +166,16 @@ CVE-2023-52424 (SSID Confusion) is the same gap read from the 802.11
 side: SSID is not cryptographically bound into the handshake, so a
 `(SSID, certificate)` baseline is the one check that closes both.
 
-Not built yet (#273 stays open): `EAP_CERT_SELF_SIGNED` (the leaf is
-self-signed, no baseline comparison needed), `EAP_CERT_DEFAULT` (a
-known default-shipped CA/server string), a JSONL record, and
-`sloth --preflight --learn-eap` to populate a baseline from a
-supervised legitimate connection instead of a hand-written row.
+`EAP_CERT_SELF_SIGNED` (the leaf is self-signed, no baseline
+comparison needed) and `EAP_CERT_DEFAULT` (the leaf's Subject CN or
+Issuer CN matches a documented default-shipped CA/server string,
+`src/eap_cert_default.c` — baseline-free, no SSID or beacon needed
+either) are both built; see [[eap-cert-verdict]] and
+`research/cve/2023-52160.md`. Not built yet (#273 stays open): a
+JSONL record, `sloth --preflight --learn-eap` to populate a baseline
+from a supervised legitimate connection instead of a hand-written
+row, and withdrawing `PEAP_NO_SERVER_CERT` once a cert was seen for
+the same session.
 
 ## Export
 

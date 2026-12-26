@@ -442,3 +442,16 @@ X(EAP_CERT_CN_MISMATCH, "T1557.004") /* AiTM — rogue 802.1X server certificate
  * internal CA is also how some legitimate enterprise deployments run);
  * CRIT when the BSSID already carries an EVIL_TWIN/KARMA_AP finding. */
 X(EAP_CERT_SELF_SIGNED, "T1557.004") /* AiTM — self-signed EAP-TLS server certificate on an SSID with a learned baseline */
+/* #273 week 4 (third rule, last of the issue's three cert rules): the
+ * leaf's Subject CN or Issuer CN matches a documented out-of-the-box
+ * default (src/eap_cert_default.h) -- FreeRADIUS's raddb/certs/
+ * bootstrap script's CA ("Example Certificate Authority") or server
+ * leaf ("Example Server Certificate") default, vendored unmodified
+ * into hostapd-wpe. Baseline-free, unlike the two rules above: no
+ * SSID, no beacon and no eap_baseline row are needed, only a decoded
+ * certificate. Fixed WARN -- the issue's own design gives this rule
+ * no corroboration ladder, since a documented default string is
+ * already stronger evidence on its own than a bare self-signed flag.
+ * The JSONL record and --preflight --learn-eap remain unbuilt (#273
+ * stays open). */
+X(EAP_CERT_DEFAULT, "T1557.004") /* AiTM — EAP-TLS server certificate commonName matches a documented out-of-the-box default */

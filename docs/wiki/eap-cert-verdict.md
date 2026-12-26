@@ -114,11 +114,13 @@ distinction [[coverage-assessment]] draws for every rule.
   both built, #273 week 4. **Withdrawing `PEAP_NO_SERVER_CERT` for the
   same session once a cert *was* seen** (the issue's own cross-rule
   note) is not built in either file.
-- **No `EAP_CERT_DEFAULT`.** The known-default-certificate-string match
-  (`hostapd-wpe`/`eaphammer`/FreeRADIUS bootstrap defaults) is a
-  different, baseline-free comparison against a cited table and needs
-  its own research pass before it ships (#73's citation discipline) —
-  not built here, and not this module's job even once it exists.
+- **`EAP_CERT_DEFAULT` is built, but not here.** The
+  known-default-certificate-string match (`src/eap_cert_default.c`,
+  two rows traced to FreeRADIUS's `raddb/certs/bootstrap` script,
+  vendored unmodified into `hostapd-wpe`; `research/cve/2023-52160.md`
+  has the full citation) is a different, baseline-free comparison
+  against a cited table — never this module's job, since it needs no
+  `eap_cert_check()` call and no `eap_baseline_t` at all.
 - **No JSONL record, no `--preflight --learn-eap`.** `fire()` and
   severity/confidence/corroboration *are* now this module's business by
   way of `rule_eap_cert_cn_mismatch()` and `rule_eap_cert_self_signed()`

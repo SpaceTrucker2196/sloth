@@ -6,18 +6,14 @@
 
 /* Compares a decoded EAP-TLS server session (src/eap_session.h) against
  * the operator's per-SSID baseline (src/db.h's eap_baseline_t, #273
- * week 2) -- the comparison the issue's EAP_CERT_CN_MISMATCH and
- * EAP_CERT_SELF_SIGNED rules both need. WIRED TO NOTHING: no rule, no
- * fire(), no capture-path call, no switch; neither daemon links a
- * symbol of it. Kept as its own slice, same reason eap_session.c and
- * the eap_baseline store were each their own day's module: the logic
- * is worth proving correct and mutation-killed before any alert
- * plumbing touches it.
+ * week 2) -- the comparison src/alerts/rules_eap_cert.c's
+ * EAP_CERT_CN_MISMATCH and EAP_CERT_SELF_SIGNED rules both read, as of
+ * #273 week 4.
  *
- * EAP_CERT_DEFAULT (a known-default-certificate-string match) is a
- * different, baseline-free comparison against a cited table of
- * default-shipped CA/server names -- not this module's job, and not
- * yet built.
+ * EAP_CERT_DEFAULT (src/eap_cert_default.h, #273 week 4 third rule) is
+ * a different, baseline-free comparison against a cited table of
+ * default-shipped CA/server names -- not this module's job, and built
+ * separately (it needs no eap_baseline_t at all).
  *
  * Fail-closed throughout: no baseline for the SSID, or no cert
  * decoded yet for this session, means "no finding possible", not "no
