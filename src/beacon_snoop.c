@@ -1434,25 +1434,25 @@ void beacon_record_ev(const uint8_t *bssid, const char *ssid,
                  * that omits the IE does not retract it. Matches how
                  * has_wps accumulates two lines below. */
                 if (rsn->has_wpa1)  g_aps[i].has_wpa1  = 1;
-        g_aps[i].primary_channel  = (uint8_t)rsn->oper_primary_channel;
-        g_aps[i].channel_source   = (uint8_t)rsn->oper_channel_source;
-        g_aps[i].secondary_offset = (uint8_t)rsn->oper_secondary_offset;
-        g_aps[i].center_seg0      = (uint8_t)rsn->oper_center_seg0;
-        g_aps[i].center_seg1      = (uint8_t)rsn->oper_center_seg1;
-        /* Width is upgrade-only within a record: a beacon that omits
-         * the VHT Operation IE should not silently narrow an AP we have
-         * already seen operating at 80 MHz. */
-        if (rsn->oper_width > g_aps[i].operating_width)
-            g_aps[i].operating_width = (uint16_t)rsn->oper_width;
+                g_aps[i].primary_channel  = (uint8_t)rsn->oper_primary_channel;
+                g_aps[i].channel_source   = (uint8_t)rsn->oper_channel_source;
+                g_aps[i].secondary_offset = (uint8_t)rsn->oper_secondary_offset;
+                g_aps[i].center_seg0      = (uint8_t)rsn->oper_center_seg0;
+                g_aps[i].center_seg1      = (uint8_t)rsn->oper_center_seg1;
+                /* Width is upgrade-only within a record: a beacon that omits
+                 * the VHT Operation IE should not silently narrow an AP we have
+                 * already seen operating at 80 MHz. */
+                if (rsn->oper_width > g_aps[i].operating_width)
+                    g_aps[i].operating_width = (uint16_t)rsn->oper_width;
                 if (rsn->owe_trans) g_aps[i].owe_trans = 1;
-        /* A pending switch is live only while the AP keeps announcing
-         * it. Clearing on a beacon without the IE is what makes the
-         * [b] column mean "switching now" rather than "switched once,
-         * some time ago". */
-        g_aps[i].pending_csa_channel =
-            rsn->csa_present ? (uint8_t)rsn->csa_new_channel : 0;
-        g_aps[i].pending_csa_count =
-            rsn->csa_present ? (uint8_t)rsn->csa_switch_count : 0;
+                /* A pending switch is live only while the AP keeps announcing
+                 * it. Clearing on a beacon without the IE is what makes the
+                 * [b] column mean "switching now" rather than "switched once,
+                 * some time ago". */
+                g_aps[i].pending_csa_channel =
+                    rsn->csa_present ? (uint8_t)rsn->csa_new_channel : 0;
+                g_aps[i].pending_csa_count =
+                    rsn->csa_present ? (uint8_t)rsn->csa_switch_count : 0;
                 /* Vendor IE / WPS — only overwrite if we found new
                  * info; preserve a previously-set vendor on bare
                  * re-records. */

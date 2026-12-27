@@ -85,9 +85,10 @@ void bw_update(sloth_state_t *s) {
 
 #ifdef WITH_PCAP
     /* attribute new packets to connections by 5-tuple */
+    /* The modulo keeps this below MAX_PACKETS. A ring overwritten whole
+     * between polls reads as the remainder: the lapped packets are gone
+     * and are not attributed. */
     int new_pkts = (s->pkt_head - s->pkt_bw_cursor + MAX_PACKETS) % MAX_PACKETS;
-    /* if entire ring was overwritten between polls, cap */
-    if (new_pkts > MAX_PACKETS) new_pkts = MAX_PACKETS;
 
     for (int i = 0; i < new_pkts; i++) {
         int idx = (s->pkt_bw_cursor + i) % MAX_PACKETS;
