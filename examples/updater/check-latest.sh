@@ -54,8 +54,9 @@ command -v jq   >/dev/null || { echo "jq is required" >&2; exit 2; }
 TMP="${OUT}.tmp.$$"
 trap 'rm -f "$TMP"' EXIT
 
-# GitHub returns 200 with the release JSON on success, or 404 if the
-# repo has no releases yet. Anything else is a hard failure.
+# GitHub returns 200 with the release JSON on success. --fail makes any
+# other status a hard failure, the 404 of a repo with no releases
+# included: set -e stops here and the previous manifest stays in place.
 resp="$(curl --silent --show-error --fail --max-time 15 "$API")"
 
 tag="$(printf '%s' "$resp" | jq -r '.tag_name')"
