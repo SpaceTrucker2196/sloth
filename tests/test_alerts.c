@@ -7973,6 +7973,205 @@ static void test_eap_cert_self_signed_empty_state_is_quiet(void) {
     ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_CERT_SELF_SIGNED), -1);
 }
 
+/* ── EAP_OUTER_IDENTITY_LEAK (#273 week 4, fourth signal) ──
+ *
+ * The one rule in this file's table that is an exposure finding, not
+ * an AiTM one -- it needs a plain EAP-Response/Identity frame, never
+ * a TLS/certificate flight, so it gets its own tiny frame builder
+ * rather than reusing ecn_tls_req/ecn_tls_cert_record above. Shares
+ * ecn_open_db from the CN_MISMATCH section (still in scope: same
+ * translation unit, declared above under the same WITH_SQLITE guard). */
+
+#ifdef WITH_SQLITE
+
+static int eoil_resp_id(uint8_t *f, const char *user) {
+    int ul = (int)strlen(user);
+    f[0] = 0x02; f[1] = 0x01; f[2] = 0x00; f[3] = (uint8_t)(5 + ul);
+    f[4] = EAP_TYPE_IDENTITY;
+    memcpy(f + 5, user, (size_t)ul);
+    return 5 + ul;
+}
+
+static int eoil_write_baseline(const char *ssid, eap_identity_policy_t policy) {
+    eap_baseline_t b; memset(&b, 0, sizeof(b));
+    snprintf(b.ssid, sizeof(b.ssid), "%s", ssid);
+    b.identity_policy = policy;
+    char err[128];
+    return db_eap_baseline_write(&b, err, sizeof(err));
+}
+
+static void test_eap_outer_identity_leak_fires_must_be_anonymous(void) {
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe4,0x00,0x00,0x00,0x00,0x01};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x01};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    uint8_t f[80];
+    eap_track_observe(bssid, sta, 0, f, eoil_resp_id(f, "alice@corp.example"),
+                      time(NULL));
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(eoil_write_baseline("corp-wifi", EAP_IDENTITY_MUST_BE_ANONYMOUS), 0);
+
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_EAP_OUTER_IDENTITY_LEAK);
+    ASSERT(idx >= 0);
+    ASSERT_EQ((int)s.alerts[idx].sev, (int)ALERT_SEV_WARN);
+    ASSERT(strstr(s.alerts[idx].detail, "alice@corp.example") != NULL);
+    ASSERT(strstr(s.alerts[idx].detail, "corp-wifi") != NULL);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_outer_identity_leak_quiet_when_anonymous(void) {
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe4,0x00,0x00,0x00,0x00,0x02};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x02};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    uint8_t f[80];
+    eap_track_observe(bssid, sta, 0, f,
+                      eoil_resp_id(f, "anonymous@corp.example"), time(NULL));
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(eoil_write_baseline("corp-wifi", EAP_IDENTITY_MUST_BE_ANONYMOUS), 0);
+
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_OUTER_IDENTITY_LEAK), -1);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_outer_identity_leak_realm_only_accepts_bare_realm(void) {
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe4,0x00,0x00,0x00,0x00,0x03};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x03};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    uint8_t f[80];
+    eap_track_observe(bssid, sta, 0, f, eoil_resp_id(f, "@corp.example"),
+                      time(NULL));
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(eoil_write_baseline("corp-wifi", EAP_IDENTITY_REALM_ONLY), 0);
+
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_OUTER_IDENTITY_LEAK), -1);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_outer_identity_leak_realm_only_fires_on_full_identity(void) {
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe4,0x00,0x00,0x00,0x00,0x04};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x04};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    uint8_t f[80];
+    eap_track_observe(bssid, sta, 0, f, eoil_resp_id(f, "bob@corp.example"),
+                      time(NULL));
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(eoil_write_baseline("corp-wifi", EAP_IDENTITY_REALM_ONLY), 0);
+
+    alerts_update(&s);
+    int idx = find_alert(&s, ALERT_TYPE_EAP_OUTER_IDENTITY_LEAK);
+    ASSERT(idx >= 0);
+    ASSERT(strstr(s.alerts[idx].detail, "realm-only or anonymous") != NULL);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_outer_identity_leak_free_never_fires(void) {
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe4,0x00,0x00,0x00,0x00,0x05};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x05};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    uint8_t f[80];
+    eap_track_observe(bssid, sta, 0, f, eoil_resp_id(f, "carol@corp.example"),
+                      time(NULL));
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(eoil_write_baseline("corp-wifi", EAP_IDENTITY_FREE), 0);
+
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_OUTER_IDENTITY_LEAK), -1);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_outer_identity_leak_quiet_without_baseline(void) {
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe4,0x00,0x00,0x00,0x00,0x06};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x06};
+    add_beacon(&s, "corp-wifi", bssid, "WPA2");
+    uint8_t f[80];
+    eap_track_observe(bssid, sta, 0, f, eoil_resp_id(f, "dave@corp.example"),
+                      time(NULL));
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    /* No db_eap_baseline_write() call: nothing learned for this SSID.
+     * Checked by mutation (converge.md step 5): removing the rule's own
+     * `if (db_eap_baseline_read(...) != 1) continue;` left this
+     * assertion green, because db_eap_baseline_read() memsets its out
+     * parameter to all-zero before it looks for a row (src/db.c), and
+     * zero is EAP_IDENTITY_FREE -- the one policy identity_violates_
+     * policy() never fires for. So an unlearned SSID and a learned
+     * FREE policy are indistinguishable to this rule by construction,
+     * not only by this explicit gate; the case this test names is
+     * real, but this mutation cannot isolate which of the two
+     * mechanisms is holding it quiet. */
+
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_OUTER_IDENTITY_LEAK), -1);
+
+    db_close(); unlink(path);
+}
+
+static void test_eap_outer_identity_leak_quiet_without_beacon(void) {
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    uint8_t bssid[6] = {0xe4,0x00,0x00,0x00,0x00,0x07};
+    uint8_t sta[6]   = {0x02,0x00,0x00,0x00,0x00,0x07};
+    /* No add_beacon(): the session's BSSID has no known SSID to look a
+     * baseline up by. Checked by mutation (converge.md step 5): forcing
+     * the rule's own `if (!ssid || !ssid[0]) continue;` to never fire
+     * left this assertion green, because db_eap_baseline_read() rejects
+     * a NULL/empty SSID on its own (src/db.c, "empty SSID") before any
+     * row lookup runs. The case this test names is real (no beacon, no
+     * SSID) but this specific gate is not what isolates it -- the
+     * baseline read's own defence does, the same redundancy its two
+     * cert-rule siblings' "quiet_without_beacon" tests have. */
+    uint8_t f[80];
+    eap_track_observe(bssid, sta, 0, f, eoil_resp_id(f, "erin@corp.example"),
+                      time(NULL));
+
+    char path[TEST_TMP_MAX];
+    ecn_open_db(path, sizeof(path));
+    ASSERT_EQ(eoil_write_baseline("corp-wifi", EAP_IDENTITY_MUST_BE_ANONYMOUS), 0);
+
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_OUTER_IDENTITY_LEAK), -1);
+
+    db_close(); unlink(path);
+}
+#endif /* WITH_SQLITE */
+
+static void test_eap_outer_identity_leak_empty_state_is_quiet(void) {
+    alerts_clear(); eap_track_clear();
+    sloth_state_t s; seed_state(&s);
+    alerts_update(&s);
+    ASSERT_EQ(find_alert(&s, ALERT_TYPE_EAP_OUTER_IDENTITY_LEAK), -1);
+}
+
 /* ── CSA abuse rule (#63) ────────────────────────────────── */
 
 static void add_csa(sloth_state_t *s, const uint8_t *bssid,
@@ -15016,10 +15215,18 @@ void run_alerts_tests(void) {
     RUN_TEST(test_eap_cert_default_fires_on_issuer_cn_match);
     RUN_TEST(test_eap_cert_default_quiet_when_neither_matches);
     RUN_TEST(test_eap_cert_default_fires_regardless_of_unrelated_baseline);
+    RUN_TEST(test_eap_outer_identity_leak_fires_must_be_anonymous);
+    RUN_TEST(test_eap_outer_identity_leak_quiet_when_anonymous);
+    RUN_TEST(test_eap_outer_identity_leak_realm_only_accepts_bare_realm);
+    RUN_TEST(test_eap_outer_identity_leak_realm_only_fires_on_full_identity);
+    RUN_TEST(test_eap_outer_identity_leak_free_never_fires);
+    RUN_TEST(test_eap_outer_identity_leak_quiet_without_baseline);
+    RUN_TEST(test_eap_outer_identity_leak_quiet_without_beacon);
 #endif
     RUN_TEST(test_eap_cert_cn_mismatch_empty_state_is_quiet);
     RUN_TEST(test_eap_cert_self_signed_empty_state_is_quiet);
     RUN_TEST(test_eap_cert_default_empty_state_is_quiet);
+    RUN_TEST(test_eap_outer_identity_leak_empty_state_is_quiet);
     RUN_TEST(test_csa_legit_single_target_quiet);
     RUN_TEST(test_csa_forged_transmitter_is_crit);
     RUN_TEST(test_csa_beacon_address_mismatch_is_not_a_forgery);

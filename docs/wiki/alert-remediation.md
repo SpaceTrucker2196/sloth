@@ -10,7 +10,7 @@ by `web/tools/alertkb.c`, never copied by hand).
 step's basis; each section names its own), `docs/wiki/alerts.md` and
 `docs/views/alerts.md` (what each rule fires on).
 
-**Last updated**: 2026-12-27 (#291: ISO_PORT_STEAL, EAP_CERT_CN_MISMATCH, EAP_CERT_SELF_SIGNED and EAP_CERT_DEFAULT, a section each; the suite now holds every type to one). 2026-12-14 (#256 step 2: SENSOR_RELOCATED, a section of its own). 2026-12-14 (#264: SSID_WATCH, a section of its own; sloth-mesh's knowledge base needs one for every type). 2026-12-14 (#220: NR_POISON, its investigate and fix steps from research/tools/responder.md). 2026-12-01 (#263: DHCP_OPT121_VPN_DECLOAK, the TunnelVision DHCP option 121 route shapes, CVE-2024-3661). 2026-11-24 (SENSOR_SUPPRESSED cites pages the sloth contract ships, `alerts.md` and `jsonl-schema.md`, so sloth-mesh's knowledge base can hold it to them; [[coverage-assessment]] stays the reference). 2026-11-23 (#242 item 4 review: SENSOR_SUPPRESSED on the own-state list). 2026-11-23 (#242 item 4: SENSOR_SUPPRESSED). 2026-11-11 (SENSOR_UNDERVOLT, SENSOR_SOURCE_DOWN). 2026-11-11 (#172: PMKID_HARVEST, HANDSHAKE_HARVEST). 2026-11-11 (#187 S2: KARMA_PROBE_FORGE). 2026-11-08 (#186: ADSB_EMERGENCY). 2026-11-03 (#173: FRAG_PLAINTEXT reads the station pair from the view; PM_FORGE's 900 s report window). 2026-11-03 (the four GNSS types). 2026-10-26 (the last two unconditioned "locate and
+**Last updated**: 2026-12-27 (#273 week 4, fourth rule: EAP_OUTER_IDENTITY_LEAK, a section of its own; T1040 same as CLEARTEXT_CRED). 2026-12-27 (#291: ISO_PORT_STEAL, EAP_CERT_CN_MISMATCH, EAP_CERT_SELF_SIGNED and EAP_CERT_DEFAULT, a section each; the suite now holds every type to one). 2026-12-14 (#256 step 2: SENSOR_RELOCATED, a section of its own). 2026-12-14 (#264: SSID_WATCH, a section of its own; sloth-mesh's knowledge base needs one for every type). 2026-12-14 (#220: NR_POISON, its investigate and fix steps from research/tools/responder.md). 2026-12-01 (#263: DHCP_OPT121_VPN_DECLOAK, the TunnelVision DHCP option 121 route shapes, CVE-2024-3661). 2026-11-24 (SENSOR_SUPPRESSED cites pages the sloth contract ships, `alerts.md` and `jsonl-schema.md`, so sloth-mesh's knowledge base can hold it to them; [[coverage-assessment]] stays the reference). 2026-11-23 (#242 item 4 review: SENSOR_SUPPRESSED on the own-state list). 2026-11-23 (#242 item 4: SENSOR_SUPPRESSED). 2026-11-11 (SENSOR_UNDERVOLT, SENSOR_SOURCE_DOWN). 2026-11-11 (#172: PMKID_HARVEST, HANDSHAKE_HARVEST). 2026-11-11 (#187 S2: KARMA_PROBE_FORGE). 2026-11-08 (#186: ADSB_EMERGENCY). 2026-11-03 (#173: FRAG_PLAINTEXT reads the station pair from the view; PM_FORGE's 900 s report window). 2026-11-03 (the four GNSS types). 2026-10-26 (the last two unconditioned "locate and
 remove" steps made conditional on the premises, as the rest are;
 review: WEAK_TLS aimed at the client
 that offered the old version; every on-device step conditional on the
@@ -2336,6 +2336,36 @@ Sources: `research/cve/2023-52160.md`
 handset that has not taken it stays exposed.
 
 Sources: `research/cve/2023-52160.md`
+
+## `EAP_OUTER_IDENTITY_LEAK`
+
+**Investigate**
+
+1. Note the client, the BSSID, the SSID and the outer identity the
+   detail carries. The SSID's learned baseline says identities must be
+   anonymous (or realm-only) and this one was not — the client's real
+   username went out in the clear, to anyone in range of the AP, before
+   any tunnel came up.
+2. Check whether the finding repeats for the same client or spreads
+   across many: one client points at a single misconfigured device,
+   many point at the fleet's supplicant profile.
+3. This is a posture finding, not proof of an attacker: it fires on a
+   network where nobody is listening, the same way `CLEARTEXT_CRED`
+   does. The exposure is real regardless.
+
+**Fix**
+
+1. Set the client's outer identity to "anonymous" (or "anonymous@realm"
+   for the home realm), the same supplicant setting PEAP and TTLS both
+   expect.
+2. If one device keeps leaking after its profile is fixed, check for a
+   second, unmanaged profile or a factory-reset device that lost its
+   configuration.
+
+**Vendor fix:** none named by the source; the anonymous-outer-identity
+convention is a supplicant configuration choice, not a patch.
+
+Sources: `research/mitre/T1040.md`
 
 ## Related pages
 

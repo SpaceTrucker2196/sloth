@@ -455,3 +455,19 @@ X(EAP_CERT_SELF_SIGNED, "T1557.004") /* AiTM — self-signed EAP-TLS server cert
  * The JSONL record and --preflight --learn-eap remain unbuilt (#273
  * stays open). */
 X(EAP_CERT_DEFAULT, "T1557.004") /* AiTM — EAP-TLS server certificate commonName matches a documented out-of-the-box default */
+/* #273 week 4 (fourth rule, the issue's fourth signal): the clear-text
+ * EAP-Response/Identity outer identity (src/eap_session.c's
+ * outer_identity/outer_leak, fed from every such frame since week 3)
+ * violates the SSID's learned eap_baseline.identity_policy --
+ * FREE never fires, REALM_ONLY fires on a full user@realm identity (a
+ * bare @realm or anonymous/anonymous@realm is accepted),
+ * MUST_BE_ANONYMOUS fires on anything but anonymous/anonymous@realm.
+ * An exposure finding, not an AiTM one (see sloth_exposure.def CREDS/
+ * AIR below): the operator's own client is leaking a username in the
+ * clear, regardless of whether the AP is rogue. MITRE T1040 (Network
+ * Sniffing) -- the same citation CLEARTEXT_CRED uses, extended in
+ * research/mitre/T1040.md -- not T1557.004, since this is about the
+ * client's exposure, not the server's identity. No baseline learned
+ * for the SSID: not checked, same fail-closed rule its three siblings
+ * use. --preflight --learn-eap remains unbuilt (#273 stays open). */
+X(EAP_OUTER_IDENTITY_LEAK, "T1040") /* Network Sniffing — EAP outer identity violates the SSID's learned anonymity policy */

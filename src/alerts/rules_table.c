@@ -83,6 +83,7 @@ static const alert_rule_t wifi_rules[] = {
     R(rule_eap_cert_cn_mismatch),
     R(rule_eap_cert_self_signed),
     R(rule_eap_cert_default),
+    R(rule_eap_outer_identity_leak),
     R(rule_beacon_flood),
     R(rule_auth_flood),
     R(rule_assoc_flood),

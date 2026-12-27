@@ -168,3 +168,5 @@ X(ISO_PORT_STEAL,                      NONE,     NA,  "")
 X(EAP_CERT_CN_MISMATCH,                 NONE,     NA,  "")
 X(EAP_CERT_SELF_SIGNED,                 NONE,     NA,  "")
 X(EAP_CERT_DEFAULT,                     NONE,     NA,  "")
+X(EAP_OUTER_IDENTITY_LEAK,               CREDS,    AIR,
+  "Set the client's outer identity to \"anonymous\" (or \"anonymous@realm\" for the home realm), the same supplicant setting PEAP and TTLS both expect.")

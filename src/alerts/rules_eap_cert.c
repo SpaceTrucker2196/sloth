@@ -1,10 +1,16 @@
-/* EAP_CERT_CN_MISMATCH, EAP_CERT_SELF_SIGNED and EAP_CERT_DEFAULT --
- * issue #273 week 4. CN_MISMATCH is the "smallest real version" the
- * issue's own plan recommends shipping first ("Cert-CN capture +
- * operator baseline + one alert. The default-string table and
- * self-signed flag can land in the follow-up PR without breaking the
- * design"); SELF_SIGNED and DEFAULT are that follow-up, in the order
- * the issue lists its three rules. The JSONL record and
+/* EAP_CERT_CN_MISMATCH, EAP_CERT_SELF_SIGNED, EAP_CERT_DEFAULT and
+ * EAP_OUTER_IDENTITY_LEAK -- issue #273 week 4. CN_MISMATCH is the
+ * "smallest real version" the issue's own plan recommends shipping
+ * first ("Cert-CN capture + operator baseline + one alert. The
+ * default-string table and self-signed flag can land in the
+ * follow-up PR without breaking the design"); SELF_SIGNED and DEFAULT
+ * are that follow-up, in the order the issue lists its three cert
+ * rules. OUTER_IDENTITY_LEAK is the issue's fourth signal, the
+ * outer-identity one, added once the baseline's identity_policy field
+ * existed to gate it (db.h, shipped 2026-12-17) -- unlike the three
+ * cert rules, it is an exposure finding (sloth_exposure.def CREDS/
+ * AIR), not an AiTM one: it says the operator's own client leaked a
+ * username, not that the AP is rogue. The JSONL record and
  * `--preflight --learn-eap` are still not built here; #273 stays open
  * for them.
  *
@@ -157,11 +163,83 @@ void rule_eap_cert_self_signed(const sloth_state_t *s, time_t now) {
              "EAP_CERT_SELF_SIGNED", detail, key, NULL, 0, now);
     }
 }
+
+/* Does `id` violate `policy`, using the same anonymous/@realm
+ * classification eap_session.c and eap_track.c already use (the
+ * identity itself is unclamped raw bytes up to outer_identity's 64-byte
+ * cap, which is always NUL-terminated by clamp_copy()). FREE never
+ * violates. REALM_ONLY accepts a bare "@realm" or a full anonymous
+ * identity in addition to it -- that is exactly outer_leak's own
+ * anon test, so REALM_ONLY reuses it rather than duplicating it.
+ * MUST_BE_ANONYMOUS is stricter: a bare "@realm" is no longer enough,
+ * only "anonymous" or "anonymous@realm" passes. */
+static int identity_violates_policy(const char *id, eap_identity_policy_t policy) {
+    switch (policy) {
+    case EAP_IDENTITY_FREE:
+        return 0;
+    case EAP_IDENTITY_REALM_ONLY:
+        return (strncmp(id, "anonymous", 9) != 0) && id[0] != '@';
+    case EAP_IDENTITY_MUST_BE_ANONYMOUS:
+        return strncmp(id, "anonymous", 9) != 0;
+    }
+    return 0;
+}
+
+/* #273 week 4 (fourth signal): the outer identity eap_session.c already
+ * records for every live session violates the SSID's learned
+ * identity_policy. An exposure finding (sloth_exposure.def CREDS/AIR),
+ * not an AiTM one like its three siblings above -- the operator's own
+ * client leaked a username, independent of whether the BSSID is rogue.
+ * No corroboration ladder: unlike a cert mismatch, there is nothing an
+ * EVIL_TWIN/KARMA_AP finding on the BSSID would add to "this client's
+ * own identity is not anonymous," so this stays a fixed WARN. */
+void rule_eap_outer_identity_leak(const sloth_state_t *s, time_t now) {
+    sloth_eap_session_t sess[EAP_SESSION_MAX];
+    int n = eap_track_sessions_snapshot(sess, EAP_SESSION_MAX);
+
+    for (int i = 0; i < n; i++) {
+        const sloth_eap_session_t *sv = &sess[i];
+        if (!sv->outer_set) continue;
+
+        const char *ssid = ssid_for_bssid(s, sv->bssid);
+        if (!ssid || !ssid[0]) continue;
+
+        eap_baseline_t baseline;
+        char err[128];
+        if (db_eap_baseline_read(ssid, &baseline, err, sizeof(err)) != 1)
+            continue;   /* no baseline learned for this SSID: not checked */
+
+        if (!identity_violates_policy(sv->outer_identity,
+                                       baseline.identity_policy))
+            continue;
+
+        char bssid_s[20], sta_s[20];
+        fmt_bssid(bssid_s, sv->bssid);
+        mac_to_str(sv->station_mac, sta_s, sizeof(sta_s));
+
+        char key[ALERT_KEY_LEN];
+        char detail[ALERT_DETAIL_LEN];
+        snprintf(key, sizeof(key), "eapouterid:%s:%s", bssid_s, sta_s);
+        snprintf(detail, sizeof(detail),
+                 "%.17s -> %.17s sent EAP outer identity \"%.64s\" on SSID "
+                 "\"%.32s\", whose learned policy requires %s",
+                 sta_s, bssid_s, sv->outer_identity, ssid,
+                 baseline.identity_policy == EAP_IDENTITY_MUST_BE_ANONYMOUS
+                     ? "an anonymous identity"
+                     : "a realm-only or anonymous identity");
+
+        fire(ALERT_TYPE_EAP_OUTER_IDENTITY_LEAK, ALERT_SEV_WARN,
+             "EAP_OUTER_IDENTITY_LEAK", detail, key, NULL, 0, now);
+    }
+}
 #else
 void rule_eap_cert_cn_mismatch(const sloth_state_t *s, time_t now) {
     (void)s; (void)now;
 }
 void rule_eap_cert_self_signed(const sloth_state_t *s, time_t now) {
+    (void)s; (void)now;
+}
+void rule_eap_outer_identity_leak(const sloth_state_t *s, time_t now) {
     (void)s; (void)now;
 }
 #endif /* WITH_SQLITE */
