@@ -10,7 +10,7 @@ by `web/tools/alertkb.c`, never copied by hand).
 step's basis; each section names its own), `docs/wiki/alerts.md` and
 `docs/views/alerts.md` (what each rule fires on).
 
-**Last updated**: 2026-12-14 (#256 step 2: SENSOR_RELOCATED, a section of its own). 2026-12-14 (#264: SSID_WATCH, a section of its own; sloth-mesh's knowledge base needs one for every type). 2026-12-14 (#220: NR_POISON, its investigate and fix steps from research/tools/responder.md). 2026-12-01 (#263: DHCP_OPT121_VPN_DECLOAK, the TunnelVision DHCP option 121 route shapes, CVE-2024-3661). 2026-11-24 (SENSOR_SUPPRESSED cites pages the sloth contract ships, `alerts.md` and `jsonl-schema.md`, so sloth-mesh's knowledge base can hold it to them; [[coverage-assessment]] stays the reference). 2026-11-23 (#242 item 4 review: SENSOR_SUPPRESSED on the own-state list). 2026-11-23 (#242 item 4: SENSOR_SUPPRESSED). 2026-11-11 (SENSOR_UNDERVOLT, SENSOR_SOURCE_DOWN). 2026-11-11 (#172: PMKID_HARVEST, HANDSHAKE_HARVEST). 2026-11-11 (#187 S2: KARMA_PROBE_FORGE). 2026-11-08 (#186: ADSB_EMERGENCY). 2026-11-03 (#173: FRAG_PLAINTEXT reads the station pair from the view; PM_FORGE's 900 s report window). 2026-11-03 (the four GNSS types). 2026-10-26 (the last two unconditioned "locate and
+**Last updated**: 2026-12-27 (#291: ISO_PORT_STEAL, EAP_CERT_CN_MISMATCH, EAP_CERT_SELF_SIGNED and EAP_CERT_DEFAULT, a section each; the suite now holds every type to one). 2026-12-14 (#256 step 2: SENSOR_RELOCATED, a section of its own). 2026-12-14 (#264: SSID_WATCH, a section of its own; sloth-mesh's knowledge base needs one for every type). 2026-12-14 (#220: NR_POISON, its investigate and fix steps from research/tools/responder.md). 2026-12-01 (#263: DHCP_OPT121_VPN_DECLOAK, the TunnelVision DHCP option 121 route shapes, CVE-2024-3661). 2026-11-24 (SENSOR_SUPPRESSED cites pages the sloth contract ships, `alerts.md` and `jsonl-schema.md`, so sloth-mesh's knowledge base can hold it to them; [[coverage-assessment]] stays the reference). 2026-11-23 (#242 item 4 review: SENSOR_SUPPRESSED on the own-state list). 2026-11-23 (#242 item 4: SENSOR_SUPPRESSED). 2026-11-11 (SENSOR_UNDERVOLT, SENSOR_SOURCE_DOWN). 2026-11-11 (#172: PMKID_HARVEST, HANDSHAKE_HARVEST). 2026-11-11 (#187 S2: KARMA_PROBE_FORGE). 2026-11-08 (#186: ADSB_EMERGENCY). 2026-11-03 (#173: FRAG_PLAINTEXT reads the station pair from the view; PM_FORGE's 900 s report window). 2026-11-03 (the four GNSS types). 2026-10-26 (the last two unconditioned "locate and
 remove" steps made conditional on the premises, as the rest are;
 review: WEAK_TLS aimed at the client
 that offered the old version; every on-device step conditional on the
@@ -2231,6 +2231,112 @@ Sources: `docs/wiki/alerts.md`
 **Vendor fix:** not applicable; this is the sensor's own state.
 
 Sources: `docs/wiki/alerts.md`, `docs/wiki/jsonl-schema.md`
+## `ISO_PORT_STEAL`
+
+**Investigate**
+
+1. Note the station, the two BSSIDs, the channels and the time between
+   the two frames: one client address sent data to two related BSSIDs
+   inside two seconds. Sloth does not say which frame was forged.
+2. Check that both BSSIDs are access points of one site. The rule reads
+   "related" from the addresses alone (at most two octets differ).
+3. Identify the client. A host that runs two radios under one address
+   makes the same shape with no attack.
+
+**Fix**
+
+1. Do not rely on client isolation alone to keep clients of one network
+   apart: the source found that it fails on every router the authors
+   tested. Put clients that must not reach each other on separate
+   networks.
+2. Update AP firmware where the vendor has an advisory for
+   CVE-2022-47522, the same forwarding weakness.
+
+**Vendor fix:** per-vendor advisories; the source says 802.11 does not
+authenticate which radio may claim a transmit address, so an unpatched
+AP stays exposed.
+
+Sources: `research/papers/airsnitch-ndss2026.md`
+
+## `EAP_CERT_CN_MISMATCH`
+
+**Investigate**
+
+1. Note the client, the BSSID and the SSID. The server certificate heard
+   for that SSID matches no name in the baseline that the operator
+   recorded, and the BSSID is not on the baseline's allow-list.
+2. Ask whether the RADIUS server's certificate was issued again under a
+   new name, or whether a second server answers for the SSID. An old
+   baseline looks the same as a rogue AP to this rule.
+3. Check for an `EVIL_TWIN` or a `KARMA_AP` on the same BSSID; the
+   detail says when there is one.
+
+**Fix**
+
+1. Set `ca_cert` and `domain_suffix_match` on every 802.1X client, so it
+   only completes the exchange against the operator's server.
+2. If the certificate is the operator's own, correct the SSID's baseline.
+3. If a BSSID is not the operator's and it is on premises the operator
+   controls, locate it and remove it; otherwise report it to whoever
+   runs the site. Do not join or probe it.
+
+**Vendor fix:** the supplicant fix for CVE-2023-52160 is upstream; a
+handset that has not taken it stays exposed.
+
+Sources: `research/cve/2023-52160.md`
+
+## `EAP_CERT_SELF_SIGNED`
+
+**Investigate**
+
+1. Note the client, the BSSID and the SSID. The server certificate heard
+   is self-signed: its issuer and its subject are the same name.
+2. Ask whether the site runs its own self-signed certificate for 802.1X.
+   Some legitimate deployments do, and the alert then stands for as long
+   as that certificate is in use.
+3. Check for an `EVIL_TWIN` or a `KARMA_AP` on the same BSSID. The
+   source names self-signed certificates as the default of `eaphammer`
+   and `hostapd-wpe`, and the alert is CRIT when one of the two is there.
+
+**Fix**
+
+1. Set `ca_cert` and `domain_suffix_match` on every 802.1X client, so it
+   only completes the exchange against the operator's server.
+2. If a BSSID is not the operator's and it is on premises the operator
+   controls, locate it and remove it; otherwise report it to whoever
+   runs the site. Do not join or probe it.
+
+**Vendor fix:** the supplicant fix for CVE-2023-52160 is upstream; a
+handset that has not taken it stays exposed.
+
+Sources: `research/cve/2023-52160.md`
+
+## `EAP_CERT_DEFAULT`
+
+**Investigate**
+
+1. Note the client, the BSSID and the name in the detail. It is a
+   default of FreeRADIUS's certificate script, which `hostapd-wpe`
+   ships unchanged.
+2. Ask whether the BSSID is a lab, a demonstration or a RADIUS server
+   that was never given its own certificate. This rule cannot tell one
+   of those from a rogue AP.
+
+**Fix**
+
+1. If the RADIUS server is the operator's, replace the default
+   certificate with one issued for that server.
+2. Set `ca_cert` and `domain_suffix_match` on every 802.1X client, so it
+   only completes the exchange against the operator's server.
+3. If a BSSID is not the operator's and it is on premises the operator
+   controls, locate it and remove it; otherwise report it to whoever
+   runs the site. Do not join or probe it.
+
+**Vendor fix:** the supplicant fix for CVE-2023-52160 is upstream; a
+handset that has not taken it stays exposed.
+
+Sources: `research/cve/2023-52160.md`
+
 ## Related pages
 
 - [[alerts]] — the engine and the rules

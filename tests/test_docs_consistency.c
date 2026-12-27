@@ -12,6 +12,7 @@
 #include "data_socket.h"
 #include "alerts.h"
 #include "alerts/rules.h"
+#include "rule_coverage_live.h"
 
 /*
  * Docs-consistency guard — issue #96.
@@ -692,6 +693,45 @@ static void test_wiki_counts_match_build(void) {
        otherwise pass this test by checking nothing at all. */
     ASSERT_GE(pages, 40);
     ASSERT_GE(with_claims, 1);
+}
+
+/* docs/wiki/alert-remediation.md: one section for each alert type, with
+ * the parts sloth-mesh's alert knowledge base is built from. sloth-mesh's
+ * suite holds the vendored page to the same shape, so a type without a
+ * section was red there and green here (#291). Seen red with a section
+ * renamed, and with its Fix step or its Sources line removed. */
+static void test_every_alert_type_has_a_remediation_section(void) {
+    char *page = slurp("docs/wiki/alert-remediation.md");
+    ASSERT(page != NULL);
+    if (!page) return;
+    for (int t = 0; t < ALERT_TYPE_COUNT; t++) {
+        char head[96];
+        snprintf(head, sizeof(head), "\n## `%s`\n", cov_kind_name((alert_type_t)t));
+        const char *b = strstr(page, head);
+        if (!b) fprintf(stderr, "  %s has no section\n", cov_kind_name((alert_type_t)t));
+        ASSERT(b != NULL);
+        if (!b) continue;
+        b += strlen(head);
+        ASSERT(strstr(b, head) == NULL);
+        const char *e = strstr(b, "\n## ");
+        static const char *const part[] = {
+            "\n**Investigate**\n\n1. ", "\n**Fix**\n\n1. ", "\n**Vendor fix:** ",
+            "\nSources: `",
+        };
+        /* The first part follows the heading's own newline. */
+        const char *at = b - 1;
+        for (size_t i = 0; i < sizeof(part) / sizeof(part[0]); i++) {
+            const char *f = strstr(at, part[i]);
+            int in = f && (!e || f < e);
+            if (!in)
+                fprintf(stderr, "  %s: no \"%s\" in its section, or out of order\n",
+                        cov_kind_name((alert_type_t)t), part[i] + 1);
+            ASSERT(in);
+            if (!in) break;
+            at = f;
+        }
+    }
+    free(page);
 }
 
 /* agents/ states the same counts, and until now nothing checked it
@@ -2868,6 +2908,7 @@ void run_docs_consistency_tests(void) {
     RUN_TEST(test_readme_counts_match_build);
     RUN_TEST(test_wiki_counts_match_build);
     RUN_TEST(test_agent_docs_counts_match_build);
+    RUN_TEST(test_every_alert_type_has_a_remediation_section);
     RUN_TEST(test_mission_counts_match_build);
     RUN_TEST(test_word_count_scanner);
     RUN_TEST(test_no_word_form_counts);
