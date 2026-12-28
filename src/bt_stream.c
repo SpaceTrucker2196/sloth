@@ -4,6 +4,7 @@
 #include "bt_stream.h"
 #include "btle_ll.h"
 #include "bredr_bb.h"
+#include "bt_pkt_log.h"
 #include "ble_hci.h"
 #include "ble_snoop.h"
 #include "capture/frame_edge.h"
@@ -116,6 +117,11 @@ static void ble_record_locked(int dlt, const uint8_t *rec, size_t len,
     btle_verdict_t v = dlt == BTLE_DLT_LL_PHDR
         ? btle_phdr_record_parse(rec, len, &p)
         : btle_ppi_record_parse(rec, len, &p);
+    /* The live packet view's row, whatever the verdict. Lock order:
+     * this module, then bt_pkt_log's, which calls nothing back. */
+    bt_pkt_t row;
+    bt_pkt_from_le(&p, v, ts, &row);
+    bt_pkt_log_record(&row);
     /* A failed CRC is the record's only bucket, whatever else is wrong
      * with it: the octets that say what else is wrong are the suspects. */
     if (p.crc == BTLE_CRC_BAD) { g_h.crc_bad++; return; }
@@ -160,6 +166,9 @@ void bt_stream_record(int dlt, const uint8_t *rec, size_t caplen,
             g_h.drop++;
         } else {
             g_h.bredr++;
+            bt_pkt_t row;
+            bt_pkt_from_bredr(&b, frame_ts, &row);
+            bt_pkt_log_record(&row);
             /* An inquiry access code is shared by everyone inquiring;
              * it names no piconet, so it gets a count, not a row. */
             if (b.iac) g_h.bredr_iac++;

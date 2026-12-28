@@ -31,7 +31,7 @@ the Ubertooth repository (`firmware/README`, `firmware/common.mk`,
 `host/libubertooth/src/ubertooth_interface.h`, the `ubertooth-btle`,
 `ubertooth-rx` and `ubertooth-util` usage text); #144.
 
-**Last updated**: 2026-11-20 (#144: sloth checks the BLE CRC itself and drops an advertising packet that fails it — `btcap_crc_bad`, `btcap_crc_ok`, `btcap_crc_unchecked`, JSONL 2.7.0; owner decision 2026-11-20), 2026-10-21 (#144 slice 4: the rules, view and records read this stream; #144 slice 3).
+**Last updated**: 2026-12-28 (the live packet view: the `^` BT packets view and the `bt_packet` record, JSONL 2.26.0, data socket only), 2026-11-20 (#144: sloth checks the BLE CRC itself and drops an advertising packet that fails it — `btcap_crc_bad`, `btcap_crc_ok`, `btcap_crc_unchecked`, JSONL 2.7.0; owner decision 2026-11-20), 2026-10-21 (#144 slice 4: the rules, view and records read this stream; #144 slice 3).
 
 ---
 
@@ -284,6 +284,28 @@ same release. Older releases are not supported: their tools and
 firmware must match each other. The flags on this page were read from
 the Ubertooth repository's current tools; if an installed release's
 usage text differs, the usage text wins and this table needs updating.
+
+## The live packet view
+
+Each record the two link-layer parsers get is also one entry in a ring
+of the newest 256 packets (`src/bt_pkt_log.c`). Two things read it:
+
+- the `^` **BT packets** view of `sloth-wifi`
+  ([bt-packets.md](../views/bt-packets.md)): one row per packet, newest
+  first, with `p` to hold the list;
+- the `bt_packet` record ([[jsonl-schema]], JSONL 2.26.0), which
+  slothweb's Bluetooth packet view reads.
+
+An entry holds what the parsers decoded inside the trusted length and no
+payload octet. A CRC-failed packet is an entry with its channel and
+signal only. A BR/EDR entry has the LAP and never an address, for the
+reason under "What sloth reads".
+
+`bt_packet` goes to the data socket only, never to the `-o` file. Its
+rate is set by the transmitters near the dongle, and the `-o` file is
+the forensic log; a reader that connects gets the packets from that
+moment on. When more than 256 packets arrive between two polls the
+oldest are lost, and the gap shows in `seq`.
 
 ## `sensor_health`
 

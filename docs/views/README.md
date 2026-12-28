@@ -52,6 +52,7 @@ One file per sloth view. Each covers:
 | `*` | BLE | [ble.md](ble.md) |
 | `#` | GNSS | [gnss.md](gnss.md) |
 | `!` | Questions | [questions.md](questions.md) |
+| `^` | BT packets | [bt-packets.md](bt-packets.md) |
 
 ## WiFi SIGINT (v1.1)
 

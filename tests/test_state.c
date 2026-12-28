@@ -47,6 +47,7 @@ void test_view_tab_cycles_forward(void) {
     v = (view_t)((v + 1) % VIEW_COUNT);  ASSERT_EQ(v, VIEW_BLE);
     v = (view_t)((v + 1) % VIEW_COUNT);  ASSERT_EQ(v, VIEW_GNSS);
     v = (view_t)((v + 1) % VIEW_COUNT);  ASSERT_EQ(v, VIEW_QUESTIONS);
+    v = (view_t)((v + 1) % VIEW_COUNT);  ASSERT_EQ(v, VIEW_BT_PACKETS);
     /* VIEW_ADSB stood here, last, until the cutover (#216). */
     v = (view_t)((v + 1) % VIEW_COUNT);  ASSERT_EQ(v, VIEW_IFACE);   /* wraps */
 }
@@ -70,14 +71,13 @@ void test_view_for_key_selects(void) {
      * and digit was taken. Pinned so a later row cannot quietly take it. */
     ASSERT_EQ(view_for_key('*'), VIEW_BLE);
     ASSERT_EQ(view_for_key('#'), VIEW_GNSS);
-    /* '^' selected the ADS-B view (#186) until the cutover (#216):
-     * the aircraft table is sloth-rf's and is read in slothweb, so the
-     * key selects nothing here. Seen red with the X(ADSB, ...) row put
-     * back in include/sloth_views.def. */
-    ASSERT_EQ(view_for_key('^'), -1);
+    /* '^' selected the ADS-B view (#186) until the cutover (#216) and
+     * nothing after it; the live Bluetooth packet view has it since
+     * 2026-12-28. Pinned so a later row cannot quietly take it. */
+    ASSERT_EQ(view_for_key('^'), VIEW_BT_PACKETS);
     ASSERT_EQ(view_for_key('!'), VIEW_QUESTIONS);   /* #244 */
-    ASSERT_EQ((int)VIEW_COUNT, 38);
-    ASSERT_EQ((int)VIEW_QUESTIONS, (int)VIEW_COUNT - 1);
+    ASSERT_EQ((int)VIEW_COUNT, 39);
+    ASSERT_EQ((int)VIEW_BT_PACKETS, (int)VIEW_COUNT - 1);
     /* Not view keys: the handler's own globals, the Tab cycle, the
      * arrow codes views navigate with, and the NUL tui_poll_key()
      * returns for "no key". */

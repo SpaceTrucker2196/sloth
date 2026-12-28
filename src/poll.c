@@ -4,6 +4,7 @@
 #include "capture/probe.h"
 #include "capture/bt_monitor.h"
 #include "bt_stream.h"
+#include "bt_pkt_log.h"
 #include "ble_hci.h"
 #include "persist_health.h"
 #include "jsonl.h"
@@ -235,6 +236,8 @@ static void st_ble(sloth_state_t *s, const poll_ctx_t *ctx) {
     /* #144 slice 3: the Ubertooth stream's health and LAP table. Its
      * advertisers are already in the device table copied above. */
     bt_stream_snapshot(s);
+    /* Its newest packets, for the [^] view. */
+    bt_pkt_log_snapshot(s);
 }
 
 static void st_eap_track(sloth_state_t *s, const poll_ctx_t *ctx) {
