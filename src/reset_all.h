@@ -44,6 +44,7 @@
     X(ble_rot_reset) \
     X(ble_watchlist_reset) \
     X(bt_stream_clear) \
+    X(bt_pkt_log_clear) \
     X(btm_clear) \
     X(bw_reset) \
     X(capture_ifname_cache_reset) \

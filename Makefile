@@ -322,6 +322,9 @@ CORE_BASE_SRCS += src/alerts/rules_sensor.c
 # #144 slice 3: the Ubertooth stream's framer and its two link-layer
 # parsers are pure; the reader that feeds them is in PCAP_CORE_SRCS.
 CORE_BASE_SRCS += src/btle_ll.c src/bredr_bb.c src/bt_stream.c
+# The live Bluetooth packet log and its [^] view: the stream's newest
+# packets, pure.
+CORE_BASE_SRCS += src/bt_pkt_log.c src/views/bt_packets.c
 # #144 slice 4: the flood windows, the watchlist matcher (shipped empty),
 # the three BLE detector lanes and the [*] BLE view. All pure.
 CORE_BASE_SRCS += src/ble_flood.c src/ble_watchlist.c src/ble_detect.c

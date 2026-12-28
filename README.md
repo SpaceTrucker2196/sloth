@@ -244,7 +244,7 @@ does not drive the SDRs that feed `sloth-rf`.
 
 ## Terminal views and keys
 
-`sloth-wifi` draws <!-- count:views -->38<!-- /count --> live views; `sloth-rf` is headless and is read
+`sloth-wifi` draws <!-- count:views -->39<!-- /count --> live views; `sloth-rf` is headless and is read
 in slothweb. `[?]` in sloth shows the current card. Per-view pages are
 in [`docs/views/`](docs/views/); the map is
 [views-catalog](docs/wiki/views-catalog.md).
@@ -253,7 +253,7 @@ in [`docs/views/`](docs/views/); the map is
 |---|---|
 | Host and IP | Interfaces `1` · Connections `2` · Packets `4` · Processes `5` · Stats `6` · ARP `8` · mDNS `9` · NBNS `0` · DHCP `d` · SSDP `s` · HTTP `h` · TLS `t` · QUIC `u` · DNS `r` · NTP `p` · ICMP `i` |
 | Wi-Fi | WiFi `3` · Probe `7` · Beacons `b` · Deauth `a` · PNL `k` · EAPOL `e` · Seqnum `j` · Assoc `w` · Channel `m` · Twins `x` · KARMA `y` · RADIUS `z` · FragAttacks `c` |
-| Other radios | BLE `*` · GNSS `#` |
+| Other radios | BLE `*` · BT packets `^` · GNSS `#` |
 | Synthesis | Alerts `v` · Devices `g` · Dashboard `o` · OSI stack `l` · Research `f` · Help `?` |
 
 | Key | Action |
@@ -381,7 +381,7 @@ build: view and rule counts, flags, links. Mutation testing:
 ## Status and roadmap
 
 Current release: v1.8.7 (`SLOTH_VERSION` in
-[`include/sloth.h`](include/sloth.h)), with <!-- count:views -->38<!-- /count --> views and
+[`include/sloth.h`](include/sloth.h)), with <!-- count:views -->39<!-- /count --> views and
 <!-- count:rules -->110<!-- /count --> alert rules across `sloth-wifi` and `sloth-rf`. Release notes are the
 `RELEASE_v*.md` files. What is planned, by theme:
 [MISSION.md §4](MISSION.md) and [ROADMAP.md](ROADMAP.md). What

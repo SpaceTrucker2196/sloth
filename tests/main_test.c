@@ -186,6 +186,7 @@ void run_reg_obs_tests(void);             /* tests/test_reg_obs.c (#101 slice B)
 void run_ble_snoop_tests(void);           /* tests/test_ble_snoop.c (#144 slice 1) */
 void run_ble_hci_tests(void);             /* tests/test_ble_hci.c (#144 slice 2) */
 void run_ubertooth_tests(void);           /* tests/test_ubertooth.c (#144 slice 3) */
+void run_bt_pkt_log_tests(void);          /* tests/test_bt_pkt_log.c */
 void run_ble_rules_tests(void);           /* tests/test_ble_rules.c (#144 slice 4) */
 void run_gnss_rules_tests(void);          /* tests/test_gnss_rules.c (GNSS rules) */
 void run_adsb_rules_tests(void);          /* tests/test_adsb_rules.c (#186) */
@@ -627,6 +628,7 @@ int main(void) {
     run_ble_snoop_tests();
     run_ble_hci_tests();
     run_ubertooth_tests();
+    run_bt_pkt_log_tests();
     run_ble_rules_tests();
     run_gnss_rules_tests();
     run_adsb_rules_tests();

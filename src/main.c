@@ -39,6 +39,7 @@
 #include "views/dns_log.h"
 #include "views/ntp.h"
 #include "views/icmp.h"
+#include "views/bt_packets.h"
 #include "views/alerts.h"
 #include "views/devices.h"
 #include "views/help.h"

@@ -121,6 +121,13 @@ void jsonl_emit_mqtt_flows    (const sloth_state_t *s);
 void jsonl_emit_ble_devices   (const sloth_state_t *s);
 void jsonl_emit_drones        (void);   /* #265 slice 4, JSONL 2.24.0 */
 void jsonl_emit_ble_alerts    (const sloth_state_t *s);
+/* The live Bluetooth packet log (src/bt_pkt_log.h), JSONL 2.26.0: one
+ * bt_packet per packet off the Ubertooth stream since the last call,
+ * to the data socket only. */
+void jsonl_emit_bt_packets    (void);
+/* One bt_packet line for `e`, no newline. The emitter's builder, and
+ * what tests/test_bt_pkt_log.c reads. */
+void jsonl_bt_packet_line     (const bt_pkt_t *e, char *buf, int sz);
 /* GNSS observation (2026-11-02): gnss_fix, gnss_sky and one gnss_sat per
  * satellite in view, change-only on src/gps.c's banded signatures; a
  * no-op without a --gps reader. */

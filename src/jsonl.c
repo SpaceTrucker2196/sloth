@@ -40,6 +40,7 @@
 #include "ble_hci.h"        /* Bluetooth host source names (#144 slice 2) */
 #include "drone.h"          /* drone (#265 slice 4) */
 #include "bt_stream.h"      /* Ubertooth stream state names (#144 slice 3) */
+#include "bt_pkt_log.h"     /* bt_packet (JSONL 2.26.0) */
 #include "ble_detect.h"     /* ble_alert findings (#144 slice 4) */
 #include "ble_flood.h"
 #include "wifi_chanhop.h"     /* chanhop_retune_reason() (#91) */
@@ -2838,6 +2839,68 @@ static const char *ble_find_kind_name(int k) {
     }
 }
 
+/* bt_packet (JSONL 2.26.0): the packets the Ubertooth stream delivered
+ * since the last tick, each once, oldest first. Event-like, as `packet`
+ * is. Socket only (jsonl_emit_line_socket): with no client the mark
+ * still moves, so a reader that connects later starts at the present.
+ * More than MAX_BT_PKTS between two ticks lose the oldest; `seq` shows
+ * the gap. No payload octet is in the log, so none is here. */
+void jsonl_bt_packet_line(const bt_pkt_t *e, char *buf, int sz) {
+    int off = 0;
+    char hex[12];
+    if (!buf || sz <= 0) return;
+    buf[0] = '\0';
+    if (!e) return;
+    start_obj(buf, sz, &off, "bt_packet", e->ts);
+    kv_int(buf, sz, &off, "seq", (long long)e->seq);
+    kv_str(buf, sz, &off, "phy", e->phy == BT_PKT_BREDR ? "bredr" : "le");
+    kv_str(buf, sz, &off, "pdu", bt_pkt_kind_name(e));
+    if (e->has_chan) kv_int(buf, sz, &off, "rf", e->rf_channel);
+    if (e->ch_index >= 0) kv_int(buf, sz, &off, "ch", e->ch_index);
+    if (e->has_rssi) kv_int(buf, sz, &off, "rssi", e->rssi);
+    if (e->phy == BT_PKT_BREDR) {
+        snprintf(hex, sizeof(hex), "%06x", (unsigned)(e->lap & 0xFFFFFFu));
+        kv_str(buf, sz, &off, "lap", hex);
+    } else {
+        if (e->crc != BTLE_CRC_NONE)
+            kv_str(buf, sz, &off, "crc",
+                   e->crc == BTLE_CRC_OK ? "ok" :
+                   e->crc == BTLE_CRC_BAD ? "bad" : "unchecked");
+        if (e->verdict != BTLE_V_MALFORMED && e->verdict != BTLE_V_CRC_BAD &&
+            e->verdict != BTLE_V_DATA) {
+            kv_int(buf, sz, &off, "len", e->len);
+            if (e->truncated) kv_int(buf, sz, &off, "trunc", 1);
+        }
+        if (e->has_addr) {
+            kv_mac(buf, sz, &off, "addr", e->addr);
+            kv_str(buf, sz, &off, "addr_type",
+                   e->addr_random ? "random" : "public");
+        }
+        if (e->has_peer) {
+            kv_mac(buf, sz, &off, "peer", e->peer);
+            kv_str(buf, sz, &off, "peer_type",
+                   e->peer_random ? "random" : "public");
+        }
+        if (e->has_aa) {
+            snprintf(hex, sizeof(hex), "%08x", (unsigned)e->aa);
+            kv_str(buf, sz, &off, "aa", hex);
+        }
+        if (e->name[0]) kv_str(buf, sz, &off, "name", e->name);
+    }
+    end_obj(buf, sz, &off);
+}
+
+void jsonl_emit_bt_packets(void) {
+    static bt_pkt_t rows[MAX_BT_PKTS];   /* the poll thread's alone */
+    if (!data_socket_has_clients()) { (void)bt_pkt_log_take_new(NULL, 0); return; }
+    int n = bt_pkt_log_take_new(rows, MAX_BT_PKTS);
+    for (int i = 0; i < n; i++) {
+        char buf[LINEBUF];
+        jsonl_bt_packet_line(&rows[i], buf, LINEBUF);
+        jsonl_emit_line_socket(buf);
+    }
+}
+
 void jsonl_emit_ble_alerts(const sloth_state_t *s) {
     if (!any_sink() || !s) return;
     time_t now = sloth_wall();
@@ -2976,6 +3039,7 @@ void jsonl_emit_state_snapshots(sloth_state_t *s) {
     jsonl_emit_mqtt_flows        (s);
     jsonl_emit_ble_devices       (s);   /* #144 slice 4 */
     jsonl_emit_ble_alerts        (s);
+    jsonl_emit_bt_packets        ();     /* JSONL 2.26.0 */
     jsonl_emit_drones            ();    /* #265 slice 4 */
     /* No gnss_fix / gnss_sky / gnss_sat, adsb_aircraft, aprs_station /
      * aprs_packet, rtl433_device or victron_device since JSONL 2.0.0

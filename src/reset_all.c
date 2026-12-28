@@ -32,6 +32,7 @@
 #include "ble_rotation.h"
 #include "ble_watchlist.h"
 #include "bt_stream.h"
+#include "bt_pkt_log.h"
 #include "capture/capture.h"
 #include "captive_portal.h"
 #include "cleartext_creds.h"

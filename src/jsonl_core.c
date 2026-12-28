@@ -336,6 +336,21 @@ void jsonl_emit_line(const char *line) {
     data_socket_emit(to_emit);
 }
 
+/* The same record to the data-socket clients only: never the -o file,
+ * so never the hash chain over it. For a per-packet live record whose
+ * rate is the neighbourhood's choice (bt_packet): a reader watches it,
+ * the forensic file is not filled by it. */
+void jsonl_emit_line_socket(const char *line) {
+    char xform[EMIT_XFORM_MAX];
+    const char *to_emit = line;
+    if (formatter_get() != OUT_FMT_JSONL) {
+        int n = formatter_transform(line, xform, (int)sizeof(xform));
+        if (n < 0) return;
+        to_emit = xform;
+    }
+    data_socket_emit(to_emit);
+}
+
 /* ── builder helpers ─────────────────────────────────────── */
 
 void jsonl_kv_str(char *buf, int sz, int *off, const char *key, const char *val) {

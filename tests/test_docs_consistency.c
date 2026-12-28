@@ -512,7 +512,7 @@ static int dc_table_rows(const char *path, const char *only_missing_from) {
 }
 
 static void test_counts_say_which_binary(void) {
-    ASSERT_EQ((int)VIEW_COUNT, 38);
+    ASSERT_EQ((int)VIEW_COUNT, 39);
     ASSERT_EQ((int)ALERT_TYPE_COUNT, 110);
     ASSERT_EQ(dc_wifi_kinds(), 105);
     ASSERT_EQ(dc_rf_kinds(), 7);

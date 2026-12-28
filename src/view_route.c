@@ -39,6 +39,11 @@ int view_claims_key(view_t v, int key) {
         /* 'g' groups one harvest cluster's rows (#172). Collides with
          * the global Devices switch. */
         return key == 'g' || key == 'G';
+    case VIEW_BT_PACKETS:
+        /* 'p' holds the list, 'c' clears it. Collide with the global
+         * NTP and FragAttacks switches. */
+        return key == 'p' || key == 'P'
+            || key == 'c' || key == 'C';
     default:
         return 0;
     }

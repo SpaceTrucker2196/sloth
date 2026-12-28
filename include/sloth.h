@@ -53,7 +53,7 @@
  * stream's history — the records predate the field by many releases. A
  * `sensor_health` line with no `jsonl_version` is from a stream written
  * before this version and says nothing more than that. */
-#define SLOTH_JSONL_VERSION "2.25.0"
+#define SLOTH_JSONL_VERSION "2.26.0"
 
 #define MAX_IFACES   32
 #define MAX_CONNS    1024
@@ -4014,6 +4014,38 @@ typedef struct {
     uint64_t count;              /* packets heard on the sampled channel */
 } bredr_lap_t;
 
+/* One packet off the Ubertooth stream, as the live packet view shows it
+ * (src/bt_pkt_log.h). Only what the link-layer parsers decoded inside
+ * the trusted length: no payload octet is kept. A BR/EDR packet has a
+ * LAP and never an address (see bredr_lap_t above). */
+#define MAX_BT_PKTS 256
+#define BT_PKT_NAME_MAX 32
+enum { BT_PKT_LE = 0, BT_PKT_BREDR = 1 };
+typedef struct {
+    uint64_t seq;                /* 1.., never reused in a run: a gap is a loss */
+    time_t   ts;                 /* frame clock */
+    uint8_t  phy;                /* BT_PKT_LE / BT_PKT_BREDR */
+    uint8_t  verdict;            /* LE: btle_verdict_t */
+    uint8_t  pdu_type;           /* LE: PDU_Type, valid unless malformed / CRC bad */
+    uint8_t  has_chan;           /* rf_channel is known (not a PPI record) */
+    uint8_t  rf_channel;         /* LE 0..39, BR/EDR 0..78 */
+    int8_t   ch_index;           /* LE Link Layer channel index, -1 unknown */
+    uint8_t  has_rssi;
+    int8_t   rssi;               /* dBm */
+    uint8_t  crc;                /* LE: BTLE_CRC_* */
+    uint8_t  truncated;          /* LE: Length claimed past the trusted length */
+    uint8_t  len;                /* LE: PDU Length as claimed */
+    uint8_t  has_addr, addr_random;
+    uint8_t  addr[6];            /* LE AdvA, most significant octet first */
+    uint8_t  has_peer, peer_random;
+    uint8_t  peer[6];            /* LE TargetA / ScanA / InitA, MSO first */
+    uint8_t  has_aa;             /* LE: not the advertising Access Address */
+    uint32_t aa;
+    uint32_t lap;                /* BR/EDR */
+    uint8_t  iac;                /* BR/EDR: an inquiry access code */
+    char     name[BT_PKT_NAME_MAX + 1];  /* LE local name, printable ASCII, "" none */
+} bt_pkt_t;
+
 /* ── Capture-worker health (#91 slice 2) ─────────────────
  *
  * Both capture workers used to `break` out of their dispatch loop on a
@@ -4528,6 +4560,13 @@ typedef struct {
     int              victron_count;
     bredr_lap_t      bredr_laps[MAX_BREDR_LAPS];
     int              bredr_lap_count;
+    /* The live Bluetooth packet view ([^], src/bt_pkt_log.h): the
+     * newest packets off the Ubertooth stream, newest first. */
+    bt_pkt_t         bt_pkts[MAX_BT_PKTS];
+    int              bt_pkt_count;
+    uint64_t         bt_pkt_total;        /* packets logged this run */
+    int              bt_pkt_sel;
+    int              bt_pkt_paused;       /* 1: the rows above are held */
 
     /* ── PNL snapshot (Preferred Network Lists per client) ── */
     pnl_client_t   pnl_clients[MAX_PNL_CLIENTS];

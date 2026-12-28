@@ -518,6 +518,7 @@ per-frame detectors behave as live. → [[replay-integration]]
 | `8` ARP | `e` EAPOL | `m` Channel | |
 | `9` mDNS | `j` Seqnum | `w` Assoc | `*` BLE |
 | `0` NBNS | | | `#` GNSS |
+| | | | `^` BT packets |
 | | | | `!` Questions |
 
 `*` is BLE, `#` is GNSS and `!` is Questions (#244, [[site-questions]]) because every letter and digit already

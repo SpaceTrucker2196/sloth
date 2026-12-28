@@ -59,6 +59,7 @@ void     jsonl_appendf(char *buf, int sz, int *off, const char *fmt, ...)
              __attribute__((format(printf, 4, 5)));
 void     jsonl_escape(const char *s, char *out, int sz, int *off);
 void     jsonl_emit_line(const char *line);
+void     jsonl_emit_line_socket(const char *line);
 void     jsonl_kv_str(char *buf, int sz, int *off, const char *key, const char *val);
 void     jsonl_kv_int(char *buf, int sz, int *off, const char *key, long long val);
 void     jsonl_kv_double(char *buf, int sz, int *off, const char *key, double val);
