@@ -12,6 +12,7 @@
 #include "fake_platform.h"
 #include "jsonl.h"
 #include "sys_status.h"
+#include "tune.h"
 
 /* ── Beacon frame builder helpers ────────────────────────── */
 
@@ -3580,6 +3581,217 @@ static const reg_ie_t *reg_of(const uint8_t *bssid) {
     return NULL;
 }
 
+/* ── Beacon Protection (#300 slice 1): Ext Cap bit 84 + MME parse,
+ * and the per-BSSID bp_state promotion this slice ships. No rule
+ * reads bp_state yet (the FORGED/REPLAY/DOWNGRADE rules are a later
+ * slice), so these tests stop at the state the next slice will read. */
+
+static int bp_ext_cap_ie(uint8_t *buf, int off, int bit84, int elem_len) {
+    uint8_t body[11] = {0};
+    if (bit84) body[10] = 0x10;
+    return ie_put(buf, off, 127, body, elem_len);
+}
+
+static int bp_mme_ie(uint8_t *buf, int off, uint16_t key_id, uint64_t bipn,
+                     int mic16) {
+    uint8_t body[2 + 6 + 16];
+    body[0] = (uint8_t)(key_id & 0xff);
+    body[1] = (uint8_t)(key_id >> 8);
+    for (int b = 0; b < 6; b++)
+        body[2 + b] = (uint8_t)((bipn >> (8 * b)) & 0xff);
+    int mic_len = mic16 ? 16 : 8;
+    memset(body + 8, 0xaa, (size_t)mic_len);
+    return ie_put(buf, off, 76, body, 8 + mic_len);
+}
+
+/* SSID + Ext Cap bit 84 set + a valid, last-element MIC-8 MME: the
+ * shape a beacon from a BIGTK-protected BSSID has. */
+static int protected_beacon_ies(uint8_t *buf, uint16_t key_id, uint64_t bipn) {
+    int off = ie_put(buf, 0, 0, (const uint8_t *)"Lab", 3);
+    off = bp_ext_cap_ie(buf, off, 1, 11);
+    off = bp_mme_ie(buf, off, key_id, bipn, 0);
+    return off;
+}
+
+/* SSID only — no Ext Cap, no MME. What a beacon from an AP that has
+ * never turned beacon protection on looks like, and also what a
+ * forgery that strips the MME looks like on a BSSID that has. */
+static int unprotected_beacon_ies(uint8_t *buf) {
+    return ie_put(buf, 0, 0, (const uint8_t *)"Lab", 3);
+}
+
+static const beacon_ap_t *bp_of(const uint8_t *bssid) {
+    static sloth_state_t st;
+    beacon_snapshot(&st);
+    for (int i = 0; i < st.beacon_count; i++)
+        if (memcmp(st.beacon_aps[i].bssid, bssid, 6) == 0)
+            return &st.beacon_aps[i];
+    return NULL;
+}
+
+static void test_bp_ext_cap_bit84_set_and_clear(void) {
+    uint8_t ies[32];
+    char ssid[33]; char enc[10]; int ch = 0;
+    beacon_rsn_t r;
+
+    int n = bp_ext_cap_ie(ies, 0, 1, 11);
+    beacon_parse_ies(ies, n, 0, 0, ssid, &ch, enc, &r, NULL);
+    ASSERT_EQ(r.bp_ext_cap84, 1);
+
+    n = bp_ext_cap_ie(ies, 0, 0, 11);
+    beacon_parse_ies(ies, n, 0, 0, ssid, &ch, enc, &r, NULL);
+    ASSERT_EQ(r.bp_ext_cap84, 0);
+}
+
+/* IEEE 802.11-2020's own convention for Extended Capabilities: octets
+ * the element does not carry read as 0, not malformed. An element one
+ * octet short of reaching bit 84 (byte index 10) must read absent, not
+ * crash or guess. */
+static void test_bp_ext_cap_short_element_reads_as_absent(void) {
+    uint8_t ies[32];
+    char ssid[33]; char enc[10]; int ch = 0;
+    beacon_rsn_t r;
+    /* Element body is 10 octets — byte index 10 (bit 84) is not there,
+     * even though bp_ext_cap_ie() would have set it at full length. */
+    int n = bp_ext_cap_ie(ies, 0, 1, 10);
+    beacon_parse_ies(ies, n, 0, 0, ssid, &ch, enc, &r, NULL);
+    ASSERT_EQ(r.bp_ext_cap84, 0);
+}
+
+static void test_bp_mme_mic8_parsed_as_last_element(void) {
+    uint8_t ies[32];
+    char ssid[33]; char enc[10]; int ch = 0;
+    beacon_rsn_t r;
+    int n = bp_mme_ie(ies, 0, 1, 100, 0);
+    beacon_parse_ies(ies, n, 0, 0, ssid, &ch, enc, &r, NULL);
+    ASSERT_EQ(r.mme_present, 1);
+    ASSERT_EQ(r.mme_is_last, 1);
+    ASSERT_EQ(r.mme_valid, 1);
+    ASSERT_EQ((int)r.mme_mic_len, 8);
+    ASSERT_EQ((int)r.mme_key_id, 1);
+    ASSERT_EQ((long long)r.mme_bipn, 100);
+}
+
+static void test_bp_mme_mic16_parsed(void) {
+    uint8_t ies[32];
+    char ssid[33]; char enc[10]; int ch = 0;
+    beacon_rsn_t r;
+    int n = bp_mme_ie(ies, 0, 2, 555, 1);
+    beacon_parse_ies(ies, n, 0, 0, ssid, &ch, enc, &r, NULL);
+    ASSERT_EQ(r.mme_valid, 1);
+    ASSERT_EQ((int)r.mme_mic_len, 16);
+}
+
+/* The MME must be the last element of the frame (§9.4.2.90) — one more
+ * element after it, even an unrelated one, means this is not a
+ * protected beacon's MME regardless of its own contents. */
+static void test_bp_mme_not_last_element(void) {
+    uint8_t ies[32];
+    char ssid[33]; char enc[10]; int ch = 0;
+    beacon_rsn_t r;
+    int n = bp_mme_ie(ies, 0, 1, 1, 0);
+    uint8_t trailer[1] = { 0 };
+    n = ie_put(ies, n, 221, trailer, 1);
+    beacon_parse_ies(ies, n, 0, 0, ssid, &ch, enc, &r, NULL);
+    ASSERT_EQ(r.mme_present, 1);
+    ASSERT_EQ(r.mme_is_last, 0);
+}
+
+static void test_bp_mme_wrong_length_is_invalid(void) {
+    uint8_t ies[32];
+    char ssid[33]; char enc[10]; int ch = 0;
+    beacon_rsn_t r;
+    uint8_t body[10] = { 0 };
+    int n = ie_put(ies, 0, 76, body, 10);   /* neither 16 nor 24 */
+    beacon_parse_ies(ies, n, 0, 0, ssid, &ch, enc, &r, NULL);
+    ASSERT_EQ(r.mme_present, 1);
+    ASSERT_EQ(r.mme_valid, 0);
+}
+
+/* Promotion needs bp.consec_mme (default 5) *consecutive* qualifying
+ * beacons — four is not enough, the fifth is. Mutation: changing the
+ * merge's `>=` to `>` leaves this red (needs 6), proving the boundary
+ * is checked, not just "eventually promotes". */
+static void test_bp_state_promotes_after_consec_mme(void) {
+    beacon_clear();
+    tune_reset();
+    uint8_t ies[64];
+    for (int i = 0; i < 4; i++) {
+        int n = protected_beacon_ies(ies, 1, (uint64_t)(100 + i));
+        reg_record_ies(BSSID_A, ies, n);
+        ASSERT_EQ((int)bp_of(BSSID_A)->bp_state, BP_STATE_UNKNOWN);
+    }
+    int n = protected_beacon_ies(ies, 1, 104);
+    reg_record_ies(BSSID_A, ies, n);
+    ASSERT_EQ((int)bp_of(BSSID_A)->bp_state, BP_STATE_PROTECTED);
+}
+
+/* One disqualifying beacon mid-run resets the streak to 0: four good
+ * beacons followed by a bad one needs a fresh five, not one more. */
+static void test_bp_state_consec_resets_on_bad_beacon(void) {
+    beacon_clear();
+    tune_reset();
+    uint8_t ies[64];
+    for (int i = 0; i < 4; i++) {
+        int n = protected_beacon_ies(ies, 1, (uint64_t)(200 + i));
+        reg_record_ies(BSSID_A, ies, n);
+    }
+    ASSERT_EQ((int)bp_of(BSSID_A)->bp_consec_mme, 4);
+
+    int n = unprotected_beacon_ies(ies);
+    reg_record_ies(BSSID_A, ies, n);
+    ASSERT_EQ((int)bp_of(BSSID_A)->bp_state, BP_STATE_UNKNOWN);
+    ASSERT_EQ((int)bp_of(BSSID_A)->bp_consec_mme, 0);
+
+    for (int i = 0; i < 4; i++) {
+        n = protected_beacon_ies(ies, 1, (uint64_t)(300 + i));
+        reg_record_ies(BSSID_A, ies, n);
+    }
+    ASSERT_EQ((int)bp_of(BSSID_A)->bp_state, BP_STATE_UNKNOWN);
+    n = protected_beacon_ies(ies, 1, 304);
+    reg_record_ies(BSSID_A, ies, n);
+    ASSERT_EQ((int)bp_of(BSSID_A)->bp_state, BP_STATE_PROTECTED);
+}
+
+/* Once PROTECTED, a later MME-less beacon on the same BSSID (what a
+ * stripped forgery looks like) must not demote the state or touch the
+ * frozen counter — that is the future DOWNGRADE/FORGED rules' job, and
+ * demoting here would erase the very baseline they need. bp_capable
+ * does flip, because it reports only the latest frame's bit. */
+static void test_bp_state_frozen_once_protected(void) {
+    beacon_clear();
+    tune_reset();
+    uint8_t ies[64];
+    for (int i = 0; i < 5; i++) {
+        int n = protected_beacon_ies(ies, 1, (uint64_t)(400 + i));
+        reg_record_ies(BSSID_A, ies, n);
+    }
+    ASSERT_EQ((int)bp_of(BSSID_A)->bp_state, BP_STATE_PROTECTED);
+    ASSERT_EQ((int)bp_of(BSSID_A)->bp_consec_mme, 5);
+
+    int n = unprotected_beacon_ies(ies);
+    reg_record_ies(BSSID_A, ies, n);
+    ASSERT_EQ((int)bp_of(BSSID_A)->bp_state, BP_STATE_PROTECTED);
+    ASSERT_EQ((int)bp_of(BSSID_A)->bp_consec_mme, 5);
+    ASSERT_EQ((int)bp_of(BSSID_A)->bp_capable, 0);
+}
+
+/* The MME baseline (key id, BIPN, MIC length) is kept from the first
+ * valid MME, not only once PROTECTED — a later REPLAY rule needs it
+ * from there. */
+static void test_bp_mme_baseline_tracked_before_protected(void) {
+    beacon_clear();
+    tune_reset();
+    uint8_t ies[64];
+    int n = protected_beacon_ies(ies, 7, 12345);
+    reg_record_ies(BSSID_A, ies, n);
+    const beacon_ap_t *a = bp_of(BSSID_A);
+    ASSERT_EQ((int)a->bp_state, BP_STATE_UNKNOWN);
+    ASSERT_EQ((int)a->mme_key_id, 7);
+    ASSERT_EQ((long long)a->mme_bipn_max, 12345);
+    ASSERT_EQ((int)a->mme_mic_len, 8);
+}
+
 static void test_reg_envelope_retained_per_bssid(void) {
     beacon_clear();
     /* NL, indoor only, one subband triplet for UNII-1 at 23 dBm; a
@@ -4692,6 +4904,18 @@ void run_beacon_snoop_tests(void) {
     RUN_TEST(test_wps_lock_detail_block_survives_a_withdrawn_wps_ie);
     RUN_TEST(test_wps_lock_detail_block_absent_without_wps);
     RUN_TEST(test_wps_lock_history_clamps_to_the_ring);
+
+    TEST_SUITE("beacon snoop: Beacon Protection parse + state (#300 slice 1)");
+    RUN_TEST(test_bp_ext_cap_bit84_set_and_clear);
+    RUN_TEST(test_bp_ext_cap_short_element_reads_as_absent);
+    RUN_TEST(test_bp_mme_mic8_parsed_as_last_element);
+    RUN_TEST(test_bp_mme_mic16_parsed);
+    RUN_TEST(test_bp_mme_not_last_element);
+    RUN_TEST(test_bp_mme_wrong_length_is_invalid);
+    RUN_TEST(test_bp_state_promotes_after_consec_mme);
+    RUN_TEST(test_bp_state_consec_resets_on_bad_beacon);
+    RUN_TEST(test_bp_state_frozen_once_protected);
+    RUN_TEST(test_bp_mme_baseline_tracked_before_protected);
 
     TEST_SUITE("beacon snoop: regulatory envelope retention (#101)");
     RUN_TEST(test_reg_envelope_retained_per_bssid);

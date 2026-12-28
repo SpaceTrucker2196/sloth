@@ -383,6 +383,10 @@ static const tune_spec_t g_specs[TUNE_COUNT] = {
      * turns the check off. The top is more than half the Earth's
      * circumference, so no move passes it by accident of the bound. */
     { "site.move_m", 1000, 0, 20000000, "metres the sensor's first position in a session must lie from the last one before it to open a new site epoch (SENSOR_RELOCATED); 0 turns it off" },
+    /* #300 slice 1: issue's own proposed default, unmeasured — no rule
+       reads bp_state yet, so there is no false-positive rate to argue
+       it from. */
+    { "bp.consec_mme", 5, 1, 1000, "consecutive qualifying beacons before a BSSID's beacon-protection state promotes to PROTECTED" },
 };
 
 /* Lazily seeded from g_specs on first read, so a test that forgets

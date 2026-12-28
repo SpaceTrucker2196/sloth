@@ -170,6 +170,18 @@ typedef struct {
     /* 6 GHz Regulatory Info and Transmit Power Envelope from this frame
      * (#101 slice B), carried for beacon_record the same way. */
     reg_6g_t reg6g;
+    /* Beacon Protection, per this frame only (#300 slice 1). Folded into
+     * the sticky per-BSSID bp_state by beacon_record_ev() in
+     * beacon_snoop.c — see beacon_ap_t in sloth.h for what each field
+     * means once merged. mme_mic_len is 8 (MIC-8, tln 16) or 16 (MIC-16,
+     * tln 24); 0 if no element or the wrong length was present. */
+    int      bp_ext_cap84;    /* Ext Cap (tag 127) bit 84 set this frame */
+    int      mme_present;     /* Management MIC Element (tag 76) seen */
+    int      mme_is_last;     /* ... and nothing followed it (required) */
+    int      mme_valid;       /* bp_ext_cap84's partner: length matched */
+    uint16_t mme_key_id;
+    uint64_t mme_bipn;        /* 48 bits used */
+    uint8_t  mme_mic_len;
 } beacon_rsn_t;
 
 /* RSN_SUITE_BIT, the RSN_AKM_* families and RSN_CIPHER_* live in

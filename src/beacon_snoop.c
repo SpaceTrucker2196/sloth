@@ -814,6 +814,34 @@ int beacon_parse_ies(const uint8_t *ies, int ies_len, int privacy,
                     rsn_out->mfp = r.mfpr ? 2 : (r.mfpc ? 1 : 0);
             }
 
+        } else if (tag == 127 && rsn_out) {
+            /* Extended Capabilities (§9.4.2.26). Bit 84 is "Beacon
+             * Protection Enabled" (802.11-2020 Table 9-153), global bit
+             * index 84 -> octet 84/8=10, bit 84%8=4 (mask 0x10). An
+             * element shorter than 11 octets does not reach bit 84,
+             * which per the clause's own convention means the bit reads
+             * 0 — the field is simply absent, not malformed (#300). */
+            if (tln >= 11)
+                rsn_out->bp_ext_cap84 = (ie[2 + 10] & 0x10) != 0;
+
+        } else if (tag == 76 && rsn_out) {
+            /* Management MIC Element (§9.4.2.90): Key ID (2), BIPN (6),
+             * then an 8- or 16-octet MIC -> body length 16 or 24. Must
+             * be the last element of a protected beacon (#300) — true
+             * exactly when this element's body tiled the rest of the
+             * region, i.e. the iterator has nothing left after it. */
+            rsn_out->mme_present = 1;
+            rsn_out->mme_is_last = (it.off == it.len);
+            if (tln == 16 || tln == 24) {
+                rsn_out->mme_key_id = (uint16_t)(ie[2] | ((uint16_t)ie[3] << 8));
+                uint64_t bipn = 0;
+                for (int b = 0; b < 6; b++)
+                    bipn |= ((uint64_t)ie[4 + b]) << (8 * b);
+                rsn_out->mme_bipn    = bipn;
+                rsn_out->mme_mic_len = (tln == 16) ? 8 : 16;
+                rsn_out->mme_valid   = 1;
+            }
+
         } else if (tag == 221 && tln >= 4) {
             uint8_t o0 = ie[2], o1 = ie[3], o2 = ie[4];
             uint8_t ty = ie[5];
@@ -1337,6 +1365,41 @@ int wps_lock_dropped(const beacon_ap_t *ap) {
     return ap->wps_lock_n - have;
 }
 
+/* Beacon Protection state merge (#300 slice 1). Called from both the
+ * update and the new-entry paths of beacon_record_ev() below, against
+ * `ap` already zeroed (new entry) or already holding prior state
+ * (update) — the same contract every other sticky field in this
+ * function follows.
+ *
+ * Once bp_state reaches PROTECTED it is frozen here: a BSSID is never
+ * demoted by this function, only by a future DOWNGRADE rule that gets
+ * to decide what "held it for a while, then stopped" means. Freezing
+ * bp_consec_mme at the same time is what keeps a single forged,
+ * MME-less beacon from erasing the very baseline a future FORGED rule
+ * needs it to compare against. */
+static void bp_state_merge(beacon_ap_t *ap, const beacon_rsn_t *rsn) {
+    ap->bp_capable = (uint8_t)(rsn->bp_ext_cap84 != 0);
+    int qualifies = rsn->bp_ext_cap84 && rsn->mme_present &&
+                    rsn->mme_is_last && rsn->mme_valid;
+    if (ap->bp_state != BP_STATE_PROTECTED) {
+        if (qualifies) {
+            if (ap->bp_consec_mme < 0xffffu) ap->bp_consec_mme++;
+            if (ap->bp_consec_mme >= (uint16_t)tune_val(TUNE_BP_CONSEC_MME))
+                ap->bp_state = BP_STATE_PROTECTED;
+        } else {
+            ap->bp_consec_mme = 0;
+        }
+    }
+    /* The MME baseline tracks the latest valid element regardless of
+     * bp_state — REPLAY (not built yet) needs it from the first valid
+     * MME, not only once PROTECTED is reached. */
+    if (rsn->mme_valid) {
+        ap->mme_key_id   = rsn->mme_key_id;
+        ap->mme_bipn_max = rsn->mme_bipn;
+        ap->mme_mic_len  = rsn->mme_mic_len;
+    }
+}
+
 void beacon_record(const uint8_t *bssid, const char *ssid,
                    int8_t signal, int channel,
                    const char *enc, uint16_t beacon_ms,
@@ -1539,6 +1602,7 @@ void beacon_record_ev(const uint8_t *bssid, const char *ssid,
                 /* TBTT jitter (#77) — one residual per beacon that
                  * carried a timestamp. NOP on the managed-mode path. */
                 tbtt_push(&g_aps[i].tbtt, rsn);
+                bp_state_merge(&g_aps[i], rsn);
             }
             if (renamed)
                 g_aps[i].arrival = recall_arrival(&g_aps[i], sloth_mono_ms());
@@ -1667,6 +1731,7 @@ void beacon_record_ev(const uint8_t *bssid, const char *ssid,
         /* Establishes the jitter baseline; the first beacon from a
          * BSSID is never itself a sample (#77). */
         tbtt_push(&g_aps[slot].tbtt, rsn);
+        bp_state_merge(&g_aps[slot], rsn);
     }
     /* fp.oui mirrors bssid[0..2] — set unconditionally (independent
      * of whether the parser populated rsn). */

@@ -1882,6 +1882,36 @@ typedef struct {
     /* Distance from signal strength, a data point (src/rf_distance.h):
      * an estimate, never a location, and no rule reads it. */
     rf_track_t dist;
+    /* Beacon Protection state (#300 slice 1): Extended Capabilities bit
+     * 84 and the Management MIC Element, IEEE 802.11-2020 Table 9-153 /
+     * §9.4.2.90. Learned per BSSID by beacon_record_ev() in
+     * src/beacon_snoop.c; no rule reads this yet (next slice).
+     *
+     *   bp_capable    Ext Cap bit 84 set on the most recent beacon.
+     *   bp_state      BP_STATE_UNKNOWN until bp_consec_mme reaches
+     *                 bp.consec_mme consecutive beacons with the bit
+     *                 set and a valid, last-element MME; then sticky
+     *                 BP_STATE_PROTECTED. Never set to UNPROTECTED by
+     *                 this slice — that is the future DOWNGRADE rule's
+     *                 job, and demoting here would erase the baseline
+     *                 FORGED needs to compare a stripped beacon against.
+     *   bp_consec_mme frozen once PROTECTED is reached (see above); while
+     *                 UNKNOWN it counts consecutive qualifying beacons
+     *                 and resets to 0 on one that does not qualify.
+     *   mme_key_id, mme_bipn_max, mme_mic_len
+     *                 the latest valid MME's fields, tracked whenever a
+     *                 valid last-element MME is parsed regardless of
+     *                 bp_state — the baseline a later REPLAY rule needs.
+     */
+#define BP_STATE_UNKNOWN    0
+#define BP_STATE_PROTECTED  1
+#define BP_STATE_UNPROTECTED 2
+    uint8_t  bp_capable;
+    uint8_t  bp_state;
+    uint16_t bp_consec_mme;
+    uint16_t mme_key_id;
+    uint64_t mme_bipn_max;   /* 48 bits used */
+    uint8_t  mme_mic_len;    /* 8 or 16; 0 = never seen */
 } beacon_ap_t;
 
 /* True when `ap` names `bssid` in its 802.11k Neighbor Report list. */

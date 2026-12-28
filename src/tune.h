@@ -243,6 +243,10 @@ typedef enum {
        position before a session and the first one in it that open a
        new site epoch. Owner ruling 2026-11-28: default 1 km. */
     TUNE_SITE_MOVE_M,
+    /* #300 slice 1: consecutive beacons with Ext Cap bit 84 set and a
+       valid, last-element MME before a BSSID's bp_state promotes to
+       PROTECTED (src/beacon_snoop.c). No rule reads bp_state yet. */
+    TUNE_BP_CONSEC_MME,
     TUNE_COUNT
 } tune_id_t;
 
