@@ -123,10 +123,11 @@ static void test_stack_block_jitter_value_and_resets(void) {
  * the part that gives way, never the handshake counts or the back hint.
  *
  * Measured at 100 columns the tab bar wraps to six rows plus the rule,
- * so the view starts on row 7. An empty-state AP takes 29 view rows
- * without the block (36 lines in all), the block reserves 5 (its resets
- * row included), so 41 is the shortest screen that holds everything and
- * 40 the tallest that must drop the block. */
+ * so the view starts on row 7. An empty-state AP takes 30 view rows
+ * without the block (37 lines in all; #300 slice 2's "Beacon prot" line
+ * added one), the block reserves 5 (its resets row included), so 42 is
+ * the shortest screen that holds everything and 41 the tallest that
+ * must drop the block. */
 static void draw_detail_at(int rows) {
     seed(&g_s);
     g_s.active_view = VIEW_BEACON;
@@ -142,7 +143,7 @@ static void draw_detail_at(int rows) {
 }
 
 static void test_stack_block_drawn_when_it_fits(void) {
-    draw_detail_at(41);
+    draw_detail_at(42);
     int miss = runner_screen_find("STACK MEASUREMENTS") < 0 ||
                runner_screen_find("[Enter / Esc]") < 0;
     ASSERT_SCREEN_HAS("(none yet");
@@ -167,7 +168,7 @@ static void test_stack_block_drawn_when_it_fits(void) {
  * as fitting. Seen to fail with the resets appended to the jitter line
  * again (the hint went off the bottom). */
 static void test_stack_block_worst_case_does_not_wrap(void) {
-    draw_detail_at(41);
+    draw_detail_at(42);
     g_s.beacon_aps[0].tbtt.samples = 0;
     g_s.beacon_aps[0].tbtt.resets  = 4294967295u;
     sloth_clock_test_set(NULL, fixed_wall);
@@ -185,7 +186,7 @@ static void test_stack_block_worst_case_does_not_wrap(void) {
 }
 
 static void test_stack_block_gives_way_to_handshakes_and_footer(void) {
-    draw_detail_at(40);
+    draw_detail_at(41);
     int miss = runner_screen_find("(none yet") < 0 ||
                runner_screen_find("[Enter / Esc]") < 0;
     ASSERT_SCREEN_HAS("CAPTURED HANDSHAKES");
@@ -198,7 +199,7 @@ static void test_stack_block_gives_way_to_handshakes_and_footer(void) {
     tui_init_offscreen(TEST_SCREEN_ROWS, TEST_SCREEN_COLS);
 }
 
-/* At 100x33 the screen already ran out before this block existed (29
+/* At 100x33 the screen already ran out before this block existed (30
  * view rows into 26), so the most this slice can promise there is that
  * the block adds nothing: it is not drawn at all. */
 static void test_stack_block_absent_at_100x33(void) {

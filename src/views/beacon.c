@@ -569,6 +569,26 @@ static void draw_beacon_detail(const sloth_state_t *s) {
     else if (ap->mfp == 1)  { tui_normal(); TPRINT("capable"); }
     else                    { tui_heat(0.7); TPRINT("off (deauth-attackable)"); }
     TPRINT("\n");
+    /* Beacon Protection (BIGTK/MME, #300 slice 1 state, slice 2 surface).
+     * Only the learned per-BSSID state — no rule reads it yet, so no
+     * heat colour here: this line reports a capability, not a finding.
+     * PROTECTED is sticky (never demoted by the parser; see bp_state_merge
+     * in beacon_snoop.c), so a BSSID that reaches it stays reported as
+     * such even through a later beacon that drops the bit — that gap is
+     * exactly what the still-unbuilt DOWNGRADE rule exists to name. */
+    tui_dim(); TPRINT("  Beacon prot: ");
+    if (ap->bp_state == BP_STATE_PROTECTED) {
+        tui_bright(); TPRINT("PROTECTED");
+        tui_dim(); TPRINT("  (BIGTK/MME, MIC-%u)", (unsigned)ap->mme_mic_len);
+    } else if (ap->bp_capable) {
+        tui_normal(); TPRINT("capable");
+        tui_dim(); TPRINT("  (%u/%u consecutive beacons)",
+                           (unsigned)ap->bp_consec_mme,
+                           (unsigned)tune_val(TUNE_BP_CONSEC_MME));
+    } else {
+        tui_dim(); TPRINT("off");
+    }
+    TPRINT("\n");
     tui_dim(); TPRINT("  WPS:         ");
     if (ap->has_wps) {
         /* AP Setup Locked overrides — locked means PIN attacks won't

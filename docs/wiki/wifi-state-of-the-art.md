@@ -17,7 +17,7 @@ the art in WiFi tech in this repo" page.
 research corpus under `research/` (`research/papers/`, `research/cve/`).
 Web-sourced items carry a date and a link.
 
-**Last updated**: 2026-10-20.
+**Last updated**: 2026-12-29.
 
 ---
 
@@ -131,7 +131,11 @@ surface, and sloth adapts to each:
   deauth attacks. Shifts detection toward SA-Query storms as the
   *symptom* ([[action-frames]]).
 - **6 GHz-only enhancements** — some management frames are protected or
-  changed on 6 GHz, and beacon protection is arriving. Ongoing.
+  changed on 6 GHz, and beacon protection is arriving. Sloth now learns
+  the per-BSSID BIGTK/MME state passively from the beacon's own
+  cleartext Extended Capabilities bit and Management MIC Element
+  (`docs/views/beacons.md` "Beacon Protection (BIGTK/MME) state", #300);
+  the forged/replay/downgrade detectors that read it are not built yet.
 - **RCM / randomised & changing MAC** and per-network MACs continue to
   tighten across OS releases.
 

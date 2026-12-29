@@ -396,6 +396,42 @@ follow-up (known-stack hash table, jitter threshold, verdict layer) is
 written up in
 [`attack-hardware-fingerprints.md`](../wiki/attack-hardware-fingerprints.md).
 
+## Beacon Protection (BIGTK/MME) state (#300)
+
+A one-line surface, on the `[b]` detail screen right below `MFP`, over
+state `src/beacon_snoop.c` already learns per BSSID from the beacon's
+own cleartext Extended Capabilities bit 84 ("Beacon Protection
+Enabled", IEEE 802.11-2020 Table 9-153) and Management MIC Element
+(§9.4.2.90: Key ID, BIPN, MIC — must be the frame's last element):
+
+```
+  MFP:         REQUIRED
+  Beacon prot: PROTECTED  (BIGTK/MME, MIC-16)
+```
+
+Three states, no colour heat — a capability, not a finding:
+
+- `off` — the BSSID has never shown a qualifying beacon (bit 84 set,
+  with a valid, last-element MME).
+- `capable  (N/M consecutive beacons)` — the latest beacon has bit 84
+  set, but the BSSID has not yet reached `bp.consec_mme` (default 5)
+  consecutive qualifying beacons. One non-qualifying beacon resets `N`
+  to 0.
+- `PROTECTED  (BIGTK/MME, MIC-8|16)` — reached the threshold. **Sticky**:
+  once a BSSID reaches `PROTECTED` it is never demoted back to `off` or
+  `capable` by this line, even if a later beacon drops the bit or the
+  MME — demoting here would erase the very baseline a forged-beacon
+  detector needs to compare a stripped beacon against. A real
+  configuration change showing as a stale `PROTECTED` read is exactly
+  the gap the still-unbuilt `BCN_PROT_DOWNGRADE` rule exists to close.
+
+This line is pure surface over already-learned state: no alert rule
+reads `bp_state` yet (`BCN_PROT_FORGED` / `REPLAY` / `DOWNGRADE`, the
+posture/exposure-report line, the JSONL record and SQLite persistence
+are unbuilt follow-ups — see #300). Detection design, CVE/MITRE
+references and the full field list are in the issue; there is no
+alert-assessment page yet because there is no alert.
+
 ## Regulatory claims — `REG` column and `REGULATORY` block (#101)
 
 What the AP *claims* about its regulatory envelope: the Country (tag 7),
