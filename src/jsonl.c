@@ -38,6 +38,7 @@
 #include "rule_coverage_live.h"
 #include "cov_interval.h"
 #include "ble_hci.h"        /* Bluetooth host source names (#144 slice 2) */
+#include "eap_track.h"      /* eap_session facts (#273 week 5) */
 #include "drone.h"          /* drone (#265 slice 4) */
 #include "bt_stream.h"      /* Ubertooth stream state names (#144 slice 3) */
 #include "bt_pkt_log.h"     /* bt_packet (JSONL 2.26.0) */
@@ -2829,6 +2830,105 @@ void jsonl_emit_drones(void) {
     }
 }
 
+/* ── eap_session (#273 week 5, JSONL 2.27.0) ─────────────────────────
+ *
+ * One line per live (station, bssid) row in src/eap_track.c's table
+ * (the assembler src/eap_session.h defines): the outer identity EAP-
+ * Response/Identity carried, and the server leaf certificate's facts
+ * reassembled from the TLS-in-EAP flight, if one has been decoded.
+ * This is what EAP_CERT_CN_MISMATCH, EAP_CERT_SELF_SIGNED and
+ * EAP_CERT_DEFAULT (#273 weeks 2-4) each compare against the
+ * operator's `eap_baseline` row to fire — the record carries the
+ * observed facts, never the verdict, the same split the drone record
+ * above draws between what a transmitter claimed and the alert that
+ * judges it.
+ *
+ * Change-only with the heartbeat, keyed by (bssid, station_mac): a
+ * session mid-handshake is read on every frame, so last_seen is
+ * folded into the signature only as a BLE_JSONL_LIVE_S bucket (the
+ * drone record's own rule above), not as itself — otherwise every
+ * tick of an open session would write a line. */
+static void kv_hex32(char *buf, int sz, int *off, const char *key,
+                     const uint8_t h[32]) {
+    char hex[65];
+    for (int i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", h[i]);
+    kv_str(buf, sz, off, key, hex);
+}
+
+void jsonl_emit_eap_sessions(void) {
+    if (!any_sink()) return;
+    static sloth_eap_session_t rows[EAP_SESSION_MAX];
+    int n = eap_track_sessions_snapshot(rows, EAP_SESSION_MAX);
+    time_t now = sloth_wall();
+    for (int i = 0; i < n; i++) {
+        const sloth_eap_session_t *e = &rows[i];
+        uint8_t key[12];
+        memcpy(key,     e->bssid,       6);
+        memcpy(key + 6, e->station_mac, 6);
+
+        uint8_t b[8] = { e->outer_set, e->outer_leak, e->have_cert,
+                         e->has_subject_cn, e->has_issuer_cn,
+                         e->san_dns_n, e->has_validity, e->self_signed };
+        uint64_t h = fnv1a(b, sizeof(b), FNV64_OFFSET);
+        if (e->outer_set)
+            h = fnv1a(e->outer_identity,
+                      strnlen(e->outer_identity, sizeof(e->outer_identity)), h);
+        if (e->have_cert) {
+            h = fnv1a(e->cert_sha256, sizeof(e->cert_sha256), h);
+            if (e->has_subject_cn)
+                h = fnv1a(e->subject_cn,
+                          strnlen(e->subject_cn, sizeof(e->subject_cn)), h);
+            if (e->has_issuer_cn)
+                h = fnv1a(e->issuer_cn,
+                          strnlen(e->issuer_cn, sizeof(e->issuer_cn)), h);
+            for (int k = 0; k < e->san_dns_n; k++)
+                h = fnv1a(e->san_dns[k],
+                          strnlen(e->san_dns[k], sizeof(e->san_dns[k])), h);
+            if (e->has_validity) {
+                h = fnv1a(&e->not_before, sizeof(e->not_before), h);
+                h = fnv1a(&e->not_after,  sizeof(e->not_after),  h);
+            }
+        }
+        uint32_t live = (uint32_t)(e->last_seen / BLE_JSONL_LIVE_S);
+        h = fnv1a(&live, sizeof(live), h);
+        if (!jsonl_changed(JD_EAP_SESSION, key, sizeof(key), h, now)) continue;
+
+        char buf[LINEBUF]; int off = 0;
+        start_obj(buf, LINEBUF, &off, "eap_session", now);
+        kv_mac(buf, LINEBUF, &off, "bssid", e->bssid);
+        kv_mac(buf, LINEBUF, &off, "sta", e->station_mac);
+        kv_int(buf, LINEBUF, &off, "last_seen", (long long)e->last_seen);
+        if (e->outer_set) {
+            kv_str(buf, LINEBUF, &off, "outer_identity", e->outer_identity);
+            kv_int(buf, LINEBUF, &off, "outer_leak", e->outer_leak);
+        }
+        if (e->have_cert) {
+            kv_int(buf, LINEBUF, &off, "have_cert", 1);
+            kv_hex32(buf, LINEBUF, &off, "cert_sha256", e->cert_sha256);
+            if (e->has_subject_cn)
+                kv_str(buf, LINEBUF, &off, "subject_cn", e->subject_cn);
+            if (e->has_issuer_cn)
+                kv_str(buf, LINEBUF, &off, "issuer_cn", e->issuer_cn);
+            if (e->san_dns_n > 0) {
+                appendf(buf, LINEBUF, &off, ",\"san_dns\":[");
+                for (int k = 0; k < e->san_dns_n; k++) {
+                    appendf(buf, LINEBUF, &off, "%s\"", k ? "," : "");
+                    json_escape(e->san_dns[k], buf, LINEBUF, &off);
+                    appendf(buf, LINEBUF, &off, "\"");
+                }
+                appendf(buf, LINEBUF, &off, "]");
+            }
+            if (e->has_validity) {
+                kv_int(buf, LINEBUF, &off, "not_before", (long long)e->not_before);
+                kv_int(buf, LINEBUF, &off, "not_after",  (long long)e->not_after);
+            }
+            kv_int(buf, LINEBUF, &off, "self_signed", e->self_signed);
+        }
+        end_obj(buf, LINEBUF, &off);
+        emit_line(buf);
+    }
+}
+
 static const char *ble_find_kind_name(int k) {
     switch (k) {
     case BLE_FIND_FLOOD:      return "adv_flood";
@@ -3041,6 +3141,7 @@ void jsonl_emit_state_snapshots(sloth_state_t *s) {
     jsonl_emit_ble_alerts        (s);
     jsonl_emit_bt_packets        ();     /* JSONL 2.26.0 */
     jsonl_emit_drones            ();    /* #265 slice 4 */
+    jsonl_emit_eap_sessions      ();    /* #273 week 5, JSONL 2.27.0 */
     /* No gnss_fix / gnss_sky / gnss_sat, adsb_aircraft, aprs_station /
      * aprs_packet, rtl433_device or victron_device since JSONL 2.0.0
      * (#216, ADR 0010): those records are sloth-rf's

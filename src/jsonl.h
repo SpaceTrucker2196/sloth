@@ -120,6 +120,11 @@ void jsonl_emit_mqtt_flows    (const sloth_state_t *s);
 /* #144 slice 4: BLE advertisers and the BLE findings, change-only. */
 void jsonl_emit_ble_devices   (const sloth_state_t *s);
 void jsonl_emit_drones        (void);   /* #265 slice 4, JSONL 2.24.0 */
+/* One eap_session per live (station, bssid) row in src/eap_track.c's
+ * table (src/eap_session.h, #273): the outer identity and decoded
+ * server-certificate facts the EAP_CERT_* rules compare against the
+ * operator's baseline. Change-only, JSONL 2.27.0. */
+void jsonl_emit_eap_sessions  (void);
 void jsonl_emit_ble_alerts    (const sloth_state_t *s);
 /* The live Bluetooth packet log (src/bt_pkt_log.h), JSONL 2.26.0: one
  * bt_packet per packet off the Ubertooth stream since the last call,

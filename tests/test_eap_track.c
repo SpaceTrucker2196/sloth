@@ -3,7 +3,10 @@
 #include "eap_track.h"
 #include "eap_parse.h"
 #include "sensor_health.h"
+#include "jsonl.h"
+#include "tmp_dir.h"
 #include <string.h>
+#include <unistd.h>
 
 static const uint8_t BSSID[6] = {0xde,0xad,0xbe,0xef,0x00,0x01};
 static const uint8_t STA[6]   = {0x12,0x22,0x33,0x44,0x55,0x66};
@@ -656,6 +659,145 @@ static void test_client_certificate_bytes_do_not_reach_eap_session(void) {
     ASSERT_EQ(es.have_cert, 0);
 }
 
+/* ── JSONL eap_session record (#273 week 5, JSONL 2.27.0) ────────────
+ *
+ * jsonl_emit_eap_sessions() reads eap_track_sessions_snapshot(), the
+ * same table eap_track_eap_session() reads above -- so these drive it
+ * through eap_track_observe() exactly like the session tests do,
+ * never a hand-filled sloth_eap_session_t. The record carries facts,
+ * never a verdict: no baseline comparison, no EAP_CERT_* name. */
+
+static char g_eap_jl[TEST_TMP_MAX];
+
+static char *eap_jl_slurp(void) {
+    static char buf[16384];
+    FILE *fp = fopen(g_eap_jl, "r");
+    size_t n = 0;
+    if (fp) { n = fread(buf, 1, sizeof(buf) - 1, fp); fclose(fp); }
+    buf[n] = '\0';
+    return buf;
+}
+
+static int eap_jl_count(const char *hay, const char *needle) {
+    int n = 0;
+    for (const char *p = hay; (p = strstr(p, needle)) != NULL; p++) n++;
+    return n;
+}
+
+static void eap_jl_open(void) {
+    int fd = mkstemp(test_tmp_tpl(g_eap_jl, sizeof(g_eap_jl),
+                                  "sloth_eapjl_XXXXXX"));
+    if (fd >= 0) close(fd);
+    jsonl_close();
+    unlink(g_eap_jl);
+    ASSERT(jsonl_open(g_eap_jl));
+}
+
+static void eap_jl_teardown(void) {
+    jsonl_close();
+    unlink(g_eap_jl);
+    eap_track_clear();
+}
+
+static void test_eap_session_record_empty_table_writes_nothing(void) {
+    eap_track_clear();
+    eap_jl_open();
+    jsonl_emit_eap_sessions();
+    ASSERT_EQ(eap_jl_count(eap_jl_slurp(), "\"type\":\"eap_session\""), 0);
+    eap_jl_teardown();
+}
+
+static void test_eap_session_record_outer_identity(void) {
+    eap_track_clear();
+    eap_jl_open();
+    uint8_t f[80];
+    eap_track_observe(BSSID, STA, 1, f, resp_id(f, "alice@corp.example"), 1000);
+
+    jsonl_emit_eap_sessions();
+    char *out = eap_jl_slurp();
+    ASSERT_EQ(eap_jl_count(out, "\"type\":\"eap_session\""), 1);
+    ASSERT(strstr(out, "\"bssid\":\"de:ad:be:ef:00:01\"") != NULL);
+    ASSERT(strstr(out, "\"sta\":\"12:22:33:44:55:66\"") != NULL);
+    ASSERT(strstr(out, "\"outer_identity\":\"alice@corp.example\"") != NULL);
+    ASSERT(strstr(out, "\"outer_leak\":1") != NULL);
+    /* No cert ever decoded for this pair: the whole cert block, and the
+     * key itself, is absent rather than zeroed. */
+    ASSERT(strstr(out, "\"have_cert\"") == NULL);
+    eap_jl_teardown();
+}
+
+static void test_eap_session_record_certificate(void) {
+    eap_track_clear();
+    eap_jl_open();
+    uint8_t cert[512];
+    size_t clen = et_build_cert("Test Root CA", "radius.example", cert);
+    const uint8_t *certs[1] = { cert };
+    int lens[1] = { (int)clen };
+    uint8_t rec[600];
+    int rn = tls_cert_record(rec, 0, certs, lens, 1);
+    uint8_t f[700];
+    int n = tls_req(f, EAP_TYPE_PEAP, rec, rn);
+    eap_track_observe(BSSID, STA, 1, f, n, 1000);
+
+    jsonl_emit_eap_sessions();
+    char *out = eap_jl_slurp();
+    ASSERT_EQ(eap_jl_count(out, "\"type\":\"eap_session\""), 1);
+    ASSERT(strstr(out, "\"have_cert\":1") != NULL);
+    ASSERT(strstr(out, "\"subject_cn\":\"radius.example\"") != NULL);
+    ASSERT(strstr(out, "\"issuer_cn\":\"Test Root CA\"") != NULL);
+    ASSERT(strstr(out, "\"self_signed\":0") != NULL);
+    ASSERT(strstr(out, "\"cert_sha256\":\"") != NULL);
+    /* No outer identity was ever observed for this pair. */
+    ASSERT(strstr(out, "\"outer_identity\"") == NULL);
+    eap_jl_teardown();
+}
+
+static void test_eap_session_record_self_signed(void) {
+    eap_track_clear();
+    eap_jl_open();
+    uint8_t cert[512];
+    size_t clen = et_build_cert("radius.example", "radius.example", cert);
+    const uint8_t *certs[1] = { cert };
+    int lens[1] = { (int)clen };
+    uint8_t rec[600];
+    int rn = tls_cert_record(rec, 0, certs, lens, 1);
+    uint8_t f[700];
+    int n = tls_req(f, EAP_TYPE_PEAP, rec, rn);
+    eap_track_observe(BSSID, STA, 1, f, n, 1000);
+
+    jsonl_emit_eap_sessions();
+    ASSERT(strstr(eap_jl_slurp(), "\"self_signed\":1") != NULL);
+    eap_jl_teardown();
+}
+
+/* Change-only with the heartbeat: the same session re-emitted with
+ * nothing new writes no second line; a session that actually changed
+ * -- here, a certificate arriving where there was none -- does. */
+static void test_eap_session_record_change_only(void) {
+    eap_track_clear();
+    eap_jl_open();
+    uint8_t f[80];
+    eap_track_observe(BSSID, STA, 1, f, resp_id(f, "alice@corp.example"), 1000);
+    jsonl_emit_eap_sessions();
+    ASSERT_EQ(eap_jl_count(eap_jl_slurp(), "\"type\":\"eap_session\""), 1);
+
+    jsonl_emit_eap_sessions();
+    ASSERT_EQ(eap_jl_count(eap_jl_slurp(), "\"type\":\"eap_session\""), 1);
+
+    uint8_t cert[512];
+    size_t clen = et_build_cert("Test Root CA", "radius.example", cert);
+    const uint8_t *certs[1] = { cert };
+    int lens[1] = { (int)clen };
+    uint8_t rec[600];
+    int rn = tls_cert_record(rec, 0, certs, lens, 1);
+    uint8_t f2[700];
+    int n2 = tls_req(f2, EAP_TYPE_PEAP, rec, rn);
+    eap_track_observe(BSSID, STA, 1, f2, n2, 1001);
+    jsonl_emit_eap_sessions();
+    ASSERT_EQ(eap_jl_count(eap_jl_slurp(), "\"type\":\"eap_session\""), 2);
+    eap_jl_teardown();
+}
+
 void run_eap_track_tests(void) {
     TEST_SUITE("EAP method tracking (#31)");
     RUN_TEST(test_weak_method_recorded);
@@ -693,4 +835,10 @@ void run_eap_track_tests(void) {
     RUN_TEST(test_ap_certificate_reaches_eap_session);
     RUN_TEST(test_fragmented_ap_certificate_reaches_eap_session);
     RUN_TEST(test_client_certificate_bytes_do_not_reach_eap_session);
+    TEST_SUITE("JSONL eap_session record (#273 week 5, JSONL 2.27.0)");
+    RUN_TEST(test_eap_session_record_empty_table_writes_nothing);
+    RUN_TEST(test_eap_session_record_outer_identity);
+    RUN_TEST(test_eap_session_record_certificate);
+    RUN_TEST(test_eap_session_record_self_signed);
+    RUN_TEST(test_eap_session_record_change_only);
 }
