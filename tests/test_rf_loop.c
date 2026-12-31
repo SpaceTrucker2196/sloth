@@ -266,8 +266,8 @@ static void test_rf_stream_is_only_its_own(void) {
     ASSERT(strstr(b, "\"name\":\"btcap\"") == NULL);
     ASSERT(strstr(a, "\"name\":\"capture\"") != NULL);
     ASSERT(strstr(a, "\"name\":\"monitor\"") != NULL);
-    static const char *const own[] = { "gnss", "adsb", "aprs", "rtl433", "victron" };
-    for (int i = 0; i < 5; i++) {
+    static const char *const own[] = { "gnss", "adsb", "aprs", "rtl433", "victron", "vdl2" };
+    for (int i = 0; i < 6; i++) {
         char want[48];
         snprintf(want, sizeof(want), "\"name\":\"%s\",", own[i]);
         ASSERT(strstr(b, want) != NULL);
@@ -276,9 +276,10 @@ static void test_rf_stream_is_only_its_own(void) {
      * name either. (Seen red with the `name` guards taken out of
      * src/sys_status.c's emit path: four nameless rows a batch.) */
     ASSERT(strstr(b, "\"name\":\"\"") == NULL);
-    /* sys_status counts the rows the daemon has, all five configured
-     * in this scenario. */
-    ASSERT(strstr(b, "\"sources\":5,\"sources_configured\":5,") != NULL);
+    /* sys_status counts the rows the daemon has (six, --vdl2 (#301)
+     * among them) against how many this scenario configured (five:
+     * this helper does not feed a --vdl2 file). */
+    ASSERT(strstr(b, "\"sources\":6,\"sources_configured\":5,") != NULL);
     /* sloth-wifi's rows are the capture's four and the receiver's
      * (#216): nine until the cutover, when it named the decoders'. */
     ASSERT(strstr(a, "\"sources\":5,") != NULL);

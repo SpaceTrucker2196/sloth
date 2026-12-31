@@ -7,11 +7,13 @@
 #include "aprs.h"
 #include "rtl433.h"
 #include "victron.h"
+#include "vdl2.h"
 #include "capture/adsb_reader.h"
 #include "capture/aprs_agw_source.h"
 #include "capture/aprs_reader.h"
 #include "capture/rtl433_reader.h"
 #include "capture/victron_reader.h"
+#include "capture/vdl2_reader.h"
 
 /* src/rf_flags.h. Moved out of src/main.c, text unchanged. */
 
@@ -170,6 +172,25 @@ int rf_flags_check(const rf_flags_t *f, int replay, int allow_active) {
         if (victron_spec_parse(f->victron, vpath, sizeof(vpath), NULL, 0) == 0)
             fprintf(stderr, "sloth: --victron tailing %s from its end "
                             "(read-only; sloth-va's file, no Bluetooth)\n", vpath);
+    }
+    /* --vdl2 (#301): the SPEC only, as --rtl433. dumpvdl2 creates its
+     * JSON output with its first decode, so a file not there yet is a
+     * state. sloth reads the file and never the SDR. */
+    if (f->vdl2) {
+        char derr[200];
+        if (replay) {
+            fprintf(stderr, "sloth: --replay reads savefiles, not a live "
+                            "decoder: --vdl2 does not apply\n");
+            return 2;
+        }
+        if (vdl2_reader_configure(f->vdl2, derr, sizeof(derr)) != 0) {
+            fprintf(stderr, "sloth: --vdl2 %s: %s\n", f->vdl2, derr);
+            return 2;
+        }
+        char dpath[256];
+        if (vdl2_spec_parse(f->vdl2, dpath, sizeof(dpath), NULL, 0) == 0)
+            fprintf(stderr, "sloth: --vdl2 tailing %s from its end "
+                            "(read-only; no SDR, no network)\n", dpath);
     }
     return 0;
 }

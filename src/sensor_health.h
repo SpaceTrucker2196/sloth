@@ -158,6 +158,11 @@ typedef enum {
      * probe not counted. Appended. */
     SH_EVICT_PROBE_HIST,    /* src/probe_hist.c — a NEW (MAC, SSID, 10-minute bucket) key refused, its probe uncounted */
     SH_EVICT_ISO_STA,       /* src/iso_port_steal.c — least-recently-seen station row dropped (#277) */
+    /* #301 (JSONL 2.28.0): the --vdl2 AVLC station table. Appended.
+     * STAB_OLDEST for the same reason as the rtl_433 device table: an
+     * AVLC address is whatever a transmitter puts on the air, so the
+     * key space is the channel's and not sloth's. */
+    SH_EVICT_VDL2,          /* src/vdl2.c — least-recently-heard AVLC address dropped */
     SH_EVICT_KIND_COUNT
 } sh_evict_t;
 

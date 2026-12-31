@@ -27,7 +27,7 @@ typedef struct {
     int          no_privdrop;     /* --no-privdrop */
     long         max_ticks;       /* --ticks N; 0 = run until a signal */
     gnss_flags_t gnss;            /* --location --gps --gps-allow-remote --gps-baud */
-    rf_flags_t   rf;              /* --adsb --aprs --aprs-freq --aprs-silent-hours --rtl433 --victron */
+    rf_flags_t   rf;              /* --adsb --aprs --aprs-freq --aprs-silent-hours --rtl433 --victron --vdl2 */
     int          no_sdr_trim;     /* --no-sdr-trim (src/rf_trim.h) */
     unsigned     jsonl_chain;     /* --jsonl-chain N (#251), 0 off */
 } rf_args_t;

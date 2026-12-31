@@ -330,6 +330,7 @@ static void test_wifi_gate_patterns_have_witnesses(void) {
         { "aprs_[a-z0-9_]+",          "aprs_health_poll" },
         { "rtl433_[a-z0-9_]+",        "rtl433_health_poll" },
         { "victron_[a-z0-9_]+",       "victron_health_poll" },
+        { "vdl2_[a-z0-9_]+",          "vdl2_health_poll" },
         { "rule_adsb_[a-z0-9_]+",     "rule_adsb_emergency" },
         { "rule_gnss_[a-z0-9_]+",     "rule_gnss_jamming" },
         { "rules_adsb_[a-z0-9_]+",    "rules_adsb_forget" },

@@ -19,7 +19,7 @@ void rf_usage(FILE *fp, const char *argv0) {
     fprintf(fp,
             "usage: %s [--adsb SPEC] [--aprs SPEC] [--aprs-freq HZ]\n"
             "       [--aprs-silent-hours N] [--aprs-agw [HOST[:PORT]]]\n"
-            "       [--rtl433 SPEC] [--victron SPEC]\n"
+            "       [--rtl433 SPEC] [--victron SPEC] [--vdl2 SPEC]\n"
             "       [--no-sdr-trim]\n"
             "       [--gps SPEC] [--gps-allow-remote] [--gps-baud N]\n"
             "       [--location LAT,LON[,ALT]]\n"
@@ -73,6 +73,11 @@ void rf_usage(FILE *fp, const char *argv0) {
             "  --rtl433 SPEC      tail the JSON event log rtl_433 writes\n"
             "                     (rtl_433 -F json): /path/events.jsonl or\n"
             "                     file:///path, from its end at startup.\n"
+            "  --vdl2 SPEC        tail the JSON a local dumpvdl2 writes\n"
+            "                     (--output decoded:json:file:path=...):\n"
+            "                     /path/vdl2.jsonl or file:///path, from its\n"
+            "                     end at startup. sloth never opens, tunes or\n"
+            "                     runs the SDR; dumpvdl2 owns it.\n"
             "  --no-sdr-trim      start every decoder input whatever USB lists.\n"
             "                     By default, when /sys/bus/usb/devices shows\n"
             "                     no SDR at startup, a file --adsb, --aprs\n"
@@ -249,6 +254,8 @@ int rf_args_parse(int argc, char **argv, rf_args_t *a) {
             a->rf.aprs_agw = (has && argv[i + 1][0] != '-') ? argv[++i] : "";
         } else if (!strcmp(argv[i], "--rtl433") && has) {
             a->rf.rtl433 = argv[++i];
+        } else if (!strcmp(argv[i], "--vdl2") && has) {
+            a->rf.vdl2 = argv[++i];
         } else if (!strcmp(argv[i], "--victron") && has) {
             a->rf.victron = argv[++i];
         } else if (!strcmp(argv[i], "--no-sdr-trim")) {

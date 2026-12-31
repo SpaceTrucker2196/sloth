@@ -3,6 +3,7 @@
 #include "aprs.h"
 #include "rtl433.h"
 #include "victron.h"
+#include "vdl2.h"
 #include "sensors.h"
 #include "jsonl.h"
 
@@ -27,6 +28,11 @@ void poll_st_health_rf(sloth_state_t *s, const poll_ctx_t *ctx) {
     rtl433_health_poll(s, ctx->wall);
     /* --victron: copy sloth-va's device table and the file's health. */
     victron_health_poll(s, ctx->wall);
+    /* --vdl2 (#301): copy the AVLC station table and its health, before
+     * anything this tick reads them. No expiry: a station heard once is
+     * a real observation of the channel, and only the table filling
+     * removes a row. */
+    vdl2_health_poll(s, ctx->wall);
 }
 
 void poll_st_sensors_rf(sloth_state_t *s, const poll_ctx_t *ctx) {

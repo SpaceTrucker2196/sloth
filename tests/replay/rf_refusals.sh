@@ -25,7 +25,11 @@
 #                    does not accept, it refuses in its own words, which
 #                    are not sloth-wifi's.
 #   sloth-rf only    a capture flag is an unknown argument to it, exit 2,
-#                    where sloth-wifi takes the flag.
+#                    where sloth-wifi takes the flag; `--vdl2` (#301) the
+#                    other way round - sloth-rf's alone since it was
+#                    born there, so sloth-wifi refuses it as an
+#                    ordinary unknown argument too, never through the
+#                    six-flags message (it never moved from anywhere).
 #
 # Until #216 the first two were one group: the one binary took the
 # decoder flags and the two refused a bad SPEC in the same words.
@@ -134,20 +138,46 @@ moved --aprs-silent-hours 999 3
 moved --rtl433 relative.jsonl /nonexistent/events.jsonl
 moved --victron relative.jsonl /nonexistent/victron.jsonl
 
+# --vdl2 (#301) is sloth-rf's alone too, but unlike the six above it
+# never existed on the single binary - it was born RF-only - so
+# sloth-wifi refuses it the ordinary way, as any flag it never parsed,
+# not through rf_moved.c's "this flag moved to sloth-rf" message.
+n=$((n + 1))
+out=$("$sloth" --headless --vdl2 /nonexistent/vdl2.jsonl 2>&1 >/dev/null </dev/null); rc=$?
+if [ "$rc" -ne 2 ]; then
+    echo "rf-refusals: sloth-wifi --vdl2 exited $rc, want 2 (unknown argument)" >&2; fail=1
+fi
+case "$out" in
+    "unknown argument: --vdl2"*) ;;
+    *) echo "rf-refusals: sloth-wifi --vdl2 was not refused as unknown: $out" >&2; fail=1 ;;
+esac
+n=$((n + 1))
+out=$("$rf" --vdl2 relative.jsonl 2>&1 >/dev/null </dev/null); rc=$?
+if [ "$rc" -ne 2 ] || [ -z "$out" ]; then
+    echo "rf-refusals: sloth-rf --vdl2 relative.jsonl exited $rc, want 2 with a reason" >&2; fail=1
+fi
+case "$out" in
+    *"sloth-rf's flag since the split"*)
+        echo "rf-refusals: sloth-rf --vdl2 gave sloth-wifi's six-flags line" >&2; fail=1 ;;
+esac
+
 # And sloth-rf takes them: one run with every decoder flag and a value
 # it accepts gets past the flag checks (no file is opened by a check; a
 # decoder's file that is not there is a state). --ticks 1, no sink, no
 # privilege drop: it starts, ticks once and exits 0. --no-sdr-trim, so
 # every decoder reaches its check whatever this host's USB lists: on a
 # host with no SDR the startup trim would otherwise take the three
-# decoder files before the checks (src/rf_trim.h).
+# decoder files before the checks (src/rf_trim.h). --vdl2 is not on
+# that trim list (#301 slice 1), so it is included whether or not
+# --no-sdr-trim is given; included here anyway, beside the six.
 n=$((n + 1))
 out=$("$rf" --no-privdrop --no-sdr-trim --ticks 1 --adsb /nonexistent/aircraft.json \
       --aprs /nonexistent/aprs.log --aprs-freq 144390000 --aprs-silent-hours 3 \
       --rtl433 /nonexistent/events.jsonl --victron /nonexistent/victron.jsonl \
+      --vdl2 /nonexistent/vdl2.jsonl \
       2>&1 >/dev/null </dev/null); rc=$?
 if [ "$rc" -ne 0 ]; then
-    echo "rf-refusals: sloth-rf with the six decoder flags exited $rc, want 0:" >&2
+    echo "rf-refusals: sloth-rf with the six decoder flags plus --vdl2 exited $rc, want 0:" >&2
     echo "  $out" >&2
     fail=1
 fi

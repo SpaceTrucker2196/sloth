@@ -117,6 +117,7 @@ typedef enum {
                              * source_status stream and in the
                              * SENSOR_SOURCE_DOWN hold state */
     SYS_SRC_VICTRON,        /* appended (2026-11-15): sloth-va's file */
+    SYS_SRC_VDL2,           /* appended (#301, 2026-12-31): dumpvdl2's file */
     SYS_SRC_COUNT
 } sys_src_id_t;
 

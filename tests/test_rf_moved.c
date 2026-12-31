@@ -34,6 +34,12 @@ static void test_the_six_flags_and_no_other(void) {
         "--gps", "--gps-allow-remote", "--gps-baud", "--location",
         "--bt-monitor", "--iface", "--db", "--data-socket", "--headless",
         "--adsb=", "--adsbx", "-adsb", "adsb", "--APRS", "--aprs-", "",
+        /* --vdl2 (#301) is sloth-rf's alone too, but it was born there
+         * rather than moved out of the unified binary, so it is not on
+         * this list: sloth-wifi refuses it as an ordinary unknown
+         * argument (tests/replay/rf_refusals.sh), never through this
+         * message. */
+        "--vdl2",
     };
     for (size_t i = 0; i < sizeof(kept) / sizeof(kept[0]); i++)
         ASSERT(!rf_moved_flag(kept[i]));

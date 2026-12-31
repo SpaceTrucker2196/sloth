@@ -397,6 +397,10 @@ RF_SRCS += src/rtl433.c src/capture/rtl433_reader.c
 # parser and table are pure; the reader tails a local file. Not sloth-va:
 # nothing under src/va/ is named here (tests/test_va.c).
 RF_SRCS += src/victron.c src/capture/victron_reader.c
+# --vdl2 (#301, 2026-12-31): dumpvdl2's JSON (VDL Mode 2 aircraft data
+# link) parser and the AVLC station table are pure; the reader tails a
+# local file and needs neither libpcap nor SQLite.
+RF_SRCS += src/vdl2.c src/capture/vdl2_reader.c
 # The RF poll stages and the table sloth-rf passes (#212, #213).
 RF_SRCS += src/poll_rf.c
 # #213: the receiver's and the decoders' JSONL records, out of
@@ -1010,7 +1014,7 @@ endef
 # binary, file-local symbols included, by family:
 #   the decoders and their readers        adsb_* (the Beast decoder is
 #                                         adsb_beast_*) aprs_* rtl433_*
-#                                         victron_*
+#                                         victron_* vdl2_*
 #   their rules and the receiver's rules  rule_adsb_* rule_gnss_*
 #                                         rules_adsb_* rules_gnss_*
 #   their records and health blocks       jsonl_emit_{gnss,adsb,aprs,
@@ -1034,7 +1038,7 @@ endef
 # leave a pattern guarding nothing. A failure deletes the binary, so the
 # next `make` cannot call it up to date.
 WIFI_FORBID_DEF_PATTERNS = adsb_[a-z0-9_]+ aprs_[a-z0-9_]+ \
-                    rtl433_[a-z0-9_]+ victron_[a-z0-9_]+ \
+                    rtl433_[a-z0-9_]+ victron_[a-z0-9_]+ vdl2_[a-z0-9_]+ \
                     rule_adsb_[a-z0-9_]+ rule_gnss_[a-z0-9_]+ \
                     rules_adsb_[a-z0-9_]+ rules_gnss_[a-z0-9_]+ \
                     jsonl_emit_(gnss|adsb|aprs|rtl433|victron) \
