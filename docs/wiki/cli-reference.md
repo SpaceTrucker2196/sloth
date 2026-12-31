@@ -726,7 +726,7 @@ What it writes, and how that differs from `sloth`'s stream:
   receiver and decoder blocks only ([[jsonl-schema]]).
 - **`source_status`** has six rows (`gnss`, `adsb`, `aprs`, `rtl433`,
   `victron`, `vdl2`; `adsb`, `aprs`, `rtl433` and `vdl2` read `not_installed` when the
-  startup trim took them, JSONL 2.5.0; `vdl2` since 2.28.0); `sloth-wifi`'s has five (`capture`, `monitor`,
+  startup trim took them, JSONL 2.5.0; `vdl2` since 2.29.0); `sloth-wifi`'s has five (`capture`, `monitor`,
   `btmon`, `btcap`, `gnss`). `gnss` is in both, and the others of
   each are in that daemon's stream only. `sys_status`'s `sources`
   counts the daemon's own.

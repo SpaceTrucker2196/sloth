@@ -24,7 +24,7 @@ over and counted, and so is the receiving site's name.
 
 This is **slice 1** of #301. It writes the `vdl2` `sensor` row, the
 `vdl2` `source_status` row and a `vdl2_*` block in `sensor_health`
-(JSONL 2.28.0). It writes **no station record and no database table**:
+(JSONL 2.29.0). It writes **no station record and no database table**:
 the station table lives in the daemon's memory and is visible only
 through its counters until slice 2 (Pending, below). No alert rule and
 no view.

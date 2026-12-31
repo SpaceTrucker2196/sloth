@@ -741,7 +741,7 @@ void jsonl_sh_victron(char *buf, int *off, const sloth_state_t *s) {
 }
 
 void jsonl_sh_vdl2(char *buf, int *off, const sloth_state_t *s) {
-    /* --vdl2 (#301 slice 1, additive, JSONL 2.28.0): dumpvdl2's file.
+    /* --vdl2 (#301 slice 1, additive, JSONL 2.29.0): dumpvdl2's file.
      * ONLY with --vdl2, so a run without it writes what it wrote
      * before; appended after the victron block and before the tail.
      * rtl433's members under this source's names, and `vdl2_payloads`:
