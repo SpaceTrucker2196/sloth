@@ -56,7 +56,7 @@ registers it and `sloth-wifi` does not, and unregistered the five
 writers are not called, whatever the state holds (`sloth-wifi` has a
 receiver's fix in its state and still writes no `gnss_fixes` row;
 `tests/test_rf_db.c`). Where the sections below say a table is
-"written only with `--adsb`" (or `--aprs`, `--victron`, `--gps` for the
+"written only with `--adsb`" (or `--aprs`, `--victron`, `--vdl2`, `--gps` for the
 `gnss_*` pair), the daemon is `sloth-rf`. slothweb reads the second
 file with `--rf-db` ([[slothweb]] § Two daemons).
 
@@ -182,7 +182,7 @@ These are what make the file trustworthy rather than merely present.
 | One row per finding; `count` sums incidents, `reopens` counts them | `alerts` | A write continues the key's newest row, so evict-and-refire, a quiet-period reopen and a restart all advance one row (#170). See *Findings and incidents* below. |
 | One row per incident: span widens, `peak_sev`/`count`/`observations` only rise, a close once recorded stays; `sev` the latest | `alert_incidents` | Written each tick from the hook's queue and then from the snapshot, and by a full queue's own flush between ticks. Every column but `sev` comes out the same whatever the order; `sev` is the last write's, and the snapshot, the newest view, is written last (#175). See *Per-incident rows* below. |
 
-## Schema — 69 tables, v1 → v28
+## Schema — 67 tables, v1 → v28
 
 `meta` holds `schema_version`, currently **28**. `db_open()` checks it
 *before* applying the rest of the schema, so a mismatch produces the

@@ -45,7 +45,7 @@ target over the line parser and the table). The format was read from dumpvdl2 at
 and libacars at `88402846bd05` (`libacars/json.c`,
 `libacars/libacars.c`); neither is built, linked or run by sloth.
 
-**Last updated**: 2026-12-31 (#301 slice 1 review: `sloth-wifi --vdl2`'s line no longer says the flag moved; where `status` and `cr` come from; the 40-digit number bound; the 64 KiB line bound no longer claimed to hold every line), 2026-12-31 (#301 slice 1: new page).
+**Last updated**: 2026-12-31 (#301 slice 2: the `vdl2_station` record, the `vdl2_stations` table, the held level band), 2026-12-31 (#301 slice 1 review: `sloth-wifi --vdl2`'s line no longer says the flag moved; where `status` and `cr` come from; the 40-digit number bound; the 64 KiB line bound no longer claimed to hold every line), 2026-12-31 (#301 slice 1: new page).
 
 ## Passive, and why reading this file keeps it so
 
@@ -239,8 +239,9 @@ string of the file is copied. No `gone` record.
 `vdl2_stations` in `sloth-rf.db` (schema v28, [[sqlite-schema]]): the
 same members, one row per `(addr, addr_type)`, an upsert and never a
 history. A row is written when its signature changes, or when it took a
-frame and a minute has passed since its last write, so a busy link costs
-one row write a minute for each station. It is on the entity tier
+frame and a minute has passed since its last write, so a busy link whose
+signature holds costs one row write a minute for each station, and a
+station that displaces another in a full table costs its own write only. It is on the entity tier
 ([[retention]]).
 
 ## The startup trim

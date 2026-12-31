@@ -6874,8 +6874,12 @@ static void test_vdl2_stations_written(void) {
     unlink(db_path);
 }
 
-/* More stations than the writer has slots for over a run: the table
- * replaces a row, and the newcomer still gets its database row. */
+/* More stations than the table holds over a run: the table replaces a
+ * row, the newcomer still gets its database row, and no quiet row is
+ * written for it. A write is seen through last_seen, moved by hand on
+ * every row that took no frame. Seen red with the
+ * writer's memory searched by key and the slot written longest ago
+ * reused. */
 static void test_vdl2_writer_survives_a_full_table(void) {
     rf_side_install();
     fresh_db();
@@ -6892,9 +6896,14 @@ static void test_vdl2_writer_survives_a_full_table(void) {
     s.vdl2_count = VDL2_MAX_STATIONS;
     db_tick(&s, 1798675201);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM vdl2_stations"), VDL2_MAX_STATIONS);
-    v[7].addr = 0xD10000;
-    v[7].first_seen = v[7].last_seen = 1798675210;
+    for (int i = 0; i < VDL2_MAX_STATIONS; i++) v[i].last_seen = 1798675205;
+    const int last = VDL2_MAX_STATIONS - 1;
+    v[last].addr = 0xD10000;
+    v[last].first_seen = v[last].last_seen = 1798675210;
     db_tick(&s, 1798675211);
+    db_tick(&s, 1798675212);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM vdl2_stations"
+                    " WHERE last_seen=1798675205"), 0);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM vdl2_stations"), VDL2_MAX_STATIONS + 1);
     ASSERT_EQ(q_int("SELECT first_seen FROM vdl2_stations WHERE addr='d10000'"),
               1798675210);
@@ -6904,7 +6913,7 @@ static void test_vdl2_writer_survives_a_full_table(void) {
     db_close();
     unlink(db_path);
     ASSERT_EQ(db_open(db_path), 1);
-    db_tick(&s, 1798675212);
+    db_tick(&s, 1798675213);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM vdl2_stations"), VDL2_MAX_STATIONS);
     db_close();
     unlink(db_path);

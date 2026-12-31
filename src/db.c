@@ -279,8 +279,8 @@ static struct {
     time_t   dev_ts, read_ts;
 } g_victron_mem[VICTRON_MAX_DEVICES];
 
-/* VDL Mode 2 (#301 slice 2, schema v28): write_vdl2()'s memory, one
- * slot per row sloth can hold, cleared by db_open(). */
+/* VDL Mode 2 (#301 slice 2, schema v28): write_vdl2()'s memory of
+ * its last write, by the station table's slot, cleared by db_open(). */
 #define DB_VDL2_MIN_S 60
 static struct {
     uint32_t addr;
@@ -2937,28 +2937,22 @@ static void write_victron(const sloth_state_t *s, time_t now) {
  * heard, and a busy link costs a row write a minute, never one a
  * frame. One row per station: an upsert, no history. Bounded by
  * construction: VDL2_MAX_STATIONS rows a minute plus the changes.
- * A slot is the row's own, or else an unused one, or else the one
- * written longest ago (an evicted row's, or a quiet row's, which then
- * costs one more upsert when it is next seen): there are as many slots
- * as rows, so a row always has one. */
+ * The memory is by table slot: a row keeps its slot for its lifetime
+ * (stab_snapshot(), src/stab.h), and a slot whose key is another row's
+ * is a station that displaced one, so an eviction costs the newcomer's
+ * write and no other row's. */
 static void write_vdl2(const sloth_state_t *s, time_t now) {
     if (!g_rf_side || !g_rf_side->vdl2_station_sig ||
         !s->vdl2.configured || !s->vdl2_rows) return;
     for (int i = 0; i < s->vdl2_count && i < VDL2_MAX_STATIONS; i++) {
         const vdl2_station_t *v = &s->vdl2_rows[i];
         uint64_t sig = g_rf_side->vdl2_station_sig(v);
-        int slot = -1, free_slot = -1, oldest = 0;
-        for (int j = 0; j < VDL2_MAX_STATIONS; j++) {
-            if (g_vdl2_mem[j].used && g_vdl2_mem[j].addr == v->addr &&
-                g_vdl2_mem[j].type == v->type) { slot = j; break; }
-            if (free_slot < 0 && !g_vdl2_mem[j].used) free_slot = j;
-            if (g_vdl2_mem[j].ts < g_vdl2_mem[oldest].ts) oldest = j;
-        }
-        if (slot >= 0) {
-            int moved = v->msgs != g_vdl2_mem[slot].msgs;
-            int due = now - g_vdl2_mem[slot].ts >= DB_VDL2_MIN_S ||
-                      now < g_vdl2_mem[slot].ts;
-            if (sig == g_vdl2_mem[slot].sig && !(moved && due)) continue;
+        if (g_vdl2_mem[i].used && g_vdl2_mem[i].addr == v->addr &&
+            g_vdl2_mem[i].type == v->type) {
+            int moved = v->msgs != g_vdl2_mem[i].msgs;
+            int due = now - g_vdl2_mem[i].ts >= DB_VDL2_MIN_S ||
+                      now < g_vdl2_mem[i].ts;
+            if (sig == g_vdl2_mem[i].sig && !(moved && due)) continue;
         }
         char addr[8], dst[8] = "";
         snprintf(addr, sizeof(addr), "%06x", (unsigned)(v->addr & 0xffffffu));
@@ -2985,13 +2979,12 @@ static void write_vdl2(const sloth_state_t *s, time_t now) {
         if (v->has_burst) sqlite3_bind_int64(st, 18, (sqlite3_int64)v->burst_octets);
         step_reset(ST_VDL2_STN);
 
-        if (slot < 0) slot = free_slot >= 0 ? free_slot : oldest;
-        g_vdl2_mem[slot].used = 1;
-        g_vdl2_mem[slot].addr = v->addr;
-        g_vdl2_mem[slot].type = v->type;
-        g_vdl2_mem[slot].msgs = v->msgs;
-        g_vdl2_mem[slot].sig = sig;
-        g_vdl2_mem[slot].ts = now;
+        g_vdl2_mem[i].used = 1;
+        g_vdl2_mem[i].addr = v->addr;
+        g_vdl2_mem[i].type = v->type;
+        g_vdl2_mem[i].msgs = v->msgs;
+        g_vdl2_mem[i].sig = sig;
+        g_vdl2_mem[i].ts = now;
     }
 }
 
