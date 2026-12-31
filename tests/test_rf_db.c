@@ -82,6 +82,9 @@ static void test_rf_db_has_sloths_schema_and_the_rf_rows(void) {
     /* sloth-va's file: one device, one write of its readings. */
     ASSERT_EQ(rows("victron_devices"), 1);
     ASSERT_GE(rows("victron_readings"), 1);
+    /* dumpvdl2's: the one aircraft heard since the start (#301). */
+    ASSERT_EQ(rows("vdl2_stations"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM vdl2_stations WHERE addr='d00f02'"), 1);
     /* gnss, adsb, aprs, rtl433, victron and (#301) vdl2: the registry
      * row, in the table every sensor kind already shares. */
     ASSERT_EQ(rows("sensors"), 6);
@@ -142,8 +145,8 @@ static void test_rf_db_has_no_capture_rows(void) {
 /* The other daemon's file, from the same inputs (#216): sloth-wifi,
  * with a receiver that has a fix and three decoder files on disk,
  * writes none of the receiver's records' tables and none of the
- * decoders' - gnss_fixes, gnss_sightings, adsb_*, aprs_*, victron_* are
- * sloth-rf's alone - and no GNSS or ADS-B alert. What it keeps, it
+ * decoders' - gnss_fixes, gnss_sightings, adsb_*, aprs_*, victron_*,
+ * vdl2_stations are sloth-rf's alone - and no GNSS or ADS-B alert. What it keeps, it
  * keeps: the sensor's own track and the devices' (both daemons write
  * sensor_positions, owner ruling 2026-11-15), the receiver in its
  * sensors table, and the loc_* stamp on the alert it does open.
@@ -164,6 +167,7 @@ static void test_wifi_db_has_no_rf_rows_and_keeps_the_track(void) {
     static const char *const empty[] = {
         "gnss_fixes", "gnss_sightings", "adsb_aircraft", "adsb_sightings",
         "aprs_stations", "aprs_packets", "victron_devices", "victron_readings",
+        "vdl2_stations",
     };
     for (size_t i = 0; i < sizeof(empty) / sizeof(empty[0]); i++) {
         long long n = rows(empty[i]);

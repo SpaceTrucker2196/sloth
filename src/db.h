@@ -193,7 +193,15 @@
  * stamp in one transaction. No existing table or value changes, and
  * nothing calls db_eap_baseline_write()/_read()/_delete() yet outside
  * tests. */
-#define DB_SCHEMA_VERSION 27
+/* Bumped to 28 on 2026-12-31 (#301 slice 2, docs/wiki/vdl2.md):
+ * vdl2_stations is a new table, the VDL Mode 2 transmitters sloth-rf's
+ * --vdl2 reader heard, one row per (address, address type), on the
+ * entity tier beside adsb_aircraft, aprs_stations and victron_devices
+ * (src/db_schema.c, VDL2_STATIONS_DDL). Enumerations as sloth's own
+ * words and numbers only: no text of dumpvdl2's file reaches a column.
+ * The v27 -> v28 step creates the table and its index with the stamp
+ * in one transaction. No existing table or value changes. */
+#define DB_SCHEMA_VERSION 28
 
 /* The least time between two drains of the probe counter into
  * probe_history (src/probe_hist.h), and a drain at db_close(). Each
@@ -280,7 +288,7 @@ typedef struct {
 
 /* The RF side (#216, ADR 0010): the daemon that owns the receiver's and
  * the decoders' tables (gnss_fixes, gnss_sightings, adsb_*, aprs_*,
- * victron_*) registers this once at start (src/rf_side.c, sloth-rf).
+ * victron_*, vdl2_stations) registers this once at start (src/rf_side.c, sloth-rf).
  * A daemon that registers none - sloth-wifi - writes none of them,
  * whatever its state holds; device_positions and sensor_positions are
  * not among them and both daemons write those. The two functions are
@@ -289,6 +297,14 @@ typedef struct {
 typedef struct {
     uint64_t    (*adsb_row_sig)(const adsb_aircraft_t *a);
     const char *(*adsb_emergency_name)(int e);
+    /* vdl2_stations (#301 slice 2, schema v28): src/vdl2.c's change
+     * signature and its five word lists, for the same reason. */
+    uint64_t    (*vdl2_station_sig)(const vdl2_station_t *st);
+    const char *(*vdl2_addr_type_name)(int type);
+    const char *(*vdl2_status_name)(int status);
+    const char *(*vdl2_cr_name)(int cr);
+    const char *(*vdl2_frame_name)(int frame_type);
+    const char *(*vdl2_cmd_name)(int cmd);
 } db_rf_side_t;
 
 #ifdef WITH_SQLITE
@@ -783,6 +799,9 @@ const char *db_schema_migrate_v25_sql(void);
  * eap_baseline_bssid_allow), the same DDL the unconditional schema
  * carries. */
 const char *db_schema_migrate_v26_sql(void);
+/* v27 -> v28 (#301 slice 2): CREATE TABLE IF NOT EXISTS vdl2_stations
+ * and its index, the same DDL the unconditional schema carries. */
+const char *db_schema_migrate_v27_sql(void);
 
 /* victron_readings' value column `i` (0 from voltage_v, in the writer's
  * bind order), NULL past the last. From DB_VICTRON_FIRST_ENUM on, an enumeration

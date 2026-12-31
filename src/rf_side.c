@@ -1,5 +1,6 @@
 #include "rf_side.h"
 #include "adsb.h"
+#include "vdl2.h"
 #include "alerts/rules.h"
 #include "db.h"
 #include "sys_status.h"
@@ -9,6 +10,12 @@
 static const db_rf_side_t g_db_rf_side = {
     adsb_row_sig,
     adsb_emergency_name,
+    vdl2_station_sig,
+    vdl2_addr_type_name,
+    vdl2_status_name,
+    vdl2_cr_name,
+    vdl2_frame_name,
+    vdl2_cmd_name,
 };
 #endif
 

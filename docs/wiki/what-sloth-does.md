@@ -51,7 +51,7 @@ all `docs/views/*.md`.
 | BLE advertisements | HCI monitor channel (`--bt-monitor`), Ubertooth capture (`--bt-capture`) | advertisers per sensor and the BLE rules ([[ble]]) |
 | GNSS | gpsd or a serial NMEA receiver (`--gps`, both daemons) | the sensor's position, the sky, jamming and spoofing indicators ([[gnss]]) |
 | ADS-B, APRS, rtl_433 | the decoders' output files and sockets (`sloth-rf`) | aircraft, APRS stations and packets, ISM-band devices ([[adsb]], [[aprs]], [[rtl433]]) |
-| VDL Mode 2 | dumpvdl2's JSON file (`sloth-rf --vdl2`) | which aircraft and ground-station radios are on the VHF data link and how they were heard; the link layer only, never the messages ([[vdl2]]; counters only until #301 slice 2) |
+| VDL Mode 2 | dumpvdl2's JSON file (`sloth-rf --vdl2`) | which aircraft and ground-station radios are on the VHF data link and how they were heard; the link layer only, never the messages ([[vdl2]]) |
 | Spectrum | `sloth-sdrsweep` through SoapySDR, shown in slothweb | a 0.5–2000 MHz max-hold sweep ([[sdr-sweep]]) |
 
 The packet thread decodes IPv4/IPv6 → TCP/UDP → DNS, TLS, HTTP, QUIC,

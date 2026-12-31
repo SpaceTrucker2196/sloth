@@ -29,6 +29,7 @@
 #include "aprs.h"
 #include "aprs_ax25.h"   /* APRS_MSG_MESSAGE, APRS_WX_* (#254 slice 4) */
 #include "victron.h"
+#include "vdl2.h"
 #include "gps.h"
 #include "position_track.h"
 #include "rf_side.h"
@@ -1579,6 +1580,24 @@ static void test_entity_ages_out_before_finding(void) {
     db_maintain(NOW);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM devices"), 0);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM alerts"),  1);
+    db_close();
+    unlink(db_path);
+}
+
+/* A VDL2 station is an entity (#301 slice 2): it outlives the 30-day
+ * observations and goes at 90 days. */
+static void test_vdl2_station_is_on_the_entity_tier(void) {
+    fresh_db();
+    db_set_retain_days(30);
+    char sql[512];
+    snprintf(sql, sizeof(sql),
+        "INSERT INTO vdl2_stations (addr,addr_type,first_seen,last_seen)"
+        " VALUES ('d00001','aircraft',%lld,%lld),('d00002','aircraft',%lld,%lld);",
+        NOW - 100 * DAY, NOW - 45 * DAY, NOW - 100 * DAY, NOW - 100 * DAY);
+    insert_at(sql);
+    db_maintain(NOW);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM vdl2_stations WHERE addr='d00001'"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM vdl2_stations WHERE addr='d00002'"), 0);
     db_close();
     unlink(db_path);
 }
@@ -4356,7 +4375,13 @@ static int pre_v25_table(sqlite3 *h, const char *tbl) {
     "DROP TABLE IF EXISTS eap_baseline_san;" \
     "DROP TABLE IF EXISTS eap_baseline_bssid_allow;"
 
+/* A file before v28 (#301 slice 2) has no vdl2_stations. Every older
+ * fixture runs this first: v28 is the newest. */
+#define PRE_V28_SQL "DROP TABLE IF EXISTS vdl2_stations;"
+
 static int pre_v25(sqlite3 *h) {
+    if (sqlite3_exec(h, PRE_V28_SQL, NULL, NULL, NULL) != SQLITE_OK)
+        return SQLITE_ERROR;
     if (sqlite3_exec(h, PRE_V27_SQL, NULL, NULL, NULL) != SQLITE_OK)
         return SQLITE_ERROR;
     if (sqlite3_exec(h, PRE_V26_SQL, NULL, NULL, NULL) != SQLITE_OK)
@@ -5500,7 +5525,7 @@ static void write_v25_file(void) {
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(h,
-        PRE_V27_SQL
+        PRE_V28_SQL PRE_V27_SQL
         PRE_V26_SQL
         "INSERT INTO devices (mac,first_seen,last_seen)"
         " VALUES ('00:11:22:00:00:26',1600000050,1600000800);"
@@ -5574,7 +5599,7 @@ static void write_v26_file(void) {
     sqlite3 *h = NULL;
     ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
     ASSERT_EQ(sqlite3_exec(h,
-        PRE_V27_SQL
+        PRE_V28_SQL PRE_V27_SQL
         "INSERT INTO drones (mac,via,first_seen,last_seen,frames)"
         " VALUES ('00:11:22:00:00:27',2,1600000050,1600000800,3);"
         "UPDATE meta SET value='26' WHERE key='schema_version';",
@@ -5635,6 +5660,71 @@ static void test_v26_migration_failure_leaves_file_unchanged(void) {
                     " ('eap_baseline','eap_baseline_certs',"
                     "'eap_baseline_san','eap_baseline_bssid_allow')"), 0);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM drones"), 1);
+    unlink(db_path);
+}
+
+/* ── Schema v28: vdl2_stations (#301 slice 2) ───────────────────── */
+
+/* A v27 file: a current file with vdl2_stations dropped (its index goes
+ * with it) and the stamp set to 27. An operator's SAN name rides
+ * along to show the step leaves data alone. */
+static void write_v27_file(void) {
+    fresh_db();
+    db_close();
+    sqlite3 *h = NULL;
+    ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(h,
+        PRE_V28_SQL
+        "INSERT INTO eap_baseline_san (ssid,dns,first_seen,last_seen)"
+        " VALUES ('lab','radius.example',1600000050,1600000800);"
+        "UPDATE meta SET value='27' WHERE key='schema_version';",
+        NULL, NULL, NULL), SQLITE_OK);
+    sqlite3_close(h);
+}
+
+/* v27 -> v28: the table and its index arrive, the table empty, and the
+ * row that was there reads as it was. A second open changes nothing. */
+static void test_v27_file_migrates_additively(void) {
+    write_v27_file();
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master"
+                    " WHERE name LIKE '%vdl2%'"), 0);
+    ASSERT_EQ(db_open(db_path), 1);
+    char v[64];
+    q_text("SELECT value FROM meta WHERE key='schema_version'", v, sizeof(v));
+    ASSERT_STR(v, DB_VER_STR);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM pragma_table_info('vdl2_stations')"), 18);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master WHERE type='index'"
+                    " AND name='idx_vdl2_stations_last_seen'"), 1);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM vdl2_stations"), 0);
+    ASSERT_EQ(q_int("SELECT last_seen FROM eap_baseline_san"
+                    " WHERE ssid='lab' AND dns='radius.example'"), 1600000800);
+    db_close();
+    ASSERT_EQ(db_open(db_path), 1);
+    db_close();
+    unlink(db_path);
+}
+
+/* A v27 file whose stamp cannot be written stays v27 without the
+ * table: the CREATE and the stamp are one transaction, migrate_step()'s
+ * BEGIN IMMEDIATE. */
+static void test_v27_migration_failure_leaves_file_unchanged(void) {
+    write_v27_file();
+    sqlite3 *h = NULL;
+    ASSERT_EQ(sqlite3_open(db_path, &h), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(h,
+        "CREATE TRIGGER refuse_v28 BEFORE UPDATE ON meta"
+        " WHEN NEW.key='schema_version' AND NEW.value='28'"
+        " BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        NULL, NULL, NULL), SQLITE_OK);
+    sqlite3_close(h);
+    ASSERT_EQ(db_open(db_path), 0);
+    ASSERT_EQ(db_is_open(), 0);
+    char v[32];
+    q_text("SELECT value FROM meta WHERE key='schema_version'", v, sizeof(v));
+    ASSERT_STR(v, "27");
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM sqlite_master"
+                    " WHERE name LIKE '%vdl2_stations%'"), 0);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM eap_baseline_san"), 1);
     unlink(db_path);
 }
 
@@ -6673,6 +6763,149 @@ static void test_victron_tables_written(void) {
     dv[0].readings = 5; dv[0].last_seen = 1793930400;
     db_tick(&s, 1793930401);
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM victron_readings"), 3);
+    db_close();
+    unlink(db_path);
+}
+
+/* The VDL2 writer (#301 slice 2): one vdl2_stations row per (address,
+ * type), never one per frame. A frame that changes nothing signed waits
+ * for DB_VDL2_MIN_S; a signed change is written at once; a row with no
+ * new frame costs nothing. A value the newest frame lacked keeps what
+ * the row had, `cmd` follows frame_type, and a later run keeps the
+ * earliest first_seen.
+ *
+ * The time rules are seen through last_seen, which each write carries. */
+static void test_vdl2_stations_written(void) {
+    rf_side_install();
+    fresh_db();
+    static vdl2_station_t v[2];
+    memset(v, 0, sizeof(v));
+    v[0].addr = 0xD00001; v[0].type = VDL2_ADDR_AIRCRAFT;
+    v[0].first_seen = v[0].last_seen = 1798675200;
+    v[0].msgs = 1; v[0].payloads = 1;
+    v[0].status = VDL2_STATUS_AIRBORNE; v[0].cr = VDL2_CR_COMMAND;
+    v[0].frame_type = VDL2_FRAME_S; v[0].cmd = VDL2_CMD_RR;
+    v[0].has_dst = 1; v[0].dst_addr = 0xD0A001; v[0].dst_type = VDL2_ADDR_GROUND;
+    v[0].has_freq = 1; v[0].freq_hz = 136975000;
+    v[0].has_sig = 1; v[0].sig_dbfs = -18.5; v[0].sig_band = -7;
+    /* The same 24 bits as a ground station: a second row, bare. */
+    v[1].addr = 0xD00001; v[1].type = VDL2_ADDR_GROUND;
+    v[1].first_seen = v[1].last_seen = 1798675200; v[1].msgs = 1;
+    TEST_STATE(s);
+    memset(&s, 0, sizeof(s));
+    s.vdl2.configured = 1;
+    s.vdl2_rows = v;
+    s.vdl2_count = 2;
+    db_tick(&s, 1798675201);
+#define AC " FROM vdl2_stations WHERE addr='d00001' AND addr_type='aircraft'"
+    char t[64];
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM vdl2_stations"), 2);
+    ASSERT_EQ(q_int("SELECT COUNT(*)" AC), 1);
+    q_text("SELECT status||','||cr||','||frame_type||','||cmd||','||dst_addr"
+           "||','||dst_type" AC, t, sizeof(t));
+    char want[64];
+    snprintf(want, sizeof(want), "%s,%s,%s,%s,d0a001,%s",
+             vdl2_status_name(VDL2_STATUS_AIRBORNE), vdl2_cr_name(VDL2_CR_COMMAND),
+             vdl2_frame_name(VDL2_FRAME_S), vdl2_cmd_name(VDL2_CMD_RR),
+             vdl2_addr_type_name(VDL2_ADDR_GROUND));
+    ASSERT_STR(t, want);
+    ASSERT_EQ(q_int("SELECT freq_hz" AC), 136975000);
+    ASSERT_EQ(q_int("SELECT CAST(ROUND(sig_dbfs*10) AS INTEGER)" AC), -185);
+    /* Never heard is NULL, not 0 and not ''. */
+    ASSERT_EQ(q_int("SELECT noise_dbfs IS NULL AND skew_ppm IS NULL AND"
+                    " fec_octets IS NULL AND burst_octets IS NULL" AC), 1);
+    ASSERT_EQ(q_int("SELECT status IS NULL AND cr IS NULL AND frame_type IS NULL"
+                    " AND cmd IS NULL AND dst_addr IS NULL AND dst_type IS NULL"
+                    " AND freq_hz IS NULL AND sig_dbfs IS NULL FROM vdl2_stations"
+                    " WHERE addr_type<>'aircraft'"), 1);
+
+    /* Ten seconds on, a frame with nothing signed in it: not yet. */
+    v[0].msgs = 2; v[0].last_seen = 1798675210;
+    db_tick(&s, 1798675211);
+    ASSERT_EQ(q_int("SELECT last_seen" AC), 1798675200);
+    /* A minute after the write: now, and the I frame has no command. */
+    v[0].frame_type = VDL2_FRAME_I; v[0].cmd = VDL2_CMD_NONE;
+    db_tick(&s, 1798675261);
+    ASSERT_EQ(q_int("SELECT last_seen" AC), 1798675210);
+    ASSERT_EQ(q_int("SELECT msgs" AC), 2);
+    ASSERT_EQ(q_int("SELECT cmd IS NULL AND frame_type IS NOT NULL" AC), 1);
+    /* No new frame: nothing, however long (last_seen moved by hand to
+     * show that no write happens). */
+    v[0].last_seen = 1798675999;
+    db_tick(&s, 1798675900);
+    ASSERT_EQ(q_int("SELECT last_seen" AC), 1798675210);
+    /* It lands: a signed change, written on the next tick. */
+    v[0].last_seen = 1798675901; v[0].msgs = 3;
+    db_tick(&s, 1798675902);
+    v[0].status = VDL2_STATUS_ON_GROUND; v[0].msgs = 4;
+    v[0].last_seen = 1798675903;
+    db_tick(&s, 1798675904);
+    q_text("SELECT status" AC, t, sizeof(t));
+    ASSERT_STR(t, vdl2_status_name(VDL2_STATUS_ON_GROUND));
+    ASSERT_EQ(q_int("SELECT last_seen" AC), 1798675903);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM vdl2_stations"), 2);
+
+    /* Without the flag, nothing. */
+    s.vdl2.configured = 0;
+    v[0].msgs = 9; v[0].status = VDL2_STATUS_AIRBORNE;
+    v[0].last_seen = 1798676500;
+    db_tick(&s, 1798676501);
+    ASSERT_EQ(q_int("SELECT last_seen" AC), 1798675903);
+
+    /* The next run hears it again, with less in the frame: the row keeps
+     * its first time and what this frame did not say; the counts are
+     * the new run's. */
+    db_close();
+    ASSERT_EQ(db_open(db_path), 1);
+    memset(&v[0], 0, sizeof(v[0]));
+    v[0].addr = 0xD00001; v[0].type = VDL2_ADDR_AIRCRAFT;
+    v[0].first_seen = v[0].last_seen = 1798680000; v[0].msgs = 1;
+    s.vdl2.configured = 1;
+    s.vdl2_count = 1;
+    db_tick(&s, 1798680001);
+    ASSERT_EQ(q_int("SELECT first_seen" AC), 1798675200);
+    ASSERT_EQ(q_int("SELECT last_seen" AC), 1798680000);
+    ASSERT_EQ(q_int("SELECT msgs" AC), 1);
+    q_text("SELECT status" AC, t, sizeof(t));
+    ASSERT_STR(t, vdl2_status_name(VDL2_STATUS_ON_GROUND));
+    ASSERT_EQ(q_int("SELECT freq_hz" AC), 136975000);
+#undef AC
+    db_close();
+    unlink(db_path);
+}
+
+/* More stations than the writer has slots for over a run: the table
+ * replaces a row, and the newcomer still gets its database row. */
+static void test_vdl2_writer_survives_a_full_table(void) {
+    rf_side_install();
+    fresh_db();
+    static vdl2_station_t v[VDL2_MAX_STATIONS];
+    memset(v, 0, sizeof(v));
+    for (int i = 0; i < VDL2_MAX_STATIONS; i++) {
+        v[i].addr = 0xD00000u + (uint32_t)i; v[i].type = VDL2_ADDR_AIRCRAFT;
+        v[i].first_seen = v[i].last_seen = 1798675200; v[i].msgs = 1;
+    }
+    TEST_STATE(s);
+    memset(&s, 0, sizeof(s));
+    s.vdl2.configured = 1;
+    s.vdl2_rows = v;
+    s.vdl2_count = VDL2_MAX_STATIONS;
+    db_tick(&s, 1798675201);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM vdl2_stations"), VDL2_MAX_STATIONS);
+    v[7].addr = 0xD10000;
+    v[7].first_seen = v[7].last_seen = 1798675210;
+    db_tick(&s, 1798675211);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM vdl2_stations"), VDL2_MAX_STATIONS + 1);
+    ASSERT_EQ(q_int("SELECT first_seen FROM vdl2_stations WHERE addr='d10000'"),
+              1798675210);
+
+    /* A new file starts from nothing: the same rows, with no new frame
+     * and nothing changed, are all written again. */
+    db_close();
+    unlink(db_path);
+    ASSERT_EQ(db_open(db_path), 1);
+    db_tick(&s, 1798675212);
+    ASSERT_EQ(q_int("SELECT COUNT(*) FROM vdl2_stations"), VDL2_MAX_STATIONS);
     db_close();
     unlink(db_path);
 }
@@ -8263,6 +8496,8 @@ void run_db_tests(void) {
     RUN_TEST(test_v25_migration_failure_leaves_file_unchanged);
     RUN_TEST(test_v26_file_migrates_additively);
     RUN_TEST(test_v26_migration_failure_leaves_file_unchanged);
+    RUN_TEST(test_v27_file_migrates_additively);
+    RUN_TEST(test_v27_migration_failure_leaves_file_unchanged);
     RUN_TEST(test_eap_baseline_write_requires_open_db);
     RUN_TEST(test_eap_baseline_read_missing_ssid_returns_zero);
     RUN_TEST(test_eap_baseline_write_and_read_roundtrip);
@@ -8288,6 +8523,8 @@ void run_db_tests(void) {
     RUN_TEST(test_coverage_intervals_age_with_observations);
     RUN_TEST(test_victron_columns_match_the_allow_list);
     RUN_TEST(test_victron_tables_written);
+    RUN_TEST(test_vdl2_stations_written);
+    RUN_TEST(test_vdl2_writer_survives_a_full_table);
     RUN_TEST(test_device_ip_joined_camera_columns_follow_latest);
     RUN_TEST(test_device_mac_keyed_camera_columns_are_sticky);
     RUN_TEST(test_ip_only_camera_record_is_not_persisted);
@@ -8368,6 +8605,7 @@ void run_db_tests(void) {
     TEST_SUITE("db: retention and size ceiling");
     RUN_TEST(test_retention_tiers_age_out_in_order);
     RUN_TEST(test_entity_ages_out_before_finding);
+    RUN_TEST(test_vdl2_station_is_on_the_entity_tier);
     RUN_TEST(test_findings_age_out_eventually);
     RUN_TEST(test_retention_keeps_recent_rows);
     RUN_TEST(test_child_tables_are_pruned_too);

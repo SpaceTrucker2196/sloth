@@ -53,7 +53,7 @@
  * stream's history — the records predate the field by many releases. A
  * `sensor_health` line with no `jsonl_version` is from a stream written
  * before this version and says nothing more than that. */
-#define SLOTH_JSONL_VERSION "2.29.0"
+#define SLOTH_JSONL_VERSION "2.30.0"
 
 #define MAX_IFACES   32
 #define MAX_CONNS    1024
@@ -4083,6 +4083,10 @@ typedef struct {
     uint8_t  has_freq, has_sig, has_noise, has_skew, has_fec, has_burst;
     uint32_t freq_hz;
     double   sig_dbfs, noise_dbfs, skew_ppm;
+    /* The level's band as the change signature takes it (#301 slice 2):
+     * held with hysteresis by vdl2_sig_hold(), so a level that hovers
+     * on a band edge does not move it. Meaningful only with has_sig. */
+    int16_t  sig_band;
     uint32_t fec_octets, burst_octets;
 } vdl2_station_t;
 

@@ -1,6 +1,6 @@
 ---
 name: vdl2
-description: VDL Mode 2 (aeronautical VHF data link) — --vdl2 tails the JSON file a local dumpvdl2 decoder already writes; the nested line parser and what it keeps (the AVLC link layer and the burst's radio metadata) and never keeps (the payload, the station name), the bounded (address, type) station table and its eviction tally, the vdl2 sensor, the vdl2 source row and sensor_health's vdl2_* fields. Slice 1: no station record, no table in the database, no alert, no view
+description: VDL Mode 2 (aeronautical VHF data link) — --vdl2 tails the JSON file a local dumpvdl2 decoder already writes; the nested line parser and what it keeps (the AVLC link layer and the burst's radio metadata) and never keeps (the payload, the station name), the bounded (address, type) station table and its eviction tally, the vdl2 sensor, the vdl2 source row and sensor_health's vdl2_* fields, the change-only vdl2_station record and the vdl2_stations table (schema v28). No alert, no view
 type: reference
 ---
 
@@ -22,12 +22,10 @@ opens, tunes or runs the SDR (dumpvdl2 owns it) and uses no network.
 positions, XID parameters and X.25 / CLNP / CPDLC contents are stepped
 over and counted, and so is the receiving site's name.
 
-This is **slice 1** of #301. It writes the `vdl2` `sensor` row, the
-`vdl2` `source_status` row and a `vdl2_*` block in `sensor_health`
-(JSONL 2.29.0). It writes **no station record and no database table**:
-the station table lives in the daemon's memory and is visible only
-through its counters until slice 2 (Pending, below). No alert rule and
-no view.
+It writes the `vdl2` `sensor` row, the `vdl2` `source_status` row and a
+`vdl2_*` block in `sensor_health` (#301 slice 1, JSONL 2.29.0), and one
+change-only `vdl2_station` record and one `vdl2_stations` row per
+station (slice 2, JSONL 2.30.0, schema v28). No alert rule and no view.
 
 **Sources**: `src/vdl2.h` (the contract, with every JSON name cited to
 the dumpvdl2 function that writes it), `src/vdl2.c` (line parser, spec,
@@ -37,7 +35,8 @@ station table, bands and signature), `src/capture/vdl2_reader.h`,
 `SENSOR_VDL2`, `VDL2_MAX_STATIONS`), `src/poll_rf.c`
 (`vdl2_health_poll()` in the `health_rf` stage, `SENSOR_VDL2` in the
 `sensors_rf` stage), `src/sys_status_rf.c` (the `vdl2` row),
-`src/jsonl_rf.c` (`jsonl_sh_vdl2()`), `src/rf_flags.c` (the flag's
+`src/jsonl_rf.c` (`jsonl_sh_vdl2()`, `jsonl_emit_vdl2()`), `src/db.c`
+(`write_vdl2()`), `src/db_schema.c` (`VDL2_STATIONS_DDL`), `src/rf_flags.c` (the flag's
 check), `src/rf_trim.c` (the startup trim), `src/rf_moved.c`
 (sloth-wifi's refusal), `src/sensor_health.h` (`SH_EVICT_VDL2`),
 `tests/test_vdl2.c`, `tests/fuzz/fuzz_vdl2_line.c` (a libFuzzer smoke
@@ -191,15 +190,18 @@ and 24 of address, and an aircraft and a ground station may carry the
 same 24. When the table is full the least recently heard row is dropped
 and counted (`vdl2_evicted`, and `evict_vdl2` in the process-wide
 tally): an address is whatever a transmitter puts on the air, so a row
-is not worth keeping forever. Rows do not expire by age in this slice.
+is not worth keeping forever. Rows in memory do not expire by age.
 
 A field is sticky: a later frame that does not carry it leaves the
 last value. `cmd` follows `frame_type`, so an I frame after an S frame
 does not keep the S frame's command.
 
-`vdl2_station_sig()` is the change signature slice 2's record will
-use: the key, the first-heard time, the status and the 3 dB signal band
-and 25 kHz channel of the last frame. Frame counts, the command, the
+`vdl2_station_sig()` is the change signature the record and the
+database row use: the key, the first-heard time, the status, the 3 dB
+signal band the row **holds** and the 25 kHz channel of the last frame.
+The held band moves only when the level is 1.5 dB past the edge of the
+band the row has (`vdl2_sig_hold()`), so a transmitter whose level sits
+on an edge is not a line per frame. Frame counts, the command, the
 destination and the noise, skew and FEC values are left out of it, so a
 station heard every few seconds is not a line every few seconds.
 
@@ -223,6 +225,24 @@ decoder rows.
 `sensor`: one row of kind `vdl2`, name `VDL2 decoder`, its `iface` the
 source label.
 
+`vdl2_station` (2.30.0): one line per `(addr, addr_type)` row when its
+signature changes, and every 300 s while the row stays. `src`, `addr`
+(six lower-case hex digits, as `adsb_aircraft`'s `hex`), `addr_type`,
+`first_seen`, `last_seen`, `msgs`, `payloads`, then only when known
+`status`, `cr`, `frame_type`, `cmd`, `dst_addr` with `dst_type`,
+`freq_hz`, `sig_dbfs`, `noise_dbfs`, `skew_ppm`, `fec_octets`,
+`burst_octets`. Each word is one of sloth's own for an enumeration; no
+string of the file is copied. No `gone` record.
+
+## The database
+
+`vdl2_stations` in `sloth-rf.db` (schema v28, [[sqlite-schema]]): the
+same members, one row per `(addr, addr_type)`, an upsert and never a
+history. A row is written when its signature changes, or when it took a
+frame and a minute has passed since its last write, so a busy link costs
+one row write a minute for each station. It is on the entity tier
+([[retention]]).
+
 ## The startup trim
 
 `--vdl2` is a local decoder's file, so with no SDR on USB at startup it
@@ -244,10 +264,10 @@ the split (JSONL 2.0.0)`; it is on that list so that one put in
 
 ## Fleet sharing
 
-Nothing of this slice travels: there is no station record. What slice 2
-writes will be monitor-provenance data (heard over the air by a
-receiver on this host) under ADR 0009, and its classification is that
-slice's to make.
+A `vdl2_stations` row is monitor-provenance data (heard over the air by
+a receiver on this host) under ADR 0009. sloth itself shares nothing.
+sloth-mesh owns the fleet export: a table it has not classified does not
+travel, and this one is withheld until the owner rules on it.
 
 ## Privacy
 
@@ -261,11 +281,8 @@ checked).
 
 ## Pending
 
-Slice 2 of #301: a `vdl2_stations` table in sloth-rf.db (a schema bump
-with its migration), a change-only `vdl2_station` record, the contract
-additions sloth-mesh needs to show them, and an expiry for rows not
-heard for a long time. Following
-dumpvdl2's own `rotate=` file names. Whether per-frame-type counters
+slothweb's list of the stations (sloth-mesh). An expiry for the rows in
+memory not heard for a long time. Following dumpvdl2's own `rotate=` file names. Whether per-frame-type counters
 are worth a column.
 
 ## Related pages

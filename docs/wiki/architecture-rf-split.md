@@ -749,9 +749,11 @@ it is listed here so the split's inventory stays whole. Flag `--vdl2`
 (refused by `sloth-wifi` through the same `rf_moved_flags[]`); thread
 `vdl2_reader_run()`; `vdl2_health_poll()` in `health_rf` and
 `SENSOR_VDL2` in `sensors_rf`; `sensor_health`'s `vdl2_*` block and the
-`vdl2` `source_status` row (`src/sys_status_rf.c`, slot 9); no record,
-rule or table. `check_wifi_no_rf` holds it out of `sloth-wifi` by
-`vdl2_[a-z0-9_]+` and `jsonl_sh_vdl2` (`WIFI_FORBID_DEF_PATTERNS`).
+`vdl2` `source_status` row (`src/sys_status_rf.c`, slot 9); since slice
+2 the `vdl2_station` record (`jsonl_emit_vdl2()`) and the
+`vdl2_stations` table (`write_vdl2()`, behind `db_set_rf_side()`); no
+rule. `check_wifi_no_rf` holds it out of `sloth-wifi` by
+`vdl2_[a-z0-9_]+`, `jsonl_emit_vdl2` and `jsonl_sh_vdl2` (`WIFI_FORBID_DEF_PATTERNS`).
 
 | | Left `sloth-wifi` (now `sloth-rf`'s alone) | Stayed in `sloth-wifi` |
 |---|---|---|

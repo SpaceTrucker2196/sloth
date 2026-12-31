@@ -602,6 +602,16 @@ int vdl2_sig_band(double sig_dbfs) {
     return (int)floor(sig_dbfs / (double)VDL2_SIG_STEP_DB);
 }
 
+int vdl2_sig_hold(int had, int held, double sig_dbfs) {
+    int band = vdl2_sig_band(sig_dbfs);
+    if (!had || band == held) return band;
+    double lo = (double)held * (double)VDL2_SIG_STEP_DB;
+    double hi = lo + (double)VDL2_SIG_STEP_DB;
+    if (sig_dbfs < lo - VDL2_SIG_HYST_DB || sig_dbfs >= hi + VDL2_SIG_HYST_DB)
+        return band;
+    return held;
+}
+
 int vdl2_freq_band(uint32_t freq_hz) {
     return (int)(freq_hz / VDL2_CHANNEL_HZ);
 }
@@ -625,7 +635,7 @@ uint64_t vdl2_station_sig(const vdl2_station_t *st) {
     h = mix64(h, st->type);
     h = mix64(h, (long long)st->first_seen);
     h = mix64(h, st->status);
-    h = mix_band(h, st->has_sig, vdl2_sig_band(st->sig_dbfs));
+    h = mix_band(h, st->has_sig, st->sig_band);   /* held: vdl2_sig_hold() */
     h = mix_band(h, st->has_freq, vdl2_freq_band(st->freq_hz));
     return h;
 }
@@ -689,7 +699,11 @@ static void merge(vdl2_station_t *st, const vdl2_msg_t *m, time_t wall) {
         st->has_dst = 1; st->dst_addr = m->dst_addr; st->dst_type = m->dst_type;
     }
     if (m->has_freq)  { st->freq_hz = m->freq_hz;       st->has_freq = 1; }
-    if (m->has_sig)   { st->sig_dbfs = m->sig_dbfs;     st->has_sig = 1; }
+    if (m->has_sig) {
+        st->sig_band = (int16_t)vdl2_sig_hold(st->has_sig, st->sig_band, m->sig_dbfs);
+        st->sig_dbfs = m->sig_dbfs;
+        st->has_sig = 1;
+    }
     if (m->has_noise) { st->noise_dbfs = m->noise_dbfs; st->has_noise = 1; }
     if (m->has_skew)  { st->skew_ppm = m->skew_ppm;     st->has_skew = 1; }
     if (m->has_fec)   { st->fec_octets = m->fec_octets; st->has_fec = 1; }

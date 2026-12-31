@@ -36,7 +36,7 @@ static void tmp_jsonl(char *buf, size_t sz) {
  * writes alone. */
 static const char *const RF_KINDS[] = {
     "gnss_fix", "gnss_sky", "gnss_sat", "adsb_aircraft",
-    "aprs_packet", "aprs_station", "rtl433_device", "victron_device",
+    "aprs_packet", "aprs_station", "rtl433_device", "victron_device", "vdl2_station",
 };
 #define RF_KIND_N ((int)(sizeof(RF_KINDS) / sizeof(RF_KINDS[0])))
 
@@ -148,6 +148,7 @@ static void test_rf_records_are_sloth_rfs_alone(void) {
         ASSERT_GE(count_type(pb, "aprs_station"), 2);
         ASSERT_GE(count_type(pb, "rtl433_device"), 2);
         ASSERT_GE(count_type(pb, "victron_device"), 1);
+        ASSERT_GE(count_type(pb, "vdl2_station"), 1);
         /* The input's own words made it through: nothing here is a
          * statement about an empty stream. */
         ASSERT(strstr(pb, "\"N0TEST-9\"") != NULL);
@@ -222,8 +223,8 @@ static void test_adsb_emergency_is_sloth_rfs_alone(void) {
 static void test_rf_stream_is_only_its_own(void) {
     static const char *const ALLOWED[] = {
         "gnss_fix", "gnss_sky", "gnss_sat", "adsb_aircraft", "aprs_packet",
-        "aprs_station", "rtl433_device", "victron_device", "sensor", "sensor_health",
-        "sys_status", "sys_sensor", "source_status", "receiver_hw",
+        "aprs_station", "rtl433_device", "victron_device", "vdl2_station",
+        "sensor", "sensor_health", "sys_status", "sys_sensor", "source_status", "receiver_hw",
         "rule_status", "coverage", "question_status",
         "alert", "alert.create", "alert.update", "alert.escalate",
         "alert.resolve",
