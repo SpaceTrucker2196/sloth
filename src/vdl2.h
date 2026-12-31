@@ -62,13 +62,20 @@
  *                                "Ground station", "All stations",
  *                                "reserved".
  *       status                   string, on src only, status_ag_descr[]:
- *                                "Airborne", "On ground".
+ *                                "Airborne", "On ground". Written on
+ *                                every frame, a ground station's too:
+ *                                avlc_format_json() takes the air/ground
+ *                                bit from the DESTINATION address field
+ *                                (f->dst.a_addr.status; "applies to the
+ *                                src addr, but it resides in the dst
+ *                                address field", its comment says).
  *       regnr, typecode, opercode, manuf, model, owner (an aircraft)
  *       and airport_code, location, details (a ground station), from
  *       addrinfo_format_as_json(), only when dumpvdl2 was given an
  *       address database. A registration and an owner: NOT STORED.
  *     cr                         string, status_cr_descr[]: "Command",
- *                                "Response".
+ *                                "Response"; the bit in the SOURCE
+ *                                address field (f->src.a_addr.status).
  *     frame_type                 string of one character, la_json_
  *                                append_char(): "S", "U" or "I".
  *     cmd                        string, on S and U frames only:
@@ -166,9 +173,11 @@
 /* Wide sanity bounds, not channel plans.
  * The frequency: the VHF aeronautical band, 108 to 137 MHz (ITU RR
  * Article 5: aeronautical radionavigation 108-117.975 MHz, aeronautical
- * mobile (R) 117.975-137 MHz). VDL Mode 2 itself is assigned 136.650 to
- * 136.975 MHz, but dumpvdl2 decodes whatever channel it is given, and a
- * site's channel list is not sloth's to judge. */
+ * mobile (R) 117.975-137 MHz). VDL Mode 2 channels sit at the top of it
+ * (dumpvdl2's default is the Common Signalling Channel, CSC_FREQ
+ * 136975000 in its src/dumpvdl2.h), but dumpvdl2 decodes whatever
+ * channel it is given, and a site's channel list is not sloth's to
+ * judge. */
 #define VDL2_FREQ_MIN_HZ   108000000u
 #define VDL2_FREQ_MAX_HZ   137000000u
 /* The burst length field is TRLEN = 17 bits of bits (dumpvdl2.h):
@@ -180,11 +189,15 @@
 
 /* Parse one line (no newline; a trailing CR is ignored) into *out.
  * 1 a message, 0 a line to skip (blank), -1 bad with the reason in
- * *why (a vdl2_reject_t; may be NULL). Locale-free: no strtod. No
- * recursion: four fixed levels (the line, `vdl2`, `avlc`, an address)
- * are walked by four functions, and everything else is skipped by an
- * iterative, depth-bounded walk. A member given twice: the last one
- * wins. */
+ * *why (a vdl2_reject_t; may be NULL). *out is zeroed on every return,
+ * a NULL line's included. Locale-free: no strtod; a number of more than
+ * 40 digits (before any exponent) is a syntax error, so that line is
+ * VDL2_REJ_MALFORMED and not a bad value. No recursion: four fixed
+ * levels (the line, `vdl2`, `avlc`, an address) are walked by four
+ * functions, and everything else is skipped by an iterative,
+ * depth-bounded walk. A member given twice: the last one wins; an
+ * object given twice (`vdl2`, `avlc`) is read over the first, member
+ * by member. */
 int  vdl2_line_parse(const char *line, size_t n, vdl2_msg_t *out, int *why);
 
 /* "oversize", "not_object", "malformed", "not_vdl2", "no_avlc",
@@ -219,7 +232,8 @@ int  vdl2_spec_parse(const char *spec, char *path, size_t pathsz,
 void vdl2_set_source(const char *label);
 
 /* One complete line read at host `wall`: counted, parsed, and a message
- * fed. Returns vdl2_line_parse()'s answer. */
+ * fed. Returns vdl2_line_parse()'s answer; a NULL line is -1 and counts
+ * nothing. */
 int  vdl2_feed_line(const char *line, size_t n, time_t wall);
 
 /* A parsed message merged into its station, keyed (src_addr, src_type):

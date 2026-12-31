@@ -18,8 +18,9 @@
 #   sloth-wifi only  the seven decoder flags (--adsb, --aprs, --aprs-freq,
 #                    --aprs-silent-hours, --rtl433, --victron, --vdl2;
 #                    the last since #301, and never the single
-#                    binary's: it is refused the same way so that one
-#                    put in the wrong file gets the same line). Since the
+#                    binary's: it is refused the same way, with a line
+#                    that says so instead of "since the split", so that
+#                    one put in the wrong file is told where it goes). Since the
 #                    cutover they are sloth-rf's: sloth-wifi exits 2 on
 #                    each, with a value or without, good value or bad,
 #                    with one line that names the flag, sloth-rf and
@@ -102,7 +103,11 @@ fi
 # the case). sloth-wifi refuses all three shapes with the one line.
 moved() {
     flag=$1
-    want="sloth-wifi: $flag is sloth-rf's flag since the split (JSONL 2.0.0): this daemon reads no SDR decoder. Run 'sloth-migrate-rf --apply' to move it from /etc/default/sloth to /etc/default/sloth-rf, then start sloth-rf (docs/wiki/deployment.md section 11.4)"
+    # --vdl2 (#301) never was the single binary's: its line does not say
+    # it moved (src/rf_moved.h).
+    since=" since the split (JSONL 2.0.0)"
+    [ "$flag" != "--vdl2" ] || since=" and was never this daemon's"
+    want="sloth-wifi: $flag is sloth-rf's flag$since: this daemon reads no SDR decoder. Run 'sloth-migrate-rf --apply' to move it from /etc/default/sloth to /etc/default/sloth-rf, then start sloth-rf (docs/wiki/deployment.md section 11.4)"
     for val in "$2" "$3" ""; do
         n=$((n + 1))
         if [ -n "$val" ]; then
@@ -126,7 +131,7 @@ moved() {
         echo "rf-refusals: sloth-rf $flag $2 exited $rc, want 2 with a reason" >&2; fail=1
     fi
     case "$out" in
-        *"sloth-rf's flag since the split"*)
+        *"sloth-wifi: $flag is sloth-rf's flag"*)
             echo "rf-refusals: sloth-rf $flag $2 gave sloth-wifi's line" >&2; fail=1 ;;
     esac
 }

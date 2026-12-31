@@ -141,8 +141,9 @@ static inline void rfs_replace(const char *name, const char *text) {
     "\"values\":{\"voltage_v\":13.200,\"current_a\":-1.500,\"soc_pct\":87.500}}\n"
 
 /* dumpvdl2's file: a frame from before the start, then one S frame from
- * an aircraft. The addresses are from D00000-DFFFFF, which no State
- * holds (tests/test_vdl2.c says why that block). */
+ * an aircraft. The addresses are from D00000-DFFFFF, which no block of
+ * ICAO's allocation table covers (tests/test_vdl2.c says how that was
+ * checked). */
 #define RFS_VDL2_OLD \
     "{\"vdl2\":{\"t\":{\"sec\":1799990000,\"usec\":0},\"freq\":136975000," \
     "\"burst_len_octets\":14,\"sig_level\":-20.000000," \

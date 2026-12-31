@@ -39,7 +39,7 @@ and `packaging/default/slothweb`, `packaging/bin/sloth-migrate-sensor`,
 `packaging/systemd/sloth-rf.service`, `packaging/systemd/sloth-rf.service.d/gps.conf`, `packaging/default/sloth-rf`,
 `packaging/bin/sloth-migrate-rf`, `tests/deploy/test_migrate_rf.sh`, [ADR 0010](adr/0010-wifi-rf-daemons.md).
 
-**Last updated**: 2026-12-31 (#301 slice 1, §11: `--vdl2` in `/etc/default/sloth-rf`, `-/var/lib/dumpvdl2` among the unit's read-only paths, trimmed at startup as `--rtl433` is, and moved by `sloth-migrate-rf` when found in `/etc/default/sloth`; [[vdl2]]), 2026-11-28 (#261, §6: `After=tailscaled.service`, ordering only, and slothweb's own wait of up to 90 s for a bind address not on the host yet; the `Restart=on-failure` row corrected, a refused start is restarted every 5 s and does not stop), 2026-11-19 (#236, Stage 5: §12, one host with three
+**Last updated**: 2026-12-31 (#301 slice 1 review, §11.4: seven refused flags, and `--vdl2`'s own wording of the line), 2026-12-31 (#301 slice 1, §11: `--vdl2` in `/etc/default/sloth-rf`, `-/var/lib/dumpvdl2` among the unit's read-only paths, trimmed at startup as `--rtl433` is, and moved by `sloth-migrate-rf` when found in `/etc/default/sloth`; [[vdl2]]), 2026-11-28 (#261, §6: `After=tailscaled.service`, ordering only, and slothweb's own wait of up to 90 s for a bind address not on the host yet; the `Restart=on-failure` row corrected, a refused start is restarted every 5 s and does not stop), 2026-11-19 (#236, Stage 5: §12, one host with three
 packages, one account, each running alone, `tests/deploy/test_three_repos.sh`
 and CI's `three-repos` job; §12.1 the migration note: nothing renamed,
 where each piece now comes from), 2026-11-19 (#235: slothweb, `slothweb.service` and
@@ -1784,13 +1784,16 @@ never starts, stops or restarts a service, and prints the commands
 instead.
 
 **This is not optional after the cutover (#216).** `sloth-wifi`
-refuses each of those six flags: with one still in `SLOTH_ARGS`,
+refuses each of those seven flags: with one still in `SLOTH_ARGS`,
 `sloth-sensor.service` exits 2 at start and stays down, and the
 journal has one line for it:
 
 ```
 sloth-wifi: --adsb is sloth-rf's flag since the split (JSONL 2.0.0): this daemon reads no SDR decoder. Run 'sloth-migrate-rf --apply' to move it from /etc/default/sloth to /etc/default/sloth-rf, then start sloth-rf (docs/wiki/deployment.md section 11.4)
 ```
+
+(For `--vdl2`, which the one binary never took, the line reads `and was
+never this daemon's` in place of `since the split (JSONL 2.0.0)`.)
 
 The order that never leaves the sensor down: install (step 1 below,
 whose `install-service` warns when the file still has a decoder flag),

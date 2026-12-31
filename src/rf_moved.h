@@ -13,9 +13,11 @@
  * (docs/wiki/deployment.md section 11.4).
  *
  * --vdl2 (#301) is on the list although the one binary never took it:
- * put in /etc/default/sloth by mistake it gets the same line, and
- * sloth-migrate-rf moves it, instead of an "unknown argument" that
- * names neither.
+ * put in /etc/default/sloth by mistake it gets the line that names the
+ * daemon and the tool, and sloth-migrate-rf moves it, instead of an
+ * "unknown argument" that names neither. Its line says "and was never
+ * this daemon's" where the six say "since the split (JSONL 2.0.0)":
+ * nothing moved.
  *
  * The list is here, apart from src/rf_flags.c (sloth-rf's parser of
  * the same flags), because this daemon links no decoder file; and apart

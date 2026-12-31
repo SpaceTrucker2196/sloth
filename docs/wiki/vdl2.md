@@ -46,7 +46,7 @@ target over the line parser and the table). The format was read from dumpvdl2 at
 and libacars at `88402846bd05` (`libacars/json.c`,
 `libacars/libacars.c`); neither is built, linked or run by sloth.
 
-**Last updated**: 2026-12-31 (#301 slice 1: new page).
+**Last updated**: 2026-12-31 (#301 slice 1 review: `sloth-wifi --vdl2`'s line no longer says the flag moved; where `status` and `cr` come from; the 40-digit number bound; the 64 KiB line bound no longer claimed to hold every line), 2026-12-31 (#301 slice 1: new page).
 
 ## Passive, and why reading this file keeps it so
 
@@ -75,12 +75,12 @@ Kept, per transmitting station (`vdl2_station_t`):
 |---|---|---|
 | address | `vdl2.avlc.src.addr` | exactly six upper-case hex digits (24 bits), as `avlc_addr_format_as_json()` prints `%06X` |
 | address type | `vdl2.avlc.src.type` | one of the words in `addrtype_descr[]`: `Aircraft`, `Ground station`, `All stations`, `reserved`; kept as an enum, never as text |
-| air / ground status | `vdl2.avlc.src.status` | `Airborne` or `On ground` (`status_ag_descr[]`) |
+| air / ground status | `vdl2.avlc.src.status` | `Airborne` or `On ground` (`status_ag_descr[]`). dumpvdl2 writes it under `src` on every frame, a ground station's included, from the air/ground bit that rides in the *destination* address field (`avlc_format_json()`) |
 | destination address and type | `vdl2.avlc.dst` | as the source |
-| command / response | `vdl2.avlc.cr` | `Command` or `Response` |
+| command / response | `vdl2.avlc.cr` | `Command` or `Response` (`status_cr_descr[]`), from the bit in the *source* address field |
 | frame type | `vdl2.avlc.frame_type` | `I`, `S` or `U` |
 | S / U command | `vdl2.avlc.cmd` | a name in `S_cmd[]` or `U_cmd[]`; a `(0xNN)` form dumpvdl2 prints for one it has no name for is kept as "other" |
-| frequency | `vdl2.freq` | whole hertz, 108,000,000 to 137,000,000 (the aeronautical VHF band; VDL2 itself is 136.7 to 137 MHz, and the wider bound keeps a decoder tuned low from reading as a fault) |
+| frequency | `vdl2.freq` | whole hertz, 108,000,000 to 137,000,000 (a sanity bound, the aeronautical VHF band, not a channel plan: dumpvdl2 decodes whatever channel it is given, and its default is 136,975,000, `CSC_FREQ` in its `src/dumpvdl2.h`) |
 | signal, noise level | `vdl2.sig_level`, `vdl2.noise_level` | dBFS, within ±200 |
 | frequency skew | `vdl2.freq_skew` | ppm, within ±1000 |
 | burst length | `vdl2.burst_len_octets` | 0 to 16384 |
@@ -149,10 +149,12 @@ One JSON object per line, as `out_file_produce_text()` writes it. The
 parser (`vdl2_line_parse()`) is locale-free and allocates nothing.
 
 - **64 KiB a line** (`VDL2_MAX_LINE`). A VDL2 burst is at most 2 KiB of
-  octets (`MAX_FRAME_LENGTH` is 0x3FFF bits) and the JSON for a decoded
-  ACARS or CPDLC message is a few kilobytes; 64 KiB is room for any
-  line dumpvdl2 writes and a bound on one it does not. Longer lines are
-  refused unread (`vdl2_rej_oversize`).
+  octets (`MAX_FRAME_LENGTH` is 0x3FFF bits), so 64 KiB is thirty-two
+  times the largest burst as octets. dumpvdl2 has no maximum of its
+  own: a decoded payload is a tree several times its size, and a
+  message reassembled from several frames can be longer still. A longer
+  line is refused unread (`vdl2_rej_oversize`) and its frame is not
+  seen.
 - **Nesting to 64** (`VDL2_MAX_DEPTH`). The payload is skipped by an
   iterative walk with a bit per open bracket, so there is no recursion
   and the stack does not grow with the input; a line nested deeper is
@@ -161,7 +163,12 @@ parser (`vdl2_line_parse()`) is locale-free and allocates nothing.
 - `nan` and `inf`, which libacars' `%f` can print and JSON does not
   allow, are read as a number out of range: the field is absent and
   `vdl2_bad_values` counts it. The line is not refused for it.
-- A duplicate key is last-wins.
+- A number is read without `strtod`. One of more than 40 digits is a
+  syntax error to this parser (`vdl2_rej_malformed`), not a value out
+  of range. libacars prints an integer in at most 20 (`%PRId64`), and
+  a `%f` double reaches 41 only above 1e34.
+- A duplicate key is last-wins; a duplicate *object* (`vdl2`, `avlc`)
+  is read over the first, member by member.
 
 ### Refused, by reason
 
@@ -227,11 +234,12 @@ silent for hours.
 
 ## sloth-wifi
 
-`sloth-wifi --vdl2` exits 2 with the one line it prints for every
-decoder flag, naming `sloth-rf` and `sloth-migrate-rf`
-(`src/rf_moved.c`). The flag was never the single binary's; it is on
-that list so that one put in `/etc/default/sloth` gets the same answer
-and the same tool moves it. sloth-wifi links none of `src/vdl2.c`
+`sloth-wifi --vdl2` exits 2 with one line naming `sloth-rf` and
+`sloth-migrate-rf`, as for every decoder flag (`src/rf_moved.c`). The
+flag was never the single binary's, and its line says so (`is sloth-rf's
+flag and was never this daemon's`) where the six moved flags say `since
+the split (JSONL 2.0.0)`; it is on that list so that one put in
+`/etc/default/sloth` is told where it goes and the same tool moves it. sloth-wifi links none of `src/vdl2.c`
 (`check_wifi_no_rf`, pattern `vdl2_[a-z0-9_]+`).
 
 ## Fleet sharing
@@ -247,8 +255,9 @@ A 24-bit aircraft address is a published identifier that maps to a
 registration in public registers. sloth keeps the address because it is
 the radio's link-layer name, and keeps nothing that says who or where:
 no registration, flight id, text or position, and no lookup. Tests use
-invented addresses from a block no State has been allocated
-(`tests/test_vdl2.c` says which).
+invented addresses from `D00000`-`DFFFFF`, which no block of ICAO Annex
+10 Volume III Table 9-1 covers (`tests/test_vdl2.c` says how that was
+checked).
 
 ## Pending
 

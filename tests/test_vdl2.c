@@ -30,11 +30,15 @@
  * came from a decoder or a receiver, and no parser output is fed back
  * in.
  *
- * The addresses are INVENTED. They are taken from D00000-DFFFFF, a
- * block of the 24-bit aircraft address space that ICAO Annex 10 Vol III
- * (Table 9-1) holds in reserve and has allocated to no State, so none
- * can be an aircraft's; the "ground stations" use the same block for
- * the same reason, and FFFFFF is the all-ones broadcast address. The
+ * The addresses are INVENTED. They are taken from D00000-DFFFFF, which
+ * no block of ICAO Annex 10 Vol III Table 9-1 ("Allocation of aircraft
+ * addresses to States") covers: checked 2026-12-31 against the 196
+ * blocks of sloth-comint's transcription of that table at Amendment 92
+ * (its allocations pack, 3.4.0), none of which overlaps the range. So
+ * none is an address a State has been given to assign; whether ICAO
+ * holds the range for anything is not in that transcription, and is
+ * not claimed. The "ground stations" use the same range for the same
+ * reason, and FFFFFF is all ones, which no block covers either. The
  * station name, the registration, the flight id and the message text
  * are made up, and are there to show that they are NOT kept. The member
  * names inside the payload are illustrative only: the parser reads none
@@ -620,6 +624,72 @@ static void test_nested_values_bounded(void) {
     ASSERT_EQ(g_m.src_type, VDL2_ADDR_GROUND);
     ASSERT_EQ(parse(AVLC(SRC_OK ",\"src\":5")), -1);
     ASSERT_EQ(g_why, VDL2_REJ_NO_SRC);
+}
+
+/* Review of #301 slice 1: numbers at the edges of the conversions, and
+ * the two public entry points given no line.
+ *
+ * Absence assertions, each seen red and restored:
+ *   - `*out` zeroed on every return: before the fix vdl2_line_parse()
+ *     returned for a NULL line without touching *out, and
+ *     vdl2_feed_line() then added that struct's bad_values, other_keys
+ *     and payload to the counters (the 0xff fill below read back as
+ *     65535 bad values); vdl2_feed_line(NULL, n) with n > 0 read line[0].
+ *   - no wrap: with the frequency test made on `(uint32_t)(long long)d`
+ *     instead of on the double, 136975000 + 2^32 was kept as 136975000.
+ *   - the 40-digit bound: with jnum()'s `digits > 40` raised to 400 the
+ *     41-digit line became a message. */
+static void test_number_edges_and_no_line(void) {
+    /* A value that would be in range only after a 32-bit wrap is out of
+     * range: the bound is tested on the number read, before any cast. */
+    ASSERT_EQ(parse(VDL2("\"freq\":4431942296")), 1);       /* +2^32 */
+    ASSERT_EQ(g_m.has_freq, 0);
+    ASSERT_EQ(g_m.freq_hz, 0u);
+    ASSERT_EQ(g_m.bad_values, 1);
+    ASSERT_EQ(parse(VDL2("\"burst_len_octets\":4294967388")), 1);  /* 92 + 2^32 */
+    ASSERT_EQ(g_m.has_burst, 0);
+    ASSERT_EQ(g_m.bad_values, 1);
+    ASSERT_EQ(parse(VDL2("\"octets_corrected_by_fec\":18446744073709551617")), 1);
+    ASSERT_EQ(g_m.has_fec, 0);                              /* 1 + 2^64 */
+    ASSERT_EQ(g_m.bad_values, 1);
+    /* Forty digits are a number (far out of range: a bad value); one
+     * more is a syntax error to this parser, and the line is refused
+     * (src/vdl2.h, vdl2_line_parse()). */
+    ASSERT_EQ(parse(VDL2("\"freq\":1369750001369750001369750001369750001369")), 1);
+    ASSERT_EQ(g_m.has_freq, 0);
+    ASSERT_EQ(g_m.bad_values, 1);
+    ASSERT_EQ(parse(VDL2("\"freq\":13697500013697500013697500013697500013697")), -1);
+    ASSERT_EQ(g_why, VDL2_REJ_MALFORMED);
+    /* A repeated object is read over the first, member by member: the
+     * second `vdl2` carries no `avlc`, and the first one's stands. */
+    ASSERT_EQ(parse("{\"vdl2\":{\"avlc\":{" SRC_OK "}},"
+                    "\"vdl2\":{\"freq\":136975000}}"), 1);
+    ASSERT_EQ(g_m.src_addr, 0xD00001u);
+    ASSERT_EQ(g_m.freq_hz, 136975000u);
+
+    /* No line: refused, and *out is zeroed all the same. */
+    memset(&g_m, 0xff, sizeof(g_m));
+    ASSERT_EQ(vdl2_line_parse(NULL, 0, &g_m, &g_why), -1);
+    ASSERT_EQ(g_why, VDL2_REJ_MALFORMED);
+    ASSERT_EQ(g_m.bad_values, 0);
+    ASSERT_EQ(g_m.other_keys, 0);
+    ASSERT_EQ(g_m.payload, 0);
+    ASSERT_EQ(g_m.src_addr, 0u);
+    /* ... so feeding none counts nothing and reads nothing. */
+    vdl2_reset();
+    vdl2_set_source("file:/x");
+    TEST_STATE(s);
+    memset(&s, 0, sizeof(s));
+    ASSERT_EQ(vdl2_feed_line(NULL, 0, 1000), -1);
+    ASSERT_EQ(vdl2_feed_line(NULL, 5, 1000), -1);
+    vdl2_health_poll(&s, 1000);
+    ASSERT_EQ(s.vdl2.lines, 0u);
+    ASSERT_EQ(s.vdl2.bad_lines, 0u);
+    ASSERT_EQ(s.vdl2.bad_values, 0u);
+    ASSERT_EQ(s.vdl2.other_keys, 0u);
+    ASSERT_EQ(s.vdl2.payloads, 0u);
+    ASSERT_EQ(s.vdl2_count, 0);
+    vdl2_reset();
 }
 
 static void test_spec_parse(void) {
@@ -1356,6 +1426,7 @@ void run_vdl2_tests(void) {
     RUN_TEST(test_out_of_range_values_absent_not_clamped);
     RUN_TEST(test_hostile_strings);
     RUN_TEST(test_nested_values_bounded);
+    RUN_TEST(test_number_edges_and_no_line);
     RUN_TEST(test_spec_parse);
     RUN_TEST(test_table_keyed_and_sticky);
     RUN_TEST(test_table_bounded_and_eviction_tallied);

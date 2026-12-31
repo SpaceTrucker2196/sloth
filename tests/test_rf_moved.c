@@ -41,7 +41,12 @@ static void test_the_seven_flags_and_no_other(void) {
 }
 
 /* One line, no newline, naming the flag, sloth-rf, sloth-migrate-rf
- * and the section; and it fits the buffer src/main.c gives it. */
+ * and the section; and it fits the buffer src/main.c gives it.
+ *
+ * The six flags the one binary took say since when they are sloth-rf's.
+ * --vdl2 (#301) never was this daemon's, and its line must not say it
+ * moved "since the split". (Seen red before rf_moved_message() told the
+ * two apart: every flag got the split's clause, --vdl2 included.) */
 static void test_the_line_names_the_daemon_and_the_tool(void) {
     for (int i = 0; rf_moved_flags[i]; i++) {
         char m[400];
@@ -53,7 +58,15 @@ static void test_the_line_names_the_daemon_and_the_tool(void) {
         ASSERT(strstr(m, "sloth-migrate-rf --apply") != NULL);
         ASSERT(strstr(m, "/etc/default/sloth-rf") != NULL);
         ASSERT(strstr(m, "docs/wiki/deployment.md section 11.4") != NULL);
-        ASSERT(strstr(m, "JSONL 2.0.0") != NULL);
+        ASSERT(strstr(m, ": this daemon reads no SDR decoder. ") != NULL);
+        if (strcmp(rf_moved_flags[i], "--vdl2") == 0) {
+            ASSERT(strstr(m, "since the split") == NULL);
+            ASSERT(strstr(m, "JSONL 2.0.0") == NULL);
+            ASSERT(strstr(m, "sloth-rf's flag and was never this daemon's:") != NULL);
+        } else {
+            ASSERT(strstr(m, "sloth-rf's flag since the split (JSONL 2.0.0):") != NULL);
+            ASSERT(strstr(m, "never this daemon's") == NULL);
+        }
         ASSERT(strchr(m, '\n') == NULL);
         ASSERT_LT(strlen(m), sizeof(m) - 1);     /* not truncated */
     }

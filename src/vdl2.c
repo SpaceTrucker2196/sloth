@@ -464,8 +464,10 @@ static int reject(int *why, int code) {
 }
 
 int vdl2_line_parse(const char *line, size_t n, vdl2_msg_t *out, int *why) {
+    /* *out is zeroed on every return: vdl2_feed_line() counts a refused
+     * line's own tallies out of it. */
+    if (out) memset(out, 0, sizeof(*out));
     if (!line || !out) return reject(why, VDL2_REJ_MALFORMED);
-    memset(out, 0, sizeof(*out));
     if (n && line[n - 1] == '\r') n--;
     size_t b = 0;
     while (b < n && (line[b] == ' ' || line[b] == '\t' || line[b] == '\r')) b++;
@@ -725,6 +727,7 @@ void vdl2_feed_msg(const vdl2_msg_t *m, time_t wall) {
 int vdl2_feed_line(const char *line, size_t n, time_t wall) {
     vdl2_msg_t m;
     int why = VDL2_REJ_MALFORMED;
+    if (!line) return -1;            /* no line: nothing read or counted */
     int r = vdl2_line_parse(line, n, &m, &why);
     size_t b = 0;
     while (b < n && (line[b] == ' ' || line[b] == '\t' || line[b] == '\r')) b++;
