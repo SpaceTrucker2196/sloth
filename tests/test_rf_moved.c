@@ -4,7 +4,7 @@
 #include "rf_moved.h"
 
 /*
- * The six decoder flags sloth-wifi refuses (#216, src/rf_moved.h).
+ * The seven decoder flags sloth-wifi refuses (#216, src/rf_moved.h).
  *
  * The exit code and the fact of refusal are the binary's, and are held
  * on the binary by tests/replay/rf_refusals.sh (`make replay-check`).
@@ -14,21 +14,21 @@
  * tool that moves it and where the steps are.
  */
 
-/* Exactly the six, spelt exactly. A near miss is not refused as one of
+/* Exactly the seven, spelt exactly. A near miss is not refused as one of
  * them (it falls through to the usage text), and the receiver's flags
  * are not on the list: sloth-wifi keeps --gps and --location.
  * (Seen red with "--victron" taken off rf_moved_flags[].) */
-static void test_the_six_flags_and_no_other(void) {
-    static const char *const six[] = {
+static void test_the_seven_flags_and_no_other(void) {
+    static const char *const seven[] = {
         "--adsb", "--aprs", "--aprs-freq", "--aprs-silent-hours",
-        "--rtl433", "--victron",
+        "--rtl433", "--victron", "--vdl2",
     };
     int n = 0;
     while (rf_moved_flags[n]) n++;
-    ASSERT_EQ(n, 6);
-    for (int i = 0; i < 6; i++) {
-        ASSERT(rf_moved_flag(six[i]));
-        ASSERT_STR(rf_moved_flags[i], six[i]);
+    ASSERT_EQ(n, 7);
+    for (int i = 0; i < 7; i++) {
+        ASSERT(rf_moved_flag(seven[i]));
+        ASSERT_STR(rf_moved_flags[i], seven[i]);
     }
     static const char *const kept[] = {
         "--gps", "--gps-allow-remote", "--gps-baud", "--location",
@@ -69,6 +69,6 @@ static void test_the_line_names_the_daemon_and_the_tool(void) {
 
 void run_rf_moved_tests(void) {
     TEST_SUITE("sloth-wifi: the decoder flags it refuses (#216)");
-    RUN_TEST(test_the_six_flags_and_no_other);
+    RUN_TEST(test_the_seven_flags_and_no_other);
     RUN_TEST(test_the_line_names_the_daemon_and_the_tool);
 }

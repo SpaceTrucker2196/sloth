@@ -3,6 +3,7 @@
 #include "aprs.h"
 #include "rtl433.h"
 #include "victron.h"
+#include "vdl2.h"
 #include "sensors.h"
 #include "jsonl.h"
 
@@ -27,6 +28,9 @@ void poll_st_health_rf(sloth_state_t *s, const poll_ctx_t *ctx) {
     rtl433_health_poll(s, ctx->wall);
     /* --victron: copy sloth-va's device table and the file's health. */
     victron_health_poll(s, ctx->wall);
+    /* --vdl2 (#301 slice 1): copy the VDL Mode 2 station table and the
+     * file's health. No expiry, as rtl_433's. */
+    vdl2_health_poll(s, ctx->wall);
 }
 
 void poll_st_sensors_rf(sloth_state_t *s, const poll_ctx_t *ctx) {
@@ -88,6 +92,20 @@ void poll_st_sensors_rf(sloth_state_t *s, const poll_ctx_t *ctx) {
         else
             sensor_set_state(vi, s->victron.records ? SENSOR_STATE_ACTIVE
                                                     : SENSOR_STATE_PRESENT);
+    }
+    /* VDL Mode 2 (#301 slice 1): dumpvdl2's JSON file, observing
+     * decoded frames. rtl_433's rule: an unreadable file is ERROR, a
+     * missing one and a quiet channel are not. Last, for the same
+     * id-slot reason. */
+    if (s->vdl2.configured) {
+        sensor_t *vd = sensor_register(s, SENSOR_VDL2, "VDL2 decoder",
+                                       s->vdl2.src, ctx->wall);
+        sensor_observe(vd, s->vdl2.msgs, ctx->wall);
+        if (s->vdl2.state == VDL2_ERROR)
+            sensor_set_state(vd, SENSOR_STATE_ERROR);
+        else
+            sensor_set_state(vd, s->vdl2.msgs ? SENSOR_STATE_ACTIVE
+                                              : SENSOR_STATE_PRESENT);
     }
 }
 

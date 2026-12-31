@@ -88,8 +88,8 @@ ExecStartPre=+/usr/local/sbin/sloth-monitor-up ${SLOTH_IFACE}
 #
 # sloth-wifi (#216, ADR 0010): the Wi-Fi, IP and BLE daemon, which this
 # unit has always run; /usr/local/bin/sloth is a symlink to it. It
-# REFUSES --adsb, --aprs, --aprs-freq, --aprs-silent-hours, --rtl433
-# and --victron (exit 2, one line naming the flag): those are
+# REFUSES --adsb, --aprs, --aprs-freq, --aprs-silent-hours, --rtl433,
+# --victron and --vdl2 (exit 2, one line naming the flag): those are
 # sloth-rf.service's. A /etc/default/sloth that still carries one stops
 # this unit from starting until sloth-migrate-rf --apply has moved it
 # (docs/wiki/deployment.md section 11.4).

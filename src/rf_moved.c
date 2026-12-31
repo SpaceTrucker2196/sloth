@@ -7,7 +7,7 @@
 
 const char *const rf_moved_flags[] = {
     "--adsb", "--aprs", "--aprs-freq", "--aprs-silent-hours",
-    "--rtl433", "--victron", NULL,
+    "--rtl433", "--victron", "--vdl2", NULL,
 };
 
 int rf_moved_flag(const char *arg) {

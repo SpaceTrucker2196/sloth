@@ -152,6 +152,7 @@ void run_aprs_ax25_tests(void);          /* tests/test_aprs_ax25.c (#254) */
 void run_aprs_agw_reader_tests(void);    /* tests/test_aprs_agw_reader.c (#254) */
 void run_aprs_agw_source_tests(void);    /* tests/test_aprs_agw_source.c (#254 slice 3) */
 void run_rtl433_tests(void);             /* tests/test_rtl433.c (#208) */
+void run_vdl2_tests(void);               /* tests/test_vdl2.c (#301 slice 1) */
 void run_gnss_view_tests(void);          /* tests/test_gnss_view.c (2026-11-02) */
 void run_dhcp_tests(void);
 void run_rtt_tests(void);
@@ -421,6 +422,7 @@ int main(void) {
     run_aprs_agw_reader_tests();
     run_aprs_agw_source_tests();
     run_rtl433_tests();
+    run_vdl2_tests();
     run_gnss_view_tests();
     run_dhcp_tests();
     run_rtt_tests();

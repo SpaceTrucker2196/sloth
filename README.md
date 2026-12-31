@@ -62,6 +62,7 @@ U.S., for example, FCC rules and the ECPA). See
 | **ADS-B** | readsb's `aircraft.json`, or its SBS or Beast output on loopback | `sloth-rf` | [adsb](docs/wiki/adsb.md) |
 | **APRS** | Dire Wolf's packet log | `sloth-rf` | [aprs](docs/wiki/aprs.md) |
 | **ISM-band devices** | rtl_433's JSON event log | `sloth-rf` | [rtl433](docs/wiki/rtl433.md) |
+| **VDL Mode 2** | dumpvdl2's JSON file: the link layer and how each station was heard, never the messages | `sloth-rf` | [vdl2](docs/wiki/vdl2.md) |
 | **GNSS** | a receiver through gpsd or a serial NMEA port: fix, satellites, C/N0, clock | both (`--gps`); the GNSS rules are `sloth-rf`'s | [gnss](docs/wiki/gnss.md) |
 | **SDR sweep** | a receive-only 0.5–2000 MHz power sweep of a SoapySDR device, about a minute per run | `sloth-sdrsweep`, shown in slothweb | [sdr-sweep](docs/wiki/sdr-sweep.md) |
 | **Host / IP network** | libpcap on the host's interfaces (DNS, TLS with JA3, QUIC, HTTP, NTP, ICMP, ARP, DHCP, mDNS, NBNS, SSDP, NDP and more), plus `/proc`, rtnetlink, nl80211 and INET_DIAG | `sloth-wifi` | [what-sloth-does](docs/wiki/what-sloth-does.md) |

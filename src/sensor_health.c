@@ -149,6 +149,7 @@ const char *sh_evict_name(sh_evict_t kind) {
     case SH_EVICT_RTL433:        return "rtl433";
     case SH_EVICT_PROBE_HIST:    return "probe_hist";
     case SH_EVICT_ISO_STA:       return "iso_sta";
+    case SH_EVICT_VDL2:          return "vdl2";
     case SH_EVICT_KIND_COUNT:  break;
     }
     return "";

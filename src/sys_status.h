@@ -117,6 +117,7 @@ typedef enum {
                              * source_status stream and in the
                              * SENSOR_SOURCE_DOWN hold state */
     SYS_SRC_VICTRON,        /* appended (2026-11-15): sloth-va's file */
+    SYS_SRC_VDL2,           /* appended (#301 slice 1): dumpvdl2's file */
     SYS_SRC_COUNT
 } sys_src_id_t;
 
@@ -275,7 +276,8 @@ void sys_status_set_capture_side(const sys_capture_side_t *c);
 
 /* ── The RF side (#216) ──────────────────────────────────────────────
  *
- * The same for the four decoder rows (adsb, aprs, rtl433, victron):
+ * The same for the five decoder rows (adsb, aprs, rtl433, victron,
+ * vdl2):
  * filled by src/sys_status_rf.c, registered by the daemon that reads
  * the decoders (src/rf_side.c, sloth-rf). sloth-wifi registers none, so
  * its stream carries no row for them, and a 2.x consumer reads their

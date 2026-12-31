@@ -487,7 +487,7 @@ static void test_sensor_registered(void) {
         ASSERT_EQ(s.sensors[at].state, SENSOR_STATE_PRESENT);
     }
     ASSERT_STR(sensor_kind_name(SENSOR_VICTRON), "victron");
-    ASSERT_EQ(SENSOR_VICTRON, SENSOR_KIND_COUNT - 1);
+    ASSERT_EQ(SENSOR_VICTRON, SENSOR_VDL2 - 1);
     victron_reset();
 }
 

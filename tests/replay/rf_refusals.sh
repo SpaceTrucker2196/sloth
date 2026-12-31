@@ -15,8 +15,11 @@
 #                    they print on stderr is the same bytes (one copy of
 #                    the check, src/gnss_flags.c, src/daemon_start.c and
 #                    src/observe.c).
-#   sloth-wifi only  the six decoder flags (--adsb, --aprs, --aprs-freq,
-#                    --aprs-silent-hours, --rtl433, --victron). Since the
+#   sloth-wifi only  the seven decoder flags (--adsb, --aprs, --aprs-freq,
+#                    --aprs-silent-hours, --rtl433, --victron, --vdl2;
+#                    the last since #301, and never the single
+#                    binary's: it is refused the same way so that one
+#                    put in the wrong file gets the same line). Since the
 #                    cutover they are sloth-rf's: sloth-wifi exits 2 on
 #                    each, with a value or without, good value or bad,
 #                    with one line that names the flag, sloth-rf and
@@ -133,31 +136,33 @@ moved --aprs-freq 5 144390000
 moved --aprs-silent-hours 999 3
 moved --rtl433 relative.jsonl /nonexistent/events.jsonl
 moved --victron relative.jsonl /nonexistent/victron.jsonl
+moved --vdl2 relative.json /nonexistent/vdl2.json
 
 # And sloth-rf takes them: one run with every decoder flag and a value
 # it accepts gets past the flag checks (no file is opened by a check; a
 # decoder's file that is not there is a state). --ticks 1, no sink, no
 # privilege drop: it starts, ticks once and exits 0. --no-sdr-trim, so
 # every decoder reaches its check whatever this host's USB lists: on a
-# host with no SDR the startup trim would otherwise take the three
+# host with no SDR the startup trim would otherwise take the four
 # decoder files before the checks (src/rf_trim.h).
 n=$((n + 1))
 out=$("$rf" --no-privdrop --no-sdr-trim --ticks 1 --adsb /nonexistent/aircraft.json \
       --aprs /nonexistent/aprs.log --aprs-freq 144390000 --aprs-silent-hours 3 \
       --rtl433 /nonexistent/events.jsonl --victron /nonexistent/victron.jsonl \
+      --vdl2 /nonexistent/vdl2.json \
       2>&1 >/dev/null </dev/null); rc=$?
 if [ "$rc" -ne 0 ]; then
-    echo "rf-refusals: sloth-rf with the six decoder flags exited $rc, want 0:" >&2
+    echo "rf-refusals: sloth-rf with the seven decoder flags exited $rc, want 0:" >&2
     echo "  $out" >&2
     fail=1
 fi
 
-# --aprs-agw (#254 slice 3) is sloth-rf's alone, not one of the six
+# --aprs-agw (#254 slice 3) is sloth-rf's alone, not one of the seven
 # moved flags: it never existed on the single binary. It needs
 # --allow-active and --aprs (checked above); given both, one tick with
 # nothing listening on the loopback port still exits 0 (a refused
 # connect is a state the reader's backoff holds, not a refusal of the
-# run). --no-sdr-trim, as the six-decoder-flags run above: without it,
+# run). --no-sdr-trim, as the seven-decoder-flags run above: without it,
 # a host with no SDR on USB (every CI runner) trims the nonexistent
 # --aprs file at startup, --aprs-agw then refuses for lack of --aprs,
 # and the case means something different on every host (seen red on

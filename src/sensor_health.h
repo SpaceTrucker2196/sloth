@@ -158,6 +158,10 @@ typedef enum {
      * probe not counted. Appended. */
     SH_EVICT_PROBE_HIST,    /* src/probe_hist.c — a NEW (MAC, SSID, 10-minute bucket) key refused, its probe uncounted */
     SH_EVICT_ISO_STA,       /* src/iso_port_steal.c — least-recently-seen station row dropped (#277) */
+    /* #301 slice 1 (JSONL 2.28.0): the VDL Mode 2 station table.
+     * Appended. STAB_OLDEST: an address is whatever a transmitter puts
+     * on the air, as rtl433's (model, id) is. */
+    SH_EVICT_VDL2,          /* src/vdl2.c — least-recently-heard (address, type) station dropped */
     SH_EVICT_KIND_COUNT
 } sh_evict_t;
 
@@ -203,7 +207,7 @@ uint64_t sh_evict_total_tables(void);
  * "ssdp_device", "onvif_device", "smtp_flow", "eapol_pending",
  * "deauth_obs", "deauth_victim", "rtsp_exchange", "rtsp_stream",
  * "lan_role", "ble_device", "bredr_lap", "ble_flood", "frag_ap_ident",
- * "probe_latency", "rtl433", "probe_hist".
+ * "probe_latency", "rtl433", "probe_hist", "iso_sta", "vdl2".
  * Unknown kinds return "". */
 const char *sh_evict_name(sh_evict_t kind);
 

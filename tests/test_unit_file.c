@@ -341,7 +341,7 @@ static void test_unit_executes_installed_paths_only(void) {
                strcmp(start, "/usr/local/bin/sloth-wifi") == 0);
         /* No decoder flag: sloth-wifi refuses each with exit 2. */
         static const char *const moved[] = { "--adsb", "--aprs", "--aprs-freq",
-            "--aprs-silent-hours", "--rtl433", "--victron" };
+            "--aprs-silent-hours", "--rtl433", "--victron", "--vdl2" };
         for (size_t i = 0; i < sizeof(moved) / sizeof(moved[0]); i++)
             ASSERT(!uf_has_token(start, moved[i]));
         ASSERT(uf_has_token(start, "--headless"));
@@ -1366,6 +1366,7 @@ static void test_rf_unit_sandbox(void) {
      * writable beyond the state and runtime directories. */
     static const char *const ro[] = {
         "-/run/readsb", "-/var/lib/direwolf", "-/var/lib/rtl_433", "-/var/lib/sloth-va",
+        "-/var/lib/dumpvdl2",
     };
     const char *rop = uf_value(lines, n, "ReadOnlyPaths");
     ASSERT_EQ(uf_count(lines, n, "ReadOnlyPaths"), 1);
@@ -1427,7 +1428,7 @@ static void test_rf_unit_execstart(void) {
          * every host, and a shipped --location is somebody's position. */
         static const char *const site[] = {
             "--adsb", "--aprs", "--aprs-freq", "--aprs-silent-hours",
-            "--rtl433", "--gps", "--gps-allow-remote", "--gps-baud",
+            "--rtl433", "--vdl2", "--gps", "--gps-allow-remote", "--gps-baud",
             "--location", "--site-label", "--jsonl",
         };
         for (size_t i = 0; i < sizeof(site) / sizeof(site[0]); i++) {
@@ -1461,7 +1462,7 @@ static void test_rf_defaults_file(void) {
     int live = 0, args = 0;
     static const char *const flags[] = {
         "--adsb", "--aprs", "--aprs-freq", "--aprs-silent-hours", "--rtl433",
-        "--gps", "--gps-allow-remote", "--gps-baud", "--location", "--jsonl",
+        "--vdl2", "--gps", "--gps-allow-remote", "--gps-baud", "--location", "--jsonl",
         "--strict", "--site-label",
     };
     int documented[sizeof(flags) / sizeof(flags[0])] = {0};

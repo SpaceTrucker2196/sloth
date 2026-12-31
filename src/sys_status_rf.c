@@ -6,10 +6,11 @@
 #include "aprs.h"
 #include "rtl433.h"
 #include "victron.h"
+#include "vdl2.h"
 #include "rf_trim.h"
 
-/* The RF side's source rows (#216): the ADS-B, APRS and rtl_433
- * decoders and sloth-va's Victron file. Out of src/sys_status.c,
+/* The RF side's source rows (#216): the ADS-B, APRS, rtl_433 and VDL
+ * Mode 2 (#301) decoders and sloth-va's Victron file. Out of src/sys_status.c,
  * unchanged, so that file no longer names a decoder and sloth-wifi
  * links none; src/sys_status.h says what registers this and what a
  * daemon without it reports. The mirror of src/sys_status_capture.c. */
@@ -106,5 +107,26 @@ void sys_status_rf_fill(const sloth_state_t *s, sys_source_t *src,
          * yet) is stale, so it is held and then reported. */
         o->state = v->state == VICTRON_LIVE ? SYS_ST_OK
                  : v->state == VICTRON_ERROR ? SYS_ST_DOWN : SYS_ST_STALE;
+    }
+
+    o = &src[SYS_SRC_VDL2];
+    o->name = "vdl2"; o->flag = "--vdl2"; o->unit = "messages";
+    o->age_s = -1;
+    snprintf(o->kind, sizeof(o->kind), "vdl2");
+    if (s->vdl2.configured) {
+        const vdl2_health_t *d = &s->vdl2;
+        snprintf(o->endpoint, sizeof(o->endpoint), "%s", d->src);
+        o->count = d->msgs; o->errors = d->read_errors + d->bad_lines;
+        o->age_s = sys_status_track_age(SYS_SRC_VDL2, d->msgs, mono_ms);
+        snprintf(o->detail, sizeof(o->detail), "%s%s%s%.60s",
+                 vdl2_state_name(d->state),
+                 d->missing ? " (file not there yet)" : "",
+                 d->err[0] ? ": " : "", d->err);
+        /* A quiet channel is not a fault (vdl2_health_t): live stays ok
+         * however old the last frame; its age says how quiet. */
+        o->state = d->state == VDL2_LIVE ? SYS_ST_OK
+                 : d->state == VDL2_ERROR ? SYS_ST_DOWN : SYS_ST_STALE;
+    } else {
+        trimmed_row(o, SYS_SRC_VDL2);
     }
 }

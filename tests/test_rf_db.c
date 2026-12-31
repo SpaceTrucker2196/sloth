@@ -82,7 +82,9 @@ static void test_rf_db_has_sloths_schema_and_the_rf_rows(void) {
     /* sloth-va's file: one device, one write of its readings. */
     ASSERT_EQ(rows("victron_devices"), 1);
     ASSERT_GE(rows("victron_readings"), 1);
-    ASSERT_EQ(rows("sensors"), 5);
+    /* gnss, adsb, aprs, rtl433, victron and (#301) vdl2: the registry
+     * row, in the table every sensor kind already shares. */
+    ASSERT_EQ(rows("sensors"), 6);
     ASSERT_EQ(rows("sessions"), 1);
     /* The 7700 squawk, as an alert row with its incident. */
     ASSERT_EQ(q_int("SELECT COUNT(*) FROM alerts WHERE title='ADSB_EMERGENCY'"), 1);

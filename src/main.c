@@ -700,7 +700,7 @@ static void print_usage(const char *argv0) {
             "  --gps-baud N       serial speed for --gps /dev/... (4800, 9600\n"
             "                     (default), 19200, 38400, 57600, 115200).\n"
             "  --adsb, --aprs, --aprs-freq, --aprs-silent-hours, --rtl433,\n"
-            "  --victron          not this daemon's: the SDR decoders are read\n"
+            "  --victron, --vdl2  not this daemon's: the SDR decoders are read\n"
             "                     by sloth-rf (see sloth-rf --help). Refused\n"
             "                     here with exit 2; sloth-migrate-rf moves\n"
             "                     them out of /etc/default/sloth.\n"

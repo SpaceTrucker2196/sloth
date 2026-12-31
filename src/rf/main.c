@@ -20,6 +20,7 @@
 #include "capture/aprs_agw_source.h"
 #include "capture/aprs_reader.h"
 #include "capture/rtl433_reader.h"
+#include "capture/vdl2_reader.h"
 #include "capture/victron_reader.h"
 #include "rf_args.h"
 #include "rf_side.h"
@@ -148,9 +149,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "sloth-rf: no -o, --data-socket or --db: "
                         "this run produces no output\n");
     if (!nothing_left && !a.rf.adsb && !a.rf.aprs && !a.rf.rtl433 &&
-        !a.rf.victron && !a.gnss.gps)
-        fprintf(stderr, "sloth-rf: no --adsb, --aprs, --rtl433, --victron "
-                        "or --gps: there is nothing to read\n");
+        !a.rf.victron && !a.rf.vdl2 && !a.gnss.gps)
+        fprintf(stderr, "sloth-rf: no --adsb, --aprs, --rtl433, --victron, "
+                        "--vdl2 or --gps: there is nothing to read\n");
 
     /* After the drop, in sloth's order: gpsd is dialled and the
      * decoders' files are read as the run's account. */
@@ -160,6 +161,7 @@ int main(int argc, char **argv) {
     aprs_agw_source_run();
     rtl433_reader_run();
     victron_reader_run();
+    vdl2_reader_run();
     event_wake_init();
     /* What is true of every run, and no more: a gpsd:// source is sent
      * its one ?WATCH line and a routable --data-socket streams to
@@ -190,6 +192,7 @@ int main(int argc, char **argv) {
     aprs_agw_source_stop();
     rtl433_reader_stop();
     victron_reader_stop();
+    vdl2_reader_stop();
     jsonl_close();
     db_session_end(sloth_wall());
     db_close();

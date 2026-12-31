@@ -469,7 +469,7 @@ static void test_bare_host_reports_nothing_as_zero(void) {
     ASSERT_EQ(count_of(b, "\"type\":\"sys_status\""), 1);
     const char *l = line_of(b, "sys_status", NULL);
     ASSERT(strstr(l, "\"seq\":1,\"interval_s\":60,") != NULL);
-    ASSERT(strstr(l, "\"temps\":0,\"volts\":0,\"power\":0,\"sources\":9,"
+    ASSERT(strstr(l, "\"temps\":0,\"volts\":0,\"power\":0,\"sources\":10,"
                      "\"sources_configured\":0,\"sources_ok\":0,\"sources_down\":0,"
                      "\"receivers\":0,\"beacon_recall_slots\":0,\"beacon_recall_max\":4096,"
                      "\"beacon_recall_overflowed\":0,\"beacon_recall_quiet\":0}") != NULL);
@@ -493,7 +493,7 @@ static void test_bare_host_reports_nothing_as_zero(void) {
     ASSERT_EQ(count_of(b, "\"state\":\"not_configured\""), SYS_SRC_COUNT);
     static const char *const names[] = { "capture", "monitor", "btmon", "btcap",
                                          "gnss", "adsb", "aprs", "rtl433",
-                                         "victron" };
+                                         "victron", "vdl2" };
     for (int i = 0; i < SYS_SRC_COUNT; i++) {
         char want[40];
         snprintf(want, sizeof(want), "\"name\":\"%s\"", names[i]);
@@ -1185,6 +1185,42 @@ static void test_victron_source_row(void) {
     done();
 }
 
+/* --vdl2 (#301): the same row for dumpvdl2's file. Live is ok however
+ * quiet (a VDL2 channel can be silent for hours away from an airway); a
+ * file not there yet is stale; a read error is down; lines that would
+ * not parse are the row's errors. Seen red with the row's `configured`
+ * guard removed (the row read waiting, so stale, on a run without
+ * --vdl2). */
+static void test_vdl2_source_row(void) {
+    TEST_STATE(s);
+    fresh(&s);
+    tick(&s, 0);
+    ASSERT_EQ(src(SYS_SRC_VDL2)->state, SYS_ST_NOT_CONFIGURED);
+    ASSERT_STR(src(SYS_SRC_VDL2)->name, "vdl2");
+    ASSERT_STR(src(SYS_SRC_VDL2)->flag, "--vdl2");
+    ASSERT_STR(src(SYS_SRC_VDL2)->unit, "messages");
+    s.vdl2.configured = 1; s.vdl2.state = VDL2_WAITING; s.vdl2.missing = 1;
+    snprintf(s.vdl2.src, sizeof(s.vdl2.src), "file:/var/lib/dumpvdl2/vdl2.json");
+    tick(&s, 1000);
+    ASSERT_EQ(src(SYS_SRC_VDL2)->state, SYS_ST_STALE);
+    ASSERT_STR(src(SYS_SRC_VDL2)->detail, "waiting (file not there yet)");
+    ASSERT_STR(src(SYS_SRC_VDL2)->endpoint, "file:/var/lib/dumpvdl2/vdl2.json");
+    s.vdl2.state = VDL2_LIVE; s.vdl2.missing = 0; s.vdl2.msgs = 3;
+    s.vdl2.bad_lines = 2;
+    tick(&s, 2000);
+    ASSERT_EQ(src(SYS_SRC_VDL2)->state, SYS_ST_OK);
+    ASSERT_EQ(src(SYS_SRC_VDL2)->count, 3u);
+    ASSERT_EQ(src(SYS_SRC_VDL2)->errors, 2u);
+    tick(&s, 2000 + 3600000);
+    ASSERT_EQ(src(SYS_SRC_VDL2)->state, SYS_ST_OK);             /* quiet, still ok */
+    s.vdl2.state = VDL2_ERROR; s.vdl2.read_errors = 1;
+    snprintf(s.vdl2.err, sizeof(s.vdl2.err), "read: Permission denied");
+    tick(&s, 2000 + 3601000);
+    ASSERT_EQ(src(SYS_SRC_VDL2)->state, SYS_ST_DOWN);
+    ASSERT_STR(src(SYS_SRC_VDL2)->detail, "error: read: Permission denied");
+    done();
+}
+
 /* A source is tied to a receiver only where sysfs says so. */
 static void test_source_ties(void) {
     TEST_STATE(s);
@@ -1436,7 +1472,7 @@ static void test_poll_tick_writes_the_batch(void) {
     done();
 }
 
-/* sloth-wifi's shape (#216): the capture side and no RF side. The four
+/* sloth-wifi's shape (#216): the capture side and no RF side. The five
  * decoder rows are unnamed - not "not_configured", which would be a
  * statement about the host that sloth-rf may be contradicting - so none
  * is written, `sources` counts five, and the slots keep their persisted
@@ -1456,13 +1492,14 @@ static void test_wifi_shape_has_no_rf_row(void) {
     s.aprs.configured = 1;
     s.rtl433.configured = 1;
     s.victron.configured = 1;
+    s.vdl2.configured = 1;
     jl_open();
     tick(&s, 0);
     sys_status_emit(&s);
     char *b = jl_read();
     static const int rf[] = { SYS_SRC_ADSB, SYS_SRC_APRS, SYS_SRC_RTL433,
-                              SYS_SRC_VICTRON };
-    for (int i = 0; i < 4; i++)
+                              SYS_SRC_VICTRON, SYS_SRC_VDL2 };
+    for (int i = 0; i < 5; i++)
         ASSERT(sys_status_get()->src[rf[i]].name == NULL);
     ASSERT(sys_status_get()->src[SYS_SRC_GNSS].name != NULL);
     ASSERT(sys_status_get()->src[SYS_SRC_CAPTURE].name != NULL);
@@ -1471,6 +1508,7 @@ static void test_wifi_shape_has_no_rf_row(void) {
     ASSERT_EQ(count_of(b, "\"name\":\"aprs\""), 0);
     ASSERT_EQ(count_of(b, "\"name\":\"rtl433\""), 0);
     ASSERT_EQ(count_of(b, "\"name\":\"victron\""), 0);
+    ASSERT_EQ(count_of(b, "\"name\":\"vdl2\""), 0);
     ASSERT_EQ(count_of(b, "\"name\":\"gnss\""), 1);
     ASSERT(strstr(b, "\"sources\":5,") != NULL);
     /* The persisted ids are the enum's, unmoved by the gap. */
@@ -1479,7 +1517,8 @@ static void test_wifi_shape_has_no_rf_row(void) {
     ASSERT_EQ((int)SYS_SRC_APRS, 6);
     ASSERT_EQ((int)SYS_SRC_RTL433, 7);
     ASSERT_EQ((int)SYS_SRC_VICTRON, 8);
-    ASSERT_EQ((int)SYS_SRC_COUNT, 9);
+    ASSERT_EQ((int)SYS_SRC_VDL2, 9);
+    ASSERT_EQ((int)SYS_SRC_COUNT, 10);
     done();
 }
 
@@ -1649,6 +1688,7 @@ void run_sys_status_tests(void) {
     RUN_TEST(test_source_states);
     RUN_TEST(test_source_age_from_count);
     RUN_TEST(test_victron_source_row);
+    RUN_TEST(test_vdl2_source_row);
     RUN_TEST(test_source_ties);
     RUN_TEST(test_no_path_outside_proc_and_sys);
     RUN_TEST(test_cadence_is_a_minute_not_a_firehose);

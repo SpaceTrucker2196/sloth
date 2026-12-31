@@ -9,6 +9,7 @@
 #include "aprs.h"
 #include "aprs_ax25.h"   /* APRS_WX_* (#254 slice 4) */
 #include "rtl433.h"
+#include "vdl2.h"
 #include "victron.h"
 #include "sloth_clock.h"
 #include "tune.h"
@@ -592,6 +593,15 @@ void jsonl_sh_rf_sig(const sloth_state_t *s, jsonl_sh_rf_sig_t *o) {
     o->victron_other_keys_any = s->victron.other_keys > 0;
     o->victron_bad_values_any = s->victron.bad_values > 0;
     o->victron_err_any      = s->victron.err[0] != '\0';
+    o->vdl2_configured      = s->vdl2.configured;
+    o->vdl2_state           = s->vdl2.state;
+    o->vdl2_missing         = s->vdl2.missing;
+    o->vdl2_read_err_any    = s->vdl2.read_errors > 0;
+    o->vdl2_bad_any         = s->vdl2.bad_lines > 0;
+    o->vdl2_evicted_any     = s->vdl2.evicted > 0;
+    o->vdl2_other_keys_any  = s->vdl2.other_keys > 0;
+    o->vdl2_bad_values_any  = s->vdl2.bad_values > 0;
+    o->vdl2_err_any         = s->vdl2.err[0] != '\0';
 }
 
 void jsonl_sh_adsb(char *buf, int *off, const sloth_state_t *s) {
@@ -730,6 +740,42 @@ void jsonl_sh_victron(char *buf, int *off, const sloth_state_t *s) {
     }
 }
 
+void jsonl_sh_vdl2(char *buf, int *off, const sloth_state_t *s) {
+    /* --vdl2 (#301 slice 1, additive, JSONL 2.28.0): dumpvdl2's file.
+     * ONLY with --vdl2, so a run without it writes what it wrote
+     * before; appended after the victron block and before the tail.
+     * rtl433's members under this source's names, and `vdl2_payloads`:
+     * the lines whose frame carried a payload sloth stepped over and
+     * did not keep (src/vdl2.h, "WHAT IS NOT STORED"). No station
+     * record yet: slice 2. */
+    if (s->vdl2.configured) {
+        const vdl2_health_t *d = &s->vdl2;
+        kv_str(buf, LINEBUF, off, "vdl2_state", vdl2_state_name(d->state));
+        kv_str(buf, LINEBUF, off, "vdl2_src", d->src);
+        kv_int(buf, LINEBUF, off, "vdl2_missing", d->missing);
+        kv_int(buf, LINEBUF, off, "vdl2_last_read", (long long)d->last_read);
+        kv_int(buf, LINEBUF, off, "vdl2_last_msg", (long long)d->last_msg);
+        kv_int(buf, LINEBUF, off, "vdl2_stations", d->stations);
+        kv_int(buf, LINEBUF, off, "vdl2_bytes", (long long)d->bytes);
+        kv_int(buf, LINEBUF, off, "vdl2_lines", (long long)d->lines);
+        kv_int(buf, LINEBUF, off, "vdl2_msgs", (long long)d->msgs);
+        kv_int(buf, LINEBUF, off, "vdl2_bad_lines", (long long)d->bad_lines);
+        for (int k = 0; k < VDL2_REJ_COUNT; k++) {
+            char key[32];
+            snprintf(key, sizeof(key), "vdl2_rej_%s", vdl2_reject_name(k));
+            kv_int(buf, LINEBUF, off, key, (long long)d->rej[k]);
+        }
+        kv_int(buf, LINEBUF, off, "vdl2_bad_values", (long long)d->bad_values);
+        kv_int(buf, LINEBUF, off, "vdl2_other_keys", (long long)d->other_keys);
+        kv_int(buf, LINEBUF, off, "vdl2_payloads", (long long)d->payloads);
+        kv_int(buf, LINEBUF, off, "vdl2_evicted", (long long)d->evicted);
+        kv_int(buf, LINEBUF, off, "vdl2_truncations", (long long)d->truncations);
+        kv_int(buf, LINEBUF, off, "vdl2_rotations", (long long)d->rotations);
+        kv_int(buf, LINEBUF, off, "vdl2_read_errors", (long long)d->read_errors);
+        kv_str(buf, LINEBUF, off, "vdl2_err", d->err);
+    }
+}
+
 /* ── what sloth-rf writes ─────────────────────────────────── */
 
 /* sloth-rf's sensor_health (#213): the blocks a daemon with no capture
@@ -794,6 +840,7 @@ void jsonl_emit_sensor_health_rf(const sloth_state_t *s) {
     jsonl_sh_aprs_region(buf, &off, s);
     jsonl_sh_rtl433(buf, &off, s);
     jsonl_sh_victron(buf, &off, s);
+    jsonl_sh_vdl2(buf, &off, s);
     jsonl_sh_tail(buf, &off, "rf", db_cap_mb);
     end_obj(buf, LINEBUF, &off);
     emit_line(buf);

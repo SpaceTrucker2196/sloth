@@ -10,7 +10,7 @@ type: reference
 
 **Sources**: `CLAUDE.md`, `Makefile`, `tests/test_build_recipe.c`, `tests/tmp_dir.h`, `tests/test_tmp_dir.c`, `tests/main_test.c`, `src/sloth_clock.h`, `src/poll.h`, `src/poll.c`, `src/poll_core.c`, `src/poll_gnss.c`, `src/poll_rf.c`, `src/run_flag.h`, `tests/test_poll.c`, `src/rf/main.c`, `src/rf/rf_args.c`, `src/rf/platform_rf.c`, `src/capture_side.h`, `src/rf_side.h`, `src/rf_moved.h`, `src/sys_status_rf.c`, `src/db.h`, `src/alerts/rules.h`, `src/alerts/rules_table_rf.c`, `src/jsonl_internal.h`, `src/sys_status.h`, `src/daemon_start.h`, `tests/test_rf_build.c`, `src/dot11_frame.h`, `src/capture/frame_edge.h`, `src/capture/probe.c`, `src/worker_thread.c`, `tests/test_worker_thread.c`, `docs/views/connections.md`, `docs/views/packets.md`, `docs/views/dashboard.md`, `docs/views/devices.md`.
 
-**Last updated**: 2026-12-07 (#272: `decode_frame()`'s `DLT_RAW` arm for
+**Last updated**: 2026-12-31 (#301 slice 1: the VDL2 reader and `vdl2_*` symbols on sloth-rf's side, [[vdl2]]), 2026-12-07 (#272: `decode_frame()`'s `DLT_RAW` arm for
 macOS's `pktap`-backed `any` device); 2026-11-19 (#235: three repositories in the system map; slothweb is sloth-mesh's, built against the contract; the temporary-files section is sloth's suite's); 2026-11-16 (#209: the descriptor guard at every test-case boundary, the harness teardown behind it, and the two modules whose pinned directory nothing released); 2026-11-15 (#216, the cutover: `sloth-wifi` and `sloth-rf` in the system map, the threads and the build layout; the RF side as data, `check_wifi_no_rf`, two tables not three, the per-binary counts); 2026-11-15 (#213 review: the `nm` gate's lists as widened, by member and by family; 49 members, measured); 2026-11-15 (#213: `sloth-rf`, the second daemon; the capture side as data the shared services take; the `nm` gate on its link); 2026-11-15 (#212: source groups, the run flag's own file, the stage table as data); 2026-11-03 (#180: fragattack's sixth table, no new lock edge); 2026-11-02 (the system map: sensor, BLE scan helper, slothweb and its stores); 2026-10-27 (temporary files: the leak guard, interrupts and a long TMPDIR; #95, #118, #141, #132, #130, #109)
 
 ---
@@ -56,7 +56,7 @@ flowchart LR
     end
     dec["decoders, each its own process<br/>readsb · Dire Wolf · rtl_433 · sloth-va · gpsd"]
     subgraph rf["sloth-rf — sloth-rf.service, headless, no capture linked (src/rf/)"]
-      rfread["file and loopback readers<br/>src/capture/{gps,adsb,aprs,rtl433,victron}_reader.c"]
+      rfread["file and loopback readers<br/>src/capture/{gps,adsb,aprs,rtl433,victron,vdl2}_reader.c"]
       rfstate["state + RF rules + engine<br/>g_poll_rf, g_alert_table_rf"]
       rfsock["data socket<br/>unix:/run/sloth-rf/sloth-rf.sock"]
       rfdb[("sloth-rf.db<br/>sloth's DDL, RF tables")]
@@ -349,11 +349,11 @@ Since #115 every binary is derived from one set of source lists in the
   matches, and the shared files to including no capture header.
 - **The mirror gate on `sloth-wifi`** (`check_wifi_no_rf`, #216):
   after the link, the binary must define no symbol of the decoders or
-  their readers (`adsb_*`, `aprs_*`, `rtl433_*`, `victron_*`), of
+  their readers (`adsb_*`, `aprs_*`, `rtl433_*`, `victron_*`, `vdl2_*`), of
   their rules and the receiver's (`rule_adsb_*`, `rule_gnss_*`,
   `rules_adsb_*`, `rules_gnss_*`), of their records and
   `sensor_health` blocks (`jsonl_emit_{gnss,adsb,aprs,rtl433,victron}`,
-  `jsonl_sh_{adsb,aprs,rtl433,victron,rf}*`, `jsonl_emit_state_rf`,
+  `jsonl_sh_{adsb,aprs,rtl433,victron,vdl2,rf}*`, `jsonl_emit_state_rf`,
   `jsonl_emit_sensor_health_rf`) or of sloth-rf's own stages, tables
   and side (`poll_st_*_rf`, `g_poll_rf`, `g_alert_table_rf`,
   `rf_flags_*`, `rf_flag_*`, `rf_side_install`,
@@ -577,7 +577,7 @@ poll.
 | probe worker | `probe_run()` and the `[m]` retarget in `probe_set_iface()` (`src/capture/probe.c`) | a monitor-mode radio is open |
 | DNS worker | `dns_init()` (`src/dns.c`) | only under `--allow-active`; never under the default or `--strict` policy |
 | GNSS reader | `gps_reader_run()` (`src/capture/gps_reader.c`) | `--gps`; in `sloth-wifi` and in `sloth-rf`, each its own copy of the one reader |
-| ADS-B, APRS, rtl_433, Victron readers | `adsb_reader_run()`, `aprs_reader_run()`, `rtl433_reader_run()`, `victron_reader_run()` (`src/capture/*_reader.c`) | their flag; in `sloth-rf` only since #216 (`sloth-wifi` links none of them) |
+| ADS-B, APRS, rtl_433, Victron, VDL2 readers | `adsb_reader_run()`, `aprs_reader_run()`, `rtl433_reader_run()`, `victron_reader_run()`, `vdl2_reader_run()` (`src/capture/*_reader.c`) | their flag; in `sloth-rf` only since #216 (`sloth-wifi` links none of them) |
 
 The first four rows are `sloth-wifi`'s threads (main, capture, probe,
 DNS) with the GNSS reader when `--gps` is given. `sloth-rf` (#213) is

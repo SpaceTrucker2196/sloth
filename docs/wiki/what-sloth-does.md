@@ -24,7 +24,7 @@ page that covers it in full.
 **Sources**: `MISSION.md`, `CLAUDE.md`, `src/main.c`, `include/sloth.h`,
 all `docs/views/*.md`.
 
-**Last updated**: 2026-11-26 (the Citizen SIGINT mission: summary, one-line version, the RF rows of the sensing table, "radios, not people" and the lawful-use pointer in the never-does list); 2026-11-23 (#242 item 4: `sloth-wifi` also raises `SENSOR_SUPPRESSED`, the sensor losing what its sources still deliver); 2026-11-15 (#216: two daemons, which binary has which views and alert kinds; the ADS-B view is gone); 2026-11-07 (the sensor-family views — BLE `[*]`, GNSS `[#]`, ADS-B `[^]` — were missing from the view groups); 2026-10-15.
+**Last updated**: 2026-12-31 (#301 slice 1: the VDL Mode 2 row, [[vdl2]]), 2026-11-26 (the Citizen SIGINT mission: summary, one-line version, the RF rows of the sensing table, "radios, not people" and the lawful-use pointer in the never-does list); 2026-11-23 (#242 item 4: `sloth-wifi` also raises `SENSOR_SUPPRESSED`, the sensor losing what its sources still deliver); 2026-11-15 (#216: two daemons, which binary has which views and alert kinds; the ADS-B view is gone); 2026-11-07 (the sensor-family views — BLE `[*]`, GNSS `[#]`, ADS-B `[^]` — were missing from the view groups); 2026-10-15.
 
 ---
 
@@ -51,6 +51,7 @@ all `docs/views/*.md`.
 | BLE advertisements | HCI monitor channel (`--bt-monitor`), Ubertooth capture (`--bt-capture`) | advertisers per sensor and the BLE rules ([[ble]]) |
 | GNSS | gpsd or a serial NMEA receiver (`--gps`, both daemons) | the sensor's position, the sky, jamming and spoofing indicators ([[gnss]]) |
 | ADS-B, APRS, rtl_433 | the decoders' output files and sockets (`sloth-rf`) | aircraft, APRS stations and packets, ISM-band devices ([[adsb]], [[aprs]], [[rtl433]]) |
+| VDL Mode 2 | dumpvdl2's JSON file (`sloth-rf --vdl2`) | which aircraft and ground-station radios are on the VHF data link and how they were heard; the link layer only, never the messages ([[vdl2]]; counters only until #301 slice 2) |
 | Spectrum | `sloth-sdrsweep` through SoapySDR, shown in slothweb | a 0.5–2000 MHz max-hold sweep ([[sdr-sweep]]) |
 
 The packet thread decodes IPv4/IPv6 → TCP/UDP → DNS, TLS, HTTP, QUIC,
@@ -73,8 +74,8 @@ Grouped four ways. Full keybinding map: [[views-catalog]].
   ([[gnss]]).
 
 All of them are `sloth-wifi`'s. `sloth-rf` has no terminal: what it
-reads (ADS-B, APRS, rtl_433, Victron: [[adsb]], [[aprs]], [[rtl433]],
-[[victron]]) is shown in [[slothweb]]. The ADS-B view `[^]` that the
+reads (ADS-B, APRS, rtl_433, Victron, VDL Mode 2: [[adsb]], [[aprs]],
+[[rtl433]], [[victron]], [[vdl2]]) is shown in [[slothweb]]. The ADS-B view `[^]` that the
 one binary had until #216 is gone.
 
 The **Dashboard** `[o]` tiles seven bands into one screen; see [[dashboard]].

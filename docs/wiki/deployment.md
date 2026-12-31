@@ -39,7 +39,7 @@ and `packaging/default/slothweb`, `packaging/bin/sloth-migrate-sensor`,
 `packaging/systemd/sloth-rf.service`, `packaging/systemd/sloth-rf.service.d/gps.conf`, `packaging/default/sloth-rf`,
 `packaging/bin/sloth-migrate-rf`, `tests/deploy/test_migrate_rf.sh`, [ADR 0010](adr/0010-wifi-rf-daemons.md).
 
-**Last updated**: 2026-11-28 (#261, §6: `After=tailscaled.service`, ordering only, and slothweb's own wait of up to 90 s for a bind address not on the host yet; the `Restart=on-failure` row corrected, a refused start is restarted every 5 s and does not stop), 2026-11-19 (#236, Stage 5: §12, one host with three
+**Last updated**: 2026-12-31 (#301 slice 1, §11: `--vdl2` in `/etc/default/sloth-rf`, `-/var/lib/dumpvdl2` among the unit's read-only paths, trimmed at startup as `--rtl433` is, and moved by `sloth-migrate-rf` when found in `/etc/default/sloth`; [[vdl2]]), 2026-11-28 (#261, §6: `After=tailscaled.service`, ordering only, and slothweb's own wait of up to 90 s for a bind address not on the host yet; the `Restart=on-failure` row corrected, a refused start is restarted every 5 s and does not stop), 2026-11-19 (#236, Stage 5: §12, one host with three
 packages, one account, each running alone, `tests/deploy/test_three_repos.sh`
 and CI's `three-repos` job; §12.1 the migration note: nothing renamed,
 where each piece now comes from), 2026-11-19 (#235: slothweb, `slothweb.service` and
@@ -122,7 +122,7 @@ inputs, a binary that lacks a flag the unit passes). Its
 prints a warning, before its summary and again as its last lines, when
 the `/etc/default/sloth` already on the host (under `DESTDIR` too)
 still passes `--adsb`, `--aprs`, `--aprs-freq`, `--aprs-silent-hours`,
-`--rtl433` or `--victron` on an uncommented line: it lists the flags it
+`--rtl433`, `--victron` or `--vdl2` on an uncommented line: it lists the flags it
 found, says the sensor will not start with them, and names
 `sloth-migrate-rf --apply` (§11.4). It does not edit the file and does
 not fail: the units are installed either way, and moving the flags is
@@ -1623,7 +1623,7 @@ a host with only SDRs, or only a GPS, enables `sloth-rf.service` alone.
 `/etc/default/sloth-rf` can name all three decoders on every host:
 sloth-rf reads `idVendor` / `idProduct` under `/sys/bus/usb/devices`
 once at startup, and with no known SDR there it does not start a file
-`--adsb`, `--aprs` or `--rtl433`. The journal says so, one line each
+`--adsb`, `--aprs`, `--rtl433` or `--vdl2`. The journal says so, one line each
 (`sloth-rf: --rtl433 /var/lib/rtl_433/events.jsonl not started: no SDR
 on USB at startup …`), and their `source_status` rows read
 `not_installed` ("no SDR attached" on slothweb's health page), never
@@ -1636,7 +1636,7 @@ by `rtl_tcp` / SoapyRemote need no SDR on this host's USB, and the
 file's mtime shows them where the USB list cannot. sloth-rf `stat()`s
 each trim candidate (nothing opened) and keeps it when it was written
 within 10 minutes (`--adsb`: readsb rewrites `aircraft.json` about
-every second while it runs) or 24 hours (`--aprs`, `--rtl433`: written
+every second while it runs) or 24 hours (`--aprs`, `--rtl433`, `--vdl2`: written
 only on a decode, and a quiet channel can be silent all night), or when
 its mtime is ahead of the clock; the journal says `… kept: no SDR on
 USB but its file was written N s ago (another feed writes it; …)`. A
@@ -1681,7 +1681,7 @@ ExecStart=/usr/local/bin/sloth-rf \
     $SLOTH_RF_ARGS
 CapabilityBoundingSet=
 AmbientCapabilities=
-ReadOnlyPaths=-/run/readsb -/var/lib/direwolf -/var/lib/rtl_433
+ReadOnlyPaths=-/run/readsb -/var/lib/direwolf -/var/lib/rtl_433 -/var/lib/sloth-va -/var/lib/dumpvdl2
 RestrictAddressFamilies=AF_UNIX
 Restart=on-failure
 ```
@@ -1695,7 +1695,7 @@ Restart=on-failure
 | `ExecStart=/usr/local/bin/sloth-rf --db … --data-socket unix:… $SLOTH_RF_ARGS` | The two paths are fixed because the sandbox admits no others. A `unix:` socket for the same reason as the sensor's (§3.2): `SO_PEERCRED` is the authentication, and a `tcp:` one would need an IP family. The inputs (`--adsb`, `--aprs`, `--rtl433`, `--gps`, `--location`) are the site's and live in `/etc/default/sloth-rf`; the test fails if one appears in the unit. |
 | `CapabilityBoundingSet=`, `AmbientCapabilities=` (empty) | No capability at all. `CAP_NET_RAW` is for the `AF_PACKET` handle and `CAP_NET_ADMIN` for `--hop`'s retunes (§3.3), and this daemon has neither. Present and empty, because an absent bounding set is the full set. |
 | `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp`, `PrivateDevices=true`, `ProtectKernel*`, `ProtectControlGroups`, `ProtectClock`, `ProtectHostname`, `ProtectProc=invisible` | As for the sensor (§3.4). `PrivateDevices=true` costs nothing here: the SDRs belong to the decoders, not to sloth-rf. |
-| `ReadOnlyPaths=-/run/readsb -/var/lib/direwolf -/var/lib/rtl_433` | The conventional places the three decoders write. Under `strict` they are read-only already; the key says so, so a later `ReadWritePaths=` cannot widen them by accident. The `-` on each: a host without that decoder has no such directory, and without the `-` the start fails `226/NAMESPACE` instead of the reader reporting its source down. A decoder that writes elsewhere needs no key unless the place is under `/home` (relax `ProtectHome=` in a drop-in). This grants the mount, not the permission: §11.2. |
+| `ReadOnlyPaths=-/run/readsb -/var/lib/direwolf -/var/lib/rtl_433 -/var/lib/sloth-va -/var/lib/dumpvdl2` | The conventional places the three decoders write, sloth-va's directory, and the directory this page uses for dumpvdl2's JSON file (`--vdl2`, #301; dumpvdl2 itself has no default output path, so another place needs no key unless it is under `/home`). Under `strict` they are read-only already; the key says so, so a later `ReadWritePaths=` cannot widen them by accident. The `-` on each: a host without that decoder has no such directory, and without the `-` the start fails `226/NAMESPACE` instead of the reader reporting its source down. A decoder that writes elsewhere needs no key unless the place is under `/home` (relax `ProtectHome=` in a drop-in). This grants the mount, not the permission: §11.2. |
 | `RestrictAddressFamilies=AF_UNIX` | The data socket and nothing else: no packet socket, no netlink, no IP. `AF_INET` / `AF_INET6` come only from the opt-in drop-in (§11.3), so a daemon that only tails files cannot open an IP socket. |
 | `SystemCallFilter=@system-service`, `~@privileged @resources`, `capset` | As for the sensor (§3.5). `capset` is given back after the deny because sloth's privilege drop (`src/privdrop.c`) ends in a `capset` to the set it keeps and fails the start closed when that is refused; with both capability sets empty the call has nothing to keep and nothing to gain. This assumes sloth-rf uses the same drop (#213 says "privilege drop"); if it turns out not to call `capset`, the line can go. |
 | `MemoryMax=512M`, `MemoryHigh=384M`, `TasksMax=16` | A reader thread per source and the socket's; no capture rings. |
@@ -1776,7 +1776,9 @@ systemctl show sloth-rf -p RestrictAddressFamilies --value   # gpsd variant: AF_
 ### 11.4 Moving the RF decoders to sloth-rf
 
 For a host whose `/etc/default/sloth` carries `--adsb`, `--aprs`,
-`--aprs-freq`, `--aprs-silent-hours`, `--rtl433` or `--victron`.
+`--aprs-freq`, `--aprs-silent-hours`, `--rtl433`, `--victron` or
+`--vdl2` (never the one binary's; moved all the same, since `sloth-wifi`
+refuses it with the line that names this tool).
 `sloth-migrate-rf` edits the two defaults files and nothing else; it
 never starts, stops or restarts a service, and prints the commands
 instead.
@@ -1840,7 +1842,7 @@ What it does to `SLOTH_ARGS`:
 
 | Flags | What happens | Why |
 |---|---|---|
-| `--adsb`, `--aprs`, `--aprs-freq`, `--aprs-silent-hours`, `--rtl433`, `--victron` | **moved** to `SLOTH_RF_ARGS` in `/etc/default/sloth-rf`, value included, as `--flag value` or `--flag=value`, whichever the file has | the decoders are sloth-rf's (ADR 0010) |
+| `--adsb`, `--aprs`, `--aprs-freq`, `--aprs-silent-hours`, `--rtl433`, `--victron`, `--vdl2` | **moved** to `SLOTH_RF_ARGS` in `/etc/default/sloth-rf`, value included, as `--flag value` or `--flag=value`, whichever the file has | the decoders are sloth-rf's (ADR 0010) |
 | `--gps`, `--gps-allow-remote`, `--gps-baud`, `--location` | **copied**: they stay in `SLOTH_ARGS` and are added to `SLOTH_RF_ARGS` | both daemons read GNSS (owner ruling 2026-11-15): the sensor for location stamps, sloth-rf for the GNSS records and the APRS region check |
 | everything else | stays where it is | not this tool's; flags `/etc/default/sloth-rf` already has are kept too |
 

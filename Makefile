@@ -397,6 +397,10 @@ RF_SRCS += src/rtl433.c src/capture/rtl433_reader.c
 # parser and table are pure; the reader tails a local file. Not sloth-va:
 # nothing under src/va/ is named here (tests/test_va.c).
 RF_SRCS += src/victron.c src/capture/victron_reader.c
+# --vdl2 (#301 slice 1, 2026-12-31): dumpvdl2's JSON file. The parser
+# and the station table are pure; the reader tails a local file, as
+# --rtl433's does.
+RF_SRCS += src/vdl2.c src/capture/vdl2_reader.c
 # The RF poll stages and the table sloth-rf passes (#212, #213).
 RF_SRCS += src/poll_rf.c
 # #213: the receiver's and the decoders' JSONL records, out of
@@ -1010,12 +1014,12 @@ endef
 # binary, file-local symbols included, by family:
 #   the decoders and their readers        adsb_* (the Beast decoder is
 #                                         adsb_beast_*) aprs_* rtl433_*
-#                                         victron_*
+#                                         victron_* vdl2_*
 #   their rules and the receiver's rules  rule_adsb_* rule_gnss_*
 #                                         rules_adsb_* rules_gnss_*
 #   their records and health blocks       jsonl_emit_{gnss,adsb,aprs,
 #                                         rtl433,victron}, jsonl_sh_{adsb,
-#                                         aprs,rtl433,victron,rf}*,
+#                                         aprs,rtl433,victron,vdl2,rf}*,
 #                                         jsonl_emit_state_rf,
 #                                         jsonl_emit_sensor_health_rf
 #   sloth-rf's stages, tables and side    poll_st_*_rf, g_poll_rf,
@@ -1034,11 +1038,11 @@ endef
 # leave a pattern guarding nothing. A failure deletes the binary, so the
 # next `make` cannot call it up to date.
 WIFI_FORBID_DEF_PATTERNS = adsb_[a-z0-9_]+ aprs_[a-z0-9_]+ \
-                    rtl433_[a-z0-9_]+ victron_[a-z0-9_]+ \
+                    rtl433_[a-z0-9_]+ victron_[a-z0-9_]+ vdl2_[a-z0-9_]+ \
                     rule_adsb_[a-z0-9_]+ rule_gnss_[a-z0-9_]+ \
                     rules_adsb_[a-z0-9_]+ rules_gnss_[a-z0-9_]+ \
                     jsonl_emit_(gnss|adsb|aprs|rtl433|victron) \
-                    jsonl_sh_(adsb|aprs|rtl433|victron|rf)[a-z0-9_]* \
+                    jsonl_sh_(adsb|aprs|rtl433|victron|vdl2|rf)[a-z0-9_]* \
                     jsonl_emit_state_rf jsonl_emit_sensor_health_rf \
                     poll_st_[a-z0-9_]+_rf g_poll_rf g_alert_table_rf \
                     rf_flags_[a-z0-9_]+ rf_flag_[a-z0-9_]+ rf_side_install \
@@ -1048,7 +1052,7 @@ WIFI_FORBID_DEFS_RE = ^_?($(subst $(rf_space),|,$(strip $(WIFI_FORBID_DEF_PATTER
 define check_wifi_no_rf
 	@syms=$$(nm $@) || { echo "$@: nm failed; cannot check for the RF decoders" >&2; rm -f $@; exit 1; }; \
 	 bad=$$(printf '%s\n' "$$syms" | awk 'NF == 3 && $$2 != "U" && $$3 ~ /$(WIFI_FORBID_DEFS_RE)/ { print $$3 }' | sort -u | head -n 4 | tr '\n' ' '); \
-	 [ -z "$$bad" ] || { echo "$@: links $$bad- sloth-wifi links no ADS-B, APRS, rtl_433 or Victron decoder, none of their records or source rows, and no GNSS or ADS-B rule: those are sloth-rf's (ADR 0010, #216); cut the dependency, do not shorten this list" >&2; rm -f $@; exit 1; }
+	 [ -z "$$bad" ] || { echo "$@: links $$bad- sloth-wifi links no ADS-B, APRS, rtl_433, Victron or VDL2 decoder, none of their records or source rows, and no GNSS or ADS-B rule: those are sloth-rf's (ADR 0010, #216); cut the dependency, do not shorten this list" >&2; rm -f $@; exit 1; }
 endef
 
 all: $(RF_TARGET)
@@ -1849,7 +1853,7 @@ $(STAMPS): FORCE
 # still shows it. Only uncommented lines count; the shipped file names
 # the flags in its comments. Never fatal: the units are installed either
 # way, and the fix is the operator's one command.
-RF_MOVED_FLAGS_RE = --(adsb|aprs|aprs-freq|aprs-silent-hours|rtl433|victron)([[:space:]=]|$$)
+RF_MOVED_FLAGS_RE = --(adsb|aprs|aprs-freq|aprs-silent-hours|rtl433|victron|vdl2)([[:space:]=]|$$)
 define warn_rf_flags_in_default
 f=$(DESTDIR)$(DEFAULTDIR)/sloth; \
 	 [ ! -f "$$f" ] || ! grep -v '^[[:space:]]*[#]' "$$f" | grep -Eq -e '$(RF_MOVED_FLAGS_RE)' || { \
@@ -1985,7 +1989,7 @@ install-service:
 	    echo "  sloth-rf.service was NOT installed: no $(DESTDIR)$(PREFIX)/bin/sloth-rf ('sudo make install' first)"
 	@echo "  sloth-rf.service, where installed, is not enabled. sloth-sensor.service"
 	@echo "  runs $(PREFIX)/bin/sloth-wifi, which REFUSES --adsb, --aprs, --aprs-freq, --aprs-silent-hours,"
-	@echo "  --rtl433 and --victron (exit 2): they are sloth-rf's. A host whose /etc/default/sloth has one"
+	@echo "  --rtl433, --victron and --vdl2 (exit 2): they are sloth-rf's. A host whose /etc/default/sloth has one"
 	@echo "  moves it before restarting the sensor: sloth-migrate-rf (dry run), then sloth-migrate-rf --apply"
 	@echo "  and the commands it prints: docs/wiki/deployment.md §11.4"
 	@echo "  (migration from a build-tree unit: docs/wiki/deployment.md)"
