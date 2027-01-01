@@ -104,14 +104,33 @@ void eap_track_observe(const uint8_t *bssid, const uint8_t *sta,
             /* Only a Success counts. A Failure means the client refused
              * — which is the supplicant behaving correctly, and turning
              * that into a finding would alert on the safe outcome. */
-            if (info.code == EAP_CODE_SUCCESS &&
-                (!ss->server_hello || !ss->certificate)) {
-                rogue_radius_ap_t *r = radius_get(bssid, now);
-                r->last_seen = now;
-                r->nocert_sessions++;
-                if (!ss->server_hello) r->nocert_no_hello++;
-                memcpy(r->last_nocert_sta, sta, 6);
-                r->last_nocert_ts = now;
+            if (info.code == EAP_CODE_SUCCESS) {
+                /* #273: tls_scan_handshake() above only ever sees one
+                 * EAP fragment at a time and refuses a continuation
+                 * fragment by design (its own comment), so a
+                 * Certificate split across fragments is invisible to
+                 * it even though it arrived. The session assembler
+                 * reassembles the whole flight and may have decoded a
+                 * leaf certificate this scan missed — and a
+                 * Certificate message is never sent except as part of
+                 * a flight that began with a ServerHello, so a
+                 * certificate confirmed this way implies the
+                 * ServerHello too. Folding that in here withdraws
+                 * PEAP_NO_SERVER_CERT for a session the more accurate
+                 * detector actually saw succeed. */
+                const sloth_eap_session_t *es =
+                    eap_session_find(&g_eap_sessions, sta, bssid);
+                int cert_confirmed  = ss->certificate || (es && es->have_cert);
+                int hello_confirmed = ss->server_hello || cert_confirmed;
+
+                if (!hello_confirmed || !cert_confirmed) {
+                    rogue_radius_ap_t *r = radius_get(bssid, now);
+                    r->last_seen = now;
+                    r->nocert_sessions++;
+                    if (!hello_confirmed) r->nocert_no_hello++;
+                    memcpy(r->last_nocert_sta, sta, 6);
+                    r->last_nocert_ts = now;
+                }
             }
             ss->in_use = 0;      /* resolved either way */
         }

@@ -31,7 +31,10 @@ CRIT on the same `EVIL_TWIN`/`KARMA_AP` corroboration). Both live in
 issue #273 ("Detection design" table, rows for `EAP_CERT_CN_MISMATCH`
 and `EAP_CERT_SELF_SIGNED`).
 
-**Last updated**: 2026-12-25 (#273 week 4, second rule:
+**Last updated**: 2027-01-01 (#273, daily triage: withdrawing
+`PEAP_NO_SERVER_CERT` for a session the reassembler later confirmed —
+see the "What is deliberately not here" note below, now corrected),
+2026-12-25 (#273 week 4, second rule:
 `rule_eap_cert_self_signed()` is now a real caller of `self_signed` —
 neither output of this module is wired to nothing any longer),
 2026-12-24 (#273 week 4: `rule_eap_cert_cn_mismatch()` is a real caller
@@ -113,7 +116,12 @@ distinction [[coverage-assessment]] draws for every rule.
   are the rule file's job (`rules_eap_cert.c`), not this module's —
   both built, #273 week 4. **Withdrawing `PEAP_NO_SERVER_CERT` for the
   same session once a cert *was* seen** (the issue's own cross-rule
-  note) is not built in either file.
+  note) is built, but not here either: it lives in `eap_track.c` itself
+  (`eap_track_observe()`'s EAP-Success handler), not in this comparison
+  module or `rules_eap_cert.c` — the #65 rule and its `nocert_sessions`
+  counter predate this module and read `eap_session_find()` directly,
+  since the fix is about correcting what `nocert_sessions` counts, not
+  about the `cn_mismatch`/`self_signed` verdict this module produces.
 - **`EAP_CERT_DEFAULT` is built, but not here.** The
   known-default-certificate-string match (`src/eap_cert_default.c`,
   two rows traced to FreeRADIUS's `raddb/certs/bootstrap` script,
