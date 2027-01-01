@@ -22,8 +22,8 @@
 #include "db.h"
 
 /* The receiver's and the decoders' records (#213): gnss_fix, gnss_sky,
- * gnss_sat, adsb_aircraft, aprs_packet, aprs_station, rtl433_device and
- * victron_device, their sensor_health blocks, and the list sloth-rf writes each tick.
+ * gnss_sat, adsb_aircraft, aprs_packet, aprs_station, rtl433_device,
+ * victron_device and (#301) vdl2_station, their sensor_health blocks, and the list sloth-rf writes each tick.
  * Moved here from src/jsonl.c so that a daemon with no capture links
  * them; `sloth` still calls every emitter below from
  * jsonl_emit_state_snapshots(), in the place it always did. */
@@ -555,6 +555,81 @@ void jsonl_emit_victron(const sloth_state_t *s) {
     }
 }
 
+/* ── VDL Mode 2 stations (--vdl2, #301 slice 2, 2026-12-31) ─────────
+ *
+ * vdl2_station: one record per (address, address type) row of
+ * src/vdl2.c's table, change-only on vdl2_station_sig() - the key,
+ * first_seen (an evicted row that comes back is a new row), the
+ * air/ground status, the level as its HELD 3 dB band (hysteresis:
+ * src/vdl2.h) and the frequency as its 25 kHz channel - plus the 300 s
+ * heartbeat while the row stays. No "gone" record: the table retires
+ * nothing by age, so a row leaves only by eviction, which
+ * `vdl2_evicted` in sensor_health counts.
+ *
+ * `msgs`, `payloads`, `last_seen`, `cr`, `frame_type`, `cmd`, the
+ * destination, `noise_dbfs`, `skew_ppm`, `fec_octets` and
+ * `burst_octets` are WRITTEN and not signed: each is the newest
+ * frame's and moves or alternates while a link is simply in use, and
+ * signing one would make this a per-frame stream (agents/AGENTS.md,
+ * change-only emission). `sig_dbfs` is written as heard; only its held
+ * band is signed.
+ *
+ * Every string value is one of sloth's own words (vdl2_*_name()) or six
+ * hex digits printed from a number: no byte of dumpvdl2's file is
+ * copied here. `addr` and `dst_addr` are lower-case, adsb_aircraft's
+ * `hex` spelling. No payload, registration, owner or site name
+ * (src/vdl2.h, "WHAT IS NOT STORED"). Figures without %f
+ * (gps_fmt_fixed; locale). */
+
+static void emit_vdl2_station(const vdl2_station_t *v, const char *src,
+                              time_t now) {
+    char buf[LINEBUF]; int off = 0;
+    char hex[8];
+    start_obj(buf, LINEBUF, &off, "vdl2_station", now);
+    kv_str(buf, LINEBUF, &off, "src", src);
+    snprintf(hex, sizeof(hex), "%06x", (unsigned)(v->addr & 0xffffffu));
+    kv_str(buf, LINEBUF, &off, "addr", hex);
+    kv_str(buf, LINEBUF, &off, "addr_type", vdl2_addr_type_name(v->type));
+    kv_int(buf, LINEBUF, &off, "first_seen", (long long)v->first_seen);
+    kv_int(buf, LINEBUF, &off, "last_seen", (long long)v->last_seen);
+    kv_int(buf, LINEBUF, &off, "msgs", (long long)v->msgs);
+    kv_int(buf, LINEBUF, &off, "payloads", (long long)v->payloads);
+    kv_str_opt(buf, &off, "status", vdl2_status_name(v->status));
+    kv_str_opt(buf, &off, "cr", vdl2_cr_name(v->cr));
+    kv_str_opt(buf, &off, "frame_type", vdl2_frame_name(v->frame_type));
+    kv_str_opt(buf, &off, "cmd", vdl2_cmd_name(v->cmd));
+    if (v->has_dst) {
+        snprintf(hex, sizeof(hex), "%06x", (unsigned)(v->dst_addr & 0xffffffu));
+        kv_str(buf, LINEBUF, &off, "dst_addr", hex);
+        kv_str_opt(buf, &off, "dst_type", vdl2_addr_type_name(v->dst_type));
+    }
+    if (v->has_freq)  kv_int(buf, LINEBUF, &off, "freq_hz", (long long)v->freq_hz);
+    if (v->has_sig)   kv_fixed(buf, &off, "sig_dbfs", v->sig_dbfs, 1);
+    if (v->has_noise) kv_fixed(buf, &off, "noise_dbfs", v->noise_dbfs, 1);
+    if (v->has_skew)  kv_fixed(buf, &off, "skew_ppm", v->skew_ppm, 2);
+    if (v->has_fec)   kv_int(buf, LINEBUF, &off, "fec_octets", (long long)v->fec_octets);
+    if (v->has_burst) kv_int(buf, LINEBUF, &off, "burst_octets", (long long)v->burst_octets);
+    end_obj(buf, LINEBUF, &off);
+    emit_line(buf);
+}
+
+void jsonl_emit_vdl2(const sloth_state_t *s) {
+    if (!any_sink() || !s || !s->vdl2.configured) return;
+    time_t now = sloth_wall();
+    for (int i = 0; s->vdl2_rows && i < s->vdl2_count; i++) {
+        const vdl2_station_t *v = &s->vdl2_rows[i];
+        /* Both halves of the key: an aircraft and a ground station may
+         * carry the same 24 bits (src/vdl2.h). Four bytes, inside the
+         * JSONL_DEDUP_KEYLEN jsonl_changed() keeps. */
+        uint8_t key[4] = { (uint8_t)(v->addr >> 16), (uint8_t)(v->addr >> 8),
+                           (uint8_t)v->addr, v->type };
+        if (!jsonl_changed(JD_VDL2_STATION, key, sizeof(key),
+                           vdl2_station_sig(v), now))
+            continue;
+        emit_vdl2_station(v, s->vdl2.src, now);
+    }
+}
+
 /* ── sensor_health blocks (src/jsonl_internal.h) ─────────── */
 
 void jsonl_sh_rf_sig(const sloth_state_t *s, jsonl_sh_rf_sig_t *o) {
@@ -746,8 +821,8 @@ void jsonl_sh_vdl2(char *buf, int *off, const sloth_state_t *s) {
      * before; appended after the victron block and before the tail.
      * rtl433's members under this source's names, and `vdl2_payloads`:
      * the lines whose frame carried a payload sloth stepped over and
-     * did not keep (src/vdl2.h, "WHAT IS NOT STORED"). No station
-     * record yet: slice 2. */
+     * did not keep (src/vdl2.h, "WHAT IS NOT STORED"). The stations
+     * themselves are vdl2_station records (jsonl_emit_vdl2()). */
     if (s->vdl2.configured) {
         const vdl2_health_t *d = &s->vdl2;
         kv_str(buf, LINEBUF, off, "vdl2_state", vdl2_state_name(d->state));
@@ -858,6 +933,7 @@ void jsonl_emit_state_rf(sloth_state_t *s) {
     jsonl_emit_aprs(s);
     jsonl_emit_rtl433(s);
     jsonl_emit_victron(s);
+    jsonl_emit_vdl2(s);
     sys_status_emit(s);
     cov_live_emit();
     q_emit(s);

@@ -158,6 +158,13 @@ void jsonl_emit_rtl433        (const sloth_state_t *s);
  * without --victron. */
 void jsonl_emit_victron       (const sloth_state_t *s);
 
+/* VDL Mode 2 (#301 slice 2, JSONL 2.30.0): one vdl2_station per
+ * (address, address type) row the --vdl2 file fed, change-only on
+ * vdl2_station_sig() plus the heartbeat; no "gone" record, because the
+ * table retires nothing by age. sloth-rf's alone: sloth-wifi does not
+ * link it (the Makefile's check_wifi_no_rf). A no-op without --vdl2. */
+void jsonl_emit_vdl2          (const sloth_state_t *s);
+
 /* Sensor self-report (#91 slice 3). Unlike every emitter above this is a
  * SINGLETON, not one line per table row: "healthy with no detections"
  * and "not observing" were indistinguishable precisely because an idle

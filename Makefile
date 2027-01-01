@@ -1018,7 +1018,7 @@ endef
 #   their rules and the receiver's rules  rule_adsb_* rule_gnss_*
 #                                         rules_adsb_* rules_gnss_*
 #   their records and health blocks       jsonl_emit_{gnss,adsb,aprs,
-#                                         rtl433,victron}, jsonl_sh_{adsb,
+#                                         rtl433,victron,vdl2}, jsonl_sh_{adsb,
 #                                         aprs,rtl433,victron,vdl2,rf}*,
 #                                         jsonl_emit_state_rf,
 #                                         jsonl_emit_sensor_health_rf
@@ -1028,7 +1028,7 @@ endef
 #                                         rf_trim_*, sys_status_rf_fill
 # It is a list of names, so it holds RF files out of the link and not
 # RF code in a shared file: src/db.c's writers for the gnss_*, adsb_*,
-# aprs_* and victron_* tables are in both daemons and are kept off in
+# aprs_*, victron_* and vdl2_stations tables are in both daemons and are kept off in
 # sloth-wifi at run time (db_set_rf_side(), tests/test_rf_db.c).
 # The GNSS reader, the position track and the GNSS view are not on it:
 # sloth-wifi keeps them (owner ruling 2026-11-15). rf_moved_* is this
@@ -1041,7 +1041,7 @@ WIFI_FORBID_DEF_PATTERNS = adsb_[a-z0-9_]+ aprs_[a-z0-9_]+ \
                     rtl433_[a-z0-9_]+ victron_[a-z0-9_]+ vdl2_[a-z0-9_]+ \
                     rule_adsb_[a-z0-9_]+ rule_gnss_[a-z0-9_]+ \
                     rules_adsb_[a-z0-9_]+ rules_gnss_[a-z0-9_]+ \
-                    jsonl_emit_(gnss|adsb|aprs|rtl433|victron) \
+                    jsonl_emit_(gnss|adsb|aprs|rtl433|victron|vdl2) \
                     jsonl_sh_(adsb|aprs|rtl433|victron|vdl2|rf)[a-z0-9_]* \
                     jsonl_emit_state_rf jsonl_emit_sensor_health_rf \
                     poll_st_[a-z0-9_]+_rf g_poll_rf g_alert_table_rf \

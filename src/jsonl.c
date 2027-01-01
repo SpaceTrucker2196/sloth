@@ -3144,7 +3144,8 @@ void jsonl_emit_state_snapshots(sloth_state_t *s) {
     jsonl_emit_eap_sessions      ();    /* #273 week 5, JSONL 2.27.0 */
     /* No gnss_fix / gnss_sky / gnss_sat, adsb_aircraft, aprs_station /
      * aprs_packet, rtl433_device or victron_device since JSONL 2.0.0
-     * (#216, ADR 0010): those records are sloth-rf's
+     * (#216, ADR 0010), and never a vdl2_station (#301): those records
+     * are sloth-rf's
      * (jsonl_emit_state_rf()). The receiver's health stays in this
      * daemon's sensor_health, below. */
     /* The host's status and the source inventory (src/sys_status.h):

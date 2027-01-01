@@ -365,6 +365,55 @@
     "  PRIMARY KEY (ssid, bssid)" \
     ");\n"
 
+/* vdl2_stations (#301 slice 2, schema v28, 2026-12-31): the VDL Mode 2
+ * transmitters sloth-rf's --vdl2 reader heard (src/vdl2.c's table), one
+ * row per (address, address type): the AVLC address is 27 bits on the
+ * air, three of type and 24 of address, so an aircraft and a ground
+ * station may carry the same 24. The inventory, one row per station
+ * and never one per frame; sloth-wifi writes none (src/db.c, the
+ * g_rf_side test).
+ *
+ * `addr` and `dst_addr` are six lower-case hex digits, the spelling
+ * adsb_aircraft.hex has, so an aircraft's row joins its ADS-B row on
+ * the text (dumpvdl2 writes them upper-case). Every other TEXT column
+ * is one of sloth's own words for an enumeration (src/vdl2.h:
+ * vdl2_addr_type_name() and its four siblings), never a string read
+ * from dumpvdl2's file; NULL where the frame said nothing. No payload,
+ * no registration, no owner, no receiving-site name: src/vdl2.h, "WHAT
+ * IS NOT STORED".
+ *
+ * first_seen is the earliest and last_seen the latest across runs;
+ * msgs and payloads are the counts of the newest run's row (the table
+ * is memory, so they restart with the daemon or when the row was
+ * evicted and came back: not a sum). cr, frame_type, cmd and the
+ * destination are the newest frame's; freq_hz, the levels, the skew,
+ * the FEC and burst figures are the newest frame's that carried one.
+ * Shared by the unconditional schema and the v27 -> v28 step. */
+#define VDL2_STATIONS_DDL \
+    "CREATE TABLE IF NOT EXISTS vdl2_stations (" \
+    "  addr         TEXT NOT NULL," \
+    "  addr_type    TEXT NOT NULL," \
+    "  first_seen   INTEGER NOT NULL," \
+    "  last_seen    INTEGER NOT NULL," \
+    "  msgs         INTEGER NOT NULL DEFAULT 0," \
+    "  payloads     INTEGER NOT NULL DEFAULT 0," \
+    "  status       TEXT," \
+    "  cr           TEXT," \
+    "  frame_type   TEXT," \
+    "  cmd          TEXT," \
+    "  dst_addr     TEXT," \
+    "  dst_type     TEXT," \
+    "  freq_hz      INTEGER," \
+    "  sig_dbfs     REAL," \
+    "  noise_dbfs   REAL," \
+    "  skew_ppm     REAL," \
+    "  fec_octets   INTEGER," \
+    "  burst_octets INTEGER," \
+    "  PRIMARY KEY (addr, addr_type)" \
+    ");\n" \
+    "CREATE INDEX IF NOT EXISTS idx_vdl2_stations_last_seen" \
+    "  ON vdl2_stations(last_seen);\n"
+
 static const char SCHEMA_SQL[] =
     /* ── meta ────────────────────────────────────────────── */
     "CREATE TABLE IF NOT EXISTS meta ("
@@ -1447,7 +1496,8 @@ static const char SCHEMA_SQL[] =
     QUESTION_STATUS_DDL
     PROBE_HISTORY_DDL
     DRONES_DDL
-    EAP_BASELINE_DDL;
+    EAP_BASELINE_DDL
+    VDL2_STATIONS_DDL;
 
 /* Applied before the version check — see db.h. */
 static const char META_SQL[] =
@@ -1721,6 +1771,11 @@ static const char MIGRATE_V25_SQL[] = DRONES_DDL;
  * to read or write these yet outside tests. */
 static const char MIGRATE_V26_SQL[] = EAP_BASELINE_DDL;
 
+/* v27 -> v28 (#301 slice 2, 2026-12-31): vdl2_stations and its index,
+ * created (the same DDL the unconditional schema carries). No existing
+ * table or value changes. */
+static const char MIGRATE_V27_SQL[] = VDL2_STATIONS_DDL;
+
 const char *db_schema_sql(void)        { return SCHEMA_SQL; }
 const char *db_schema_meta_sql(void)   { return META_SQL; }
 int db_schema_version(void)            { return DB_SCHEMA_VERSION; }
@@ -1750,6 +1805,7 @@ const char *db_schema_migrate_v23_sql(void) { return MIGRATE_V23_SQL; }
 const char *db_schema_migrate_v24_sql(void) { return MIGRATE_V24_SQL; }
 const char *db_schema_migrate_v25_sql(void) { return MIGRATE_V25_SQL; }
 const char *db_schema_migrate_v26_sql(void) { return MIGRATE_V26_SQL; }
+const char *db_schema_migrate_v27_sql(void) { return MIGRATE_V27_SQL; }
 
 /* --print-schema (#185 item 4). The statements a new file gets, in the
  * order db_open() applies them, then the version row check_version()

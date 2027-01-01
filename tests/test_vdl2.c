@@ -966,7 +966,7 @@ static void test_reject_counters(void) {
  * Absence assertions, each seen red under a named mutation and
  * restored: the message count out of the signature with st->msgs mixed
  * into vdl2_station_sig(); the level band with the raw sig_dbfs
- * (times 1000) signed in place of its band; the per-frame facts out of
+ * (times 1000) signed in place of the held band; the per-frame facts out of
  * it with st->cmd mixed in. */
 static void test_signature_bands(void) {
     vdl2_station_t st;
@@ -975,7 +975,7 @@ static void test_signature_bands(void) {
     st.type = VDL2_ADDR_AIRCRAFT;
     st.first_seen = 1000;
     st.status = VDL2_STATUS_AIRBORNE;
-    st.has_sig = 1;  st.sig_dbfs = -18.5;
+    st.has_sig = 1;  st.sig_dbfs = -18.5; st.sig_band = -7;
     st.has_freq = 1; st.freq_hz = 136975000;
     const uint64_t base = vdl2_station_sig(&st);
     ASSERT_EQ(vdl2_station_sig(&st), base);
@@ -1002,9 +1002,10 @@ static void test_signature_bands(void) {
     ASSERT_EQ(vdl2_sig_band(-21.1), -8);
     ASSERT_EQ(vdl2_sig_band(0.0), 0);
     ASSERT_EQ(vdl2_sig_band(2.9), 0);
-    t = st; t.sig_dbfs = -20.9;
-    ASSERT_EQ(vdl2_station_sig(&t), base);
+    /* Signed is the band the row HOLDS, not the level's own. */
     t = st; t.sig_dbfs = -21.1;
+    ASSERT_EQ(vdl2_station_sig(&t), base);
+    t = st; t.sig_band = -8;
     ASSERT_NE(vdl2_station_sig(&t), base);
     /* The frequency is its 25 kHz channel. */
     ASSERT_EQ(vdl2_freq_band(136975000), 5479);
@@ -1025,11 +1026,54 @@ static void test_signature_bands(void) {
     t = st; t.type = VDL2_ADDR_GROUND;
     ASSERT_NE(vdl2_station_sig(&t), base);
     /* Absent is not band 0. */
-    t = st; t.sig_dbfs = 0.0;
+    t = st; t.sig_band = 0;
     const uint64_t zero = vdl2_station_sig(&t);
     t.has_sig = 0;
     ASSERT_NE(vdl2_station_sig(&t), zero);
     ASSERT_EQ(vdl2_station_sig(NULL), vdl2_station_sig(NULL));
+}
+
+/* The held band (#301 slice 2). Band -7 is [-21, -18); held, it is kept
+ * over [-22.5, -16.5). A level that hovers on an edge moves nothing; one
+ * that leaves the widened band takes the band it is in, and then the
+ * same margin holds it there. */
+static void test_level_band_is_held(void) {
+    ASSERT_EQ(vdl2_sig_hold(0, 99, -18.5), -7);      /* no level before */
+    ASSERT_EQ(vdl2_sig_hold(1, -7, -21.1), -7);
+    ASSERT_EQ(vdl2_sig_hold(1, -7, -22.5), -7);
+    ASSERT_EQ(vdl2_sig_hold(1, -7, -22.6), -8);
+    ASSERT_EQ(vdl2_sig_hold(1, -7, -16.6), -7);
+    ASSERT_EQ(vdl2_sig_hold(1, -7, -16.5), -6);
+    ASSERT_EQ(vdl2_sig_hold(1, -8, -20.9), -8);      /* and not back */
+    ASSERT_EQ(vdl2_sig_hold(1, -7, -40.0), -14);     /* the level's own */
+
+    /* Through the table: forty frames either side of -21.0 are one
+     * signature, and a level 4 dB off is another. */
+    vdl2_reset();
+    vdl2_set_source("file:/x");
+    TEST_STATE(s);
+    memset(&s, 0, sizeof(s));
+    ASSERT_EQ(feed(VDL2("\"sig_level\":-20.900000"), 1000), 1);
+    vdl2_health_poll(&s, 1000);
+    const vdl2_station_t *a = row(&s, 0xD00001, VDL2_ADDR_AIRCRAFT);
+    ASSERT(a != NULL);
+    if (!a) { vdl2_reset(); return; }
+    const uint64_t sig = vdl2_station_sig(a);
+    int moved = 0;
+    for (int i = 0; i < 40; i++) {
+        feed(i & 1 ? VDL2("\"sig_level\":-20.900000")
+                   : VDL2("\"sig_level\":-21.100000"), 1001 + i);
+        vdl2_health_poll(&s, 1001 + i);
+        a = row(&s, 0xD00001, VDL2_ADDR_AIRCRAFT);
+        if (!a || vdl2_station_sig(a) != sig) moved++;
+    }
+    ASSERT_EQ(moved, 0);
+    feed(VDL2("\"sig_level\":-24.900000"), 1100);
+    vdl2_health_poll(&s, 1100);
+    a = row(&s, 0xD00001, VDL2_ADDR_AIRCRAFT);
+    ASSERT(a != NULL);
+    if (a) ASSERT_NE(vdl2_station_sig(a), sig);
+    vdl2_reset();
 }
 
 /* ── The reader against a real file ────────────────────────────── */
@@ -1415,8 +1459,88 @@ static void test_sensor_health_vdl2_block(void) {
     vdl2_reset();
 }
 
+/* vdl2_station is change-only (#301 slice 2): a station heard ten
+ * times is one record, a landing is one more, the same 24 bits of
+ * another type is its own, and the heartbeat repeats a row that stays.
+ * An absent field is omitted. No code path writes a "gone" record or a
+ * byte of the frame's text, so those two claims are on the absence of
+ * the strings in the output; no mutation of a guard isolates them. */
+static void test_station_record_change_only(void) {
+    g_wall = 1798675200; g_mono = 5000000;
+    sloth_clock_test_set(t_mono, t_wall);
+    vdl2_reset();
+    vdl2_set_source("file:/x");
+    TEST_STATE(s);
+    memset(&s, 0, sizeof(s));
+    jl_open();
+    for (int i = 0; i < 10; i++) {
+        feed(L_ACARS, g_wall);
+        vdl2_health_poll(&s, g_wall);
+        jsonl_emit_vdl2(&s);
+        g_wall++; g_mono += 1000;
+    }
+    char *b = read_all(g_jl);
+    ASSERT(b != NULL);
+    if (b) {
+        ASSERT_EQ(count_of(b, "\"type\":\"vdl2_station\""), 1);
+        ASSERT(strstr(b, "\"src\":\"file:/x\",\"addr\":\"d00001\","
+                         "\"addr_type\":\"aircraft\",\"first_seen\":1798675200,"
+                         "\"last_seen\":1798675200,\"msgs\":1,\"payloads\":1,"
+                         "\"status\":\"airborne\",\"cr\":\"command\","
+                         "\"frame_type\":\"I\",\"dst_addr\":\"d0a001\","
+                         "\"dst_type\":\"ground_station\",\"freq_hz\":136975000,"
+                         "\"sig_dbfs\":-18.5,\"noise_dbfs\":-43.") != NULL);
+        ASSERT(strstr(b, "\"skew_ppm\":-1.25,\"fec_octets\":1,"
+                         "\"burst_octets\":92}") != NULL);
+        ASSERT(strstr(b, "\"cmd\"") == NULL);       /* an I frame has none */
+    }
+
+    /* The other end of the link, bare; then the aircraft lands. */
+    feed(AVLC("\"src\":{\"addr\":\"D00001\",\"type\":\"Ground station\"}"), g_wall);
+    feed(AVLC("\"src\":{\"addr\":\"D00001\",\"type\":\"Aircraft\","
+              "\"status\":\"On ground\"}"), g_wall);
+    vdl2_health_poll(&s, g_wall);
+    jsonl_emit_vdl2(&s);
+    jsonl_emit_vdl2(&s);
+    b = read_all(g_jl);
+    ASSERT(b != NULL);
+    if (b) {
+        ASSERT_EQ(count_of(b, "\"type\":\"vdl2_station\""), 3);
+        ASSERT_EQ(count_of(b, "\"addr_type\":\"ground_station\""), 1);
+        ASSERT_EQ(count_of(b, "\"status\":\"on_ground\""), 1);
+        /* Absent is omitted, never 0 or "". */
+        ASSERT(strstr(b, "\"msgs\":1,\"payloads\":0}") != NULL);
+    }
+    /* Quiet: only the heartbeat, each row once. */
+    g_wall += 299; g_mono += 299000;
+    jsonl_emit_vdl2(&s);
+    b = read_all(g_jl);
+    if (b) ASSERT_EQ(count_of(b, "\"type\":\"vdl2_station\""), 3);
+    g_wall += 2; g_mono += 2000;
+    jsonl_emit_vdl2(&s);
+    b = read_all(g_jl);
+    if (b) {
+        ASSERT_EQ(count_of(b, "\"type\":\"vdl2_station\""), 5);
+        ASSERT(strstr(b, "gone") == NULL);
+        ASSERT(strstr(b, "TEST-STN") == NULL);
+        ASSERT(strstr(b, "XX-TST") == NULL);
+        ASSERT(strstr(b, "XX0000") == NULL);
+        ASSERT(strstr(b, "INVENTED") == NULL);
+    }
+    /* Nothing without --vdl2. */
+    s.vdl2.configured = 0;
+    g_wall += 400; g_mono += 400000;
+    jsonl_emit_vdl2(&s);
+    b = read_all(g_jl);
+    if (b) ASSERT_EQ(count_of(b, "\"type\":\"vdl2_station\""), 5);
+    jsonl_close();
+    unlink(g_jl);
+    sloth_clock_test_set(NULL, NULL);
+    vdl2_reset();
+}
+
 void run_vdl2_tests(void) {
-    TEST_SUITE("vdl2 — dumpvdl2's JSON file (#301 slice 1, 2026-12-31)");
+    TEST_SUITE("vdl2 — dumpvdl2's JSON file (#301, 2026-12-31)");
     RUN_TEST(test_acars_line);
     RUN_TEST(test_s_and_u_frames);
     RUN_TEST(test_blank_lines_skipped);
@@ -1433,9 +1557,11 @@ void run_vdl2_tests(void) {
     RUN_TEST(test_states);
     RUN_TEST(test_reject_counters);
     RUN_TEST(test_signature_bands);
+    RUN_TEST(test_level_band_is_held);
     RUN_TEST(test_reader_tails_a_file);
     RUN_TEST(test_reader_new_file_and_cap);
     RUN_TEST(test_reader_refuses_bad_spec);
     RUN_TEST(test_sensor_registry_vdl2);
     RUN_TEST(test_sensor_health_vdl2_block);
+    RUN_TEST(test_station_record_change_only);
 }

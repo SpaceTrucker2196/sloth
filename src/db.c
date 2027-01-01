@@ -173,6 +173,9 @@ static const char *const TIER_ENTITY[] = {
     "aprs_stations",
     /* Victron (schema v15): every device address sloth-va wrote. */
     "victron_devices",
+    /* VDL Mode 2 (#301 slice 2, schema v28): every (address, type)
+     * --vdl2 heard, one row each, as the other decoders' inventories. */
+    "vdl2_stations",
 };
 
 /* 12x — the findings. These are why the operator kept the file. */
@@ -234,6 +237,7 @@ enum {
     ST_QSTATUS,
     ST_PROBE_HIST,
     ST_DRONE, ST_DRONE_TRACK,
+    ST_VDL2_STN,
     ST_COUNT
 };
 
@@ -274,6 +278,17 @@ static struct {
     uint64_t readings, sessions, facts;
     time_t   dev_ts, read_ts;
 } g_victron_mem[VICTRON_MAX_DEVICES];
+
+/* VDL Mode 2 (#301 slice 2, schema v28): write_vdl2()'s memory of
+ * its last write, by the station table's slot, cleared by db_open(). */
+#define DB_VDL2_MIN_S 60
+static struct {
+    uint32_t addr;
+    uint8_t  type, used;
+    uint32_t msgs;
+    uint64_t sig;
+    time_t   ts;
+} g_vdl2_mem[VDL2_MAX_STATIONS];
 
 /* The RF side (src/db.h): NULL in a daemon that owns none of the
  * receiver's and the decoders' tables. Apart from the handle, and not
@@ -830,6 +845,34 @@ static const char *const SQL[ST_COUNT] = {
     "  op_lon=CASE WHEN excluded.op_seen IS NULL THEN drones.op_lon ELSE excluded.op_lon END,"
     "  op_alt_m=CASE WHEN excluded.op_seen IS NULL THEN drones.op_alt_m ELSE excluded.op_alt_m END,"
     "  op_seen=coalesce(excluded.op_seen,drones.op_seen)",
+/* v28 (#301 slice 2). The inventory keeps the earliest first_seen and
+ * the latest last_seen; msgs and payloads are the newest the table
+ * held (sloth's since the row was made, not a sum); a value the newest
+ * frames did not carry keeps what the row had. */
+[ST_VDL2_STN] =
+    "INSERT INTO vdl2_stations (addr,addr_type,first_seen,last_seen,msgs,payloads,"
+    "status,cr,frame_type,cmd,dst_addr,dst_type,freq_hz,sig_dbfs,noise_dbfs,"
+    "skew_ppm,fec_octets,burst_octets) VALUES"
+    " (?1,?2,?3,?4,?5,?6,NULLIF(?7,''),NULLIF(?8,''),NULLIF(?9,''),NULLIF(?10,''),"
+    "NULLIF(?11,''),NULLIF(?12,''),?13,?14,?15,?16,?17,?18)"
+    " ON CONFLICT(addr,addr_type) DO UPDATE SET"
+    "  first_seen=MIN(vdl2_stations.first_seen, excluded.first_seen),"
+    "  last_seen=MAX(vdl2_stations.last_seen, excluded.last_seen),"
+    "  msgs=excluded.msgs, payloads=excluded.payloads,"
+    "  status=COALESCE(excluded.status, vdl2_stations.status),"
+    "  cr=COALESCE(excluded.cr, vdl2_stations.cr),"
+    "  frame_type=COALESCE(excluded.frame_type, vdl2_stations.frame_type),"
+    "  cmd=CASE WHEN excluded.frame_type IS NULL THEN vdl2_stations.cmd"
+    "    ELSE excluded.cmd END,"
+    "  dst_addr=COALESCE(excluded.dst_addr, vdl2_stations.dst_addr),"
+    "  dst_type=CASE WHEN excluded.dst_addr IS NULL THEN vdl2_stations.dst_type"
+    "    ELSE excluded.dst_type END,"
+    "  freq_hz=COALESCE(excluded.freq_hz, vdl2_stations.freq_hz),"
+    "  sig_dbfs=COALESCE(excluded.sig_dbfs, vdl2_stations.sig_dbfs),"
+    "  noise_dbfs=COALESCE(excluded.noise_dbfs, vdl2_stations.noise_dbfs),"
+    "  skew_ppm=COALESCE(excluded.skew_ppm, vdl2_stations.skew_ppm),"
+    "  fec_octets=COALESCE(excluded.fec_octets, vdl2_stations.fec_octets),"
+    "  burst_octets=COALESCE(excluded.burst_octets, vdl2_stations.burst_octets)",
 /* v26: one point of a drone's path per transmitter and second. INSERT
  * OR IGNORE: the key is (mac, last_seen), and a second tick that sees
  * the same Location writes the same fact. */
@@ -1488,6 +1531,8 @@ static const db_step_t g_steps[] = {
       "drones and drone_track created (#265)" },
     { 26, db_schema_migrate_v26_sql, TABLES_NONE,
       "eap_baseline and its three child tables created (#273 week 2)" },
+    { 27, db_schema_migrate_v27_sql, TABLES_NONE,
+      "vdl2_stations created (#301)" },
 };
 #define DB_STEP_N ((int)(sizeof(g_steps) / sizeof(g_steps[0])))
 /* The oldest version db_open() upgrades from. */
@@ -1660,6 +1705,7 @@ int db_open(const char *path) {
     memset(g_adsb_mem, 0, sizeof(g_adsb_mem));
     g_aprs_seq = 0;
     memset(g_victron_mem, 0, sizeof(g_victron_mem));
+    memset(g_vdl2_mem, 0, sizeof(g_vdl2_mem));
     /* The #error above checks the headers; this checks the library the
      * dynamic linker actually loaded, which can be older on a host the
      * binary was copied to (#142). Before anything touches the path:
@@ -2878,6 +2924,67 @@ static void write_victron(const sloth_state_t *s, time_t now) {
             g_victron_mem[slot].read_ts = now;
             g_victron_mem[slot].readings = d->readings;
         }
+    }
+}
+
+/* VDL Mode 2 (#301 slice 2, schema v28): one vdl2_stations upsert per
+ * station when its change signature moved (vdl2_station_sig(): the
+ * key, first_seen, the air/ground status, the held level band, the
+ * channel - the vdl2_station record's rule, on this writer's own
+ * memory), or when it took a frame since the last write and
+ * DB_VDL2_MIN_S has passed. So last_seen, msgs and the newest frame's
+ * fields are at most DB_VDL2_MIN_S behind a station that is being
+ * heard, and a busy link costs a row write a minute, never one a
+ * frame. One row per station: an upsert, no history. Bounded by
+ * construction: VDL2_MAX_STATIONS rows a minute plus the changes.
+ * The memory is by table slot: a row keeps its slot for its lifetime
+ * (stab_snapshot(), src/stab.h), and a slot whose key is another row's
+ * is a station that displaced one, so an eviction costs the newcomer's
+ * write and no other row's. */
+static void write_vdl2(const sloth_state_t *s, time_t now) {
+    if (!g_rf_side || !g_rf_side->vdl2_station_sig ||
+        !s->vdl2.configured || !s->vdl2_rows) return;
+    for (int i = 0; i < s->vdl2_count && i < VDL2_MAX_STATIONS; i++) {
+        const vdl2_station_t *v = &s->vdl2_rows[i];
+        uint64_t sig = g_rf_side->vdl2_station_sig(v);
+        if (g_vdl2_mem[i].used && g_vdl2_mem[i].addr == v->addr &&
+            g_vdl2_mem[i].type == v->type) {
+            int moved = v->msgs != g_vdl2_mem[i].msgs;
+            int due = now - g_vdl2_mem[i].ts >= DB_VDL2_MIN_S ||
+                      now < g_vdl2_mem[i].ts;
+            if (sig == g_vdl2_mem[i].sig && !(moved && due)) continue;
+        }
+        char addr[8], dst[8] = "";
+        snprintf(addr, sizeof(addr), "%06x", (unsigned)(v->addr & 0xffffffu));
+        if (v->has_dst)
+            snprintf(dst, sizeof(dst), "%06x", (unsigned)(v->dst_addr & 0xffffffu));
+        sqlite3_stmt *st = g_st[ST_VDL2_STN];
+        bind_txt(st, 1, addr);
+        bind_txt(st, 2, g_rf_side->vdl2_addr_type_name(v->type));
+        sqlite3_bind_int64(st, 3, (sqlite3_int64)(v->first_seen ? v->first_seen : now));
+        sqlite3_bind_int64(st, 4, (sqlite3_int64)(v->last_seen ? v->last_seen : now));
+        sqlite3_bind_int64(st, 5, (sqlite3_int64)v->msgs);
+        sqlite3_bind_int64(st, 6, (sqlite3_int64)v->payloads);
+        bind_txt(st, 7, g_rf_side->vdl2_status_name(v->status));
+        bind_txt(st, 8, g_rf_side->vdl2_cr_name(v->cr));
+        bind_txt(st, 9, g_rf_side->vdl2_frame_name(v->frame_type));
+        bind_txt(st, 10, g_rf_side->vdl2_cmd_name(v->cmd));
+        bind_txt(st, 11, dst);
+        bind_txt(st, 12, v->has_dst ? g_rf_side->vdl2_addr_type_name(v->dst_type) : "");
+        if (v->has_freq) sqlite3_bind_int64(st, 13, (sqlite3_int64)v->freq_hz);
+        bind_opt_real(st, 14, v->has_sig, v->sig_dbfs);
+        bind_opt_real(st, 15, v->has_noise, v->noise_dbfs);
+        bind_opt_real(st, 16, v->has_skew, v->skew_ppm);
+        if (v->has_fec)   sqlite3_bind_int64(st, 17, (sqlite3_int64)v->fec_octets);
+        if (v->has_burst) sqlite3_bind_int64(st, 18, (sqlite3_int64)v->burst_octets);
+        step_reset(ST_VDL2_STN);
+
+        g_vdl2_mem[i].used = 1;
+        g_vdl2_mem[i].addr = v->addr;
+        g_vdl2_mem[i].type = v->type;
+        g_vdl2_mem[i].msgs = v->msgs;
+        g_vdl2_mem[i].sig = sig;
+        g_vdl2_mem[i].ts = now;
     }
 }
 
@@ -4496,6 +4603,7 @@ void db_tick(const sloth_state_t *s, time_t now) {
         write_adsb       (s, now);
         write_aprs       (s);
         write_victron    (s, now);
+        write_vdl2       (s, now);
     }
 
     if (g_disabled) {

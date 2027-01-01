@@ -26,7 +26,7 @@ naming every place the tree and #211 disagree.
 `packaging/bin/sloth-migrate-sensor`, `tests/test_unit_file.c`,
 `tests/deploy/`, issues #211 to #217.
 
-**Last updated**: 2026-12-31 (#301 slice 1, §12: a note that `--vdl2` joined sloth-rf's side after the cutover; the table below is the cutover's and is unchanged), 2026-11-15 (#216, S5 landed, the cutover: §12, what left sloth-wifi, what stayed, the seams it cut and what of §§2 to 7 and 10 it made stale), 2026-11-15 (#214, S3 landed: §11, what it did about each row of §6.2, and what it left), 2026-11-15 ([[victron]]: sloth-rf's fifth `source_status` row, `victron`), 2026-11-15 (#213 review: §10's member count measured at 49, and what the `nm` gate missed and now holds); 2026-11-15 (#213, S2 landed: §10, the seams it cut, and what of §§2 to 4 it made stale); 2026-11-15 (S0, and the notes on S1)
+**Last updated**: 2026-12-31 (#301 slice 2, §12: the `vdl2_station` record and the `vdl2_stations` table), 2026-12-31 (#301 slice 1, §12: a note that `--vdl2` joined sloth-rf's side after the cutover; the table below is the cutover's and is unchanged), 2026-11-15 (#216, S5 landed, the cutover: §12, what left sloth-wifi, what stayed, the seams it cut and what of §§2 to 7 and 10 it made stale), 2026-11-15 (#214, S3 landed: §11, what it did about each row of §6.2, and what it left), 2026-11-15 ([[victron]]: sloth-rf's fifth `source_status` row, `victron`), 2026-11-15 (#213 review: §10's member count measured at 49, and what the `nm` gate missed and now holds); 2026-11-15 (#213, S2 landed: §10, the seams it cut, and what of §§2 to 4 it made stale); 2026-11-15 (S0, and the notes on S1)
 
 This page is a measurement, not a plan. It is slice S0's deliverable
 (#211) and it exists so that S1 to S6 cut along lines someone has
@@ -749,9 +749,11 @@ it is listed here so the split's inventory stays whole. Flag `--vdl2`
 (refused by `sloth-wifi` through the same `rf_moved_flags[]`); thread
 `vdl2_reader_run()`; `vdl2_health_poll()` in `health_rf` and
 `SENSOR_VDL2` in `sensors_rf`; `sensor_health`'s `vdl2_*` block and the
-`vdl2` `source_status` row (`src/sys_status_rf.c`, slot 9); no record,
-rule or table. `check_wifi_no_rf` holds it out of `sloth-wifi` by
-`vdl2_[a-z0-9_]+` and `jsonl_sh_vdl2` (`WIFI_FORBID_DEF_PATTERNS`).
+`vdl2` `source_status` row (`src/sys_status_rf.c`, slot 9); since slice
+2 the `vdl2_station` record (`jsonl_emit_vdl2()`) and the
+`vdl2_stations` table (`write_vdl2()`, behind `db_set_rf_side()`); no
+rule. `check_wifi_no_rf` holds it out of `sloth-wifi` by
+`vdl2_[a-z0-9_]+`, `jsonl_emit_vdl2` and `jsonl_sh_vdl2` (`WIFI_FORBID_DEF_PATTERNS`).
 
 | | Left `sloth-wifi` (now `sloth-rf`'s alone) | Stayed in `sloth-wifi` |
 |---|---|---|

@@ -266,10 +266,19 @@ const char *vdl2_state_name(int state);
 /* ── Change-only (agents/AGENTS.md: a continuous value enters a
  * signature as its band, never itself) ─────────────────────────────
  *
- * A station row's change signature, for the record slice 2 writes: the
- * key, first_seen (an evicted row that comes back is a new row), the
+ * A station row's change signature, for the vdl2_station record
+ * (src/jsonl_rf.c) and the vdl2_stations row (src/db.c): the key,
+ * first_seen (an evicted row that comes back is a new row), the
  * air/ground status, and
- *   - the signal level in VDL2_SIG_STEP_DB steps, rtl433's figure;
+ *   - the signal level in VDL2_SIG_STEP_DB steps, rtl433's figure, as
+ *     the row's HELD band (st->sig_band, vdl2_sig_hold()): the band
+ *     moves only when the level is VDL2_SIG_HYST_DB past the edge of
+ *     the band the row holds. Without that a transmitter whose level
+ *     sits on an edge (-21.0 dBFS, heard at -20.9 and -21.1 by turns)
+ *     changes signature on every frame and the change feed is a
+ *     per-frame stream (#301 slice 1 review). With it, a level that
+ *     stays inside any span of 2 x VDL2_SIG_HYST_DB = 3 dB moves the
+ *     band at most once, wherever the span lies;
  *   - the frequency as its 25 kHz channel (the VHF aeronautical
  *     channel raster; a station that changes channel changed).
  *
@@ -279,6 +288,7 @@ const char *vdl2_state_name(int state);
  * burst figures (they move with each burst and say nothing about the
  * station). */
 #define VDL2_SIG_STEP_DB   3
+#define VDL2_SIG_HYST_DB   1.5     /* half a step past the held band's edge */
 #define VDL2_CHANNEL_HZ    25000u
 
 uint64_t vdl2_station_sig(const vdl2_station_t *st);
@@ -287,5 +297,12 @@ uint64_t vdl2_station_sig(const vdl2_station_t *st);
  * definition. */
 int vdl2_sig_band(double sig_dbfs);
 int vdl2_freq_band(uint32_t freq_hz);
+
+/* The band a row holds after a frame at `sig_dbfs`: `held` while the
+ * level is inside the held band widened by VDL2_SIG_HYST_DB at each
+ * end, the level's own band (vdl2_sig_band()) once it is outside, and
+ * always the level's own band when the row had no level (`had` 0).
+ * Pure; vdl2_feed_msg() applies it. */
+int vdl2_sig_hold(int had, int held, double sig_dbfs);
 
 #endif /* SLOTH_VDL2_H */
