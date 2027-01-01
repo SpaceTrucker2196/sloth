@@ -12,7 +12,7 @@
 #include "sloth_clock.h"
 #include "worker_thread.h"
 
-/* Contract in capture/vdl2_reader.h. */
+/* Contract in vdl2_reader.h. */
 
 #define VDL2_SLICE_MS 200      /* stop is noticed within this */
 

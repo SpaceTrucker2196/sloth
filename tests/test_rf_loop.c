@@ -276,10 +276,9 @@ static void test_rf_stream_is_only_its_own(void) {
      * name either. (Seen red with the `name` guards taken out of
      * src/sys_status.c's emit path: four nameless rows a batch.) */
     ASSERT(strstr(b, "\"name\":\"\"") == NULL);
-    /* sys_status counts the rows the daemon has (six, --vdl2 (#301)
-     * among them) against how many this scenario configured (five:
-     * this helper does not feed a --vdl2 file). */
-    ASSERT(strstr(b, "\"sources\":6,\"sources_configured\":5,") != NULL);
+    /* sys_status counts the rows the daemon has, all six configured
+     * in this scenario. */
+    ASSERT(strstr(b, "\"sources\":6,\"sources_configured\":6,") != NULL);
     /* sloth-wifi's rows are the capture's four and the receiver's
      * (#216): nine until the cutover, when it named the decoders'. */
     ASSERT(strstr(a, "\"sources\":5,") != NULL);
@@ -368,8 +367,8 @@ static void test_wifi_stream_keeps_gnss_health_and_no_gnss_record(void) {
     ASSERT_EQ(count_type(b, "gnss_sat"), 3);
 
     /* Gone: every decoder's source row, sensor row and health member. */
-    static const char *const rf_rows[] = { "adsb", "aprs", "rtl433", "victron" };
-    for (int i = 0; i < 4; i++) {
+    static const char *const rf_rows[] = { "adsb", "aprs", "rtl433", "victron", "vdl2" };
+    for (int i = 0; i < 5; i++) {
         char want[48];
         snprintf(want, sizeof(want), "\"name\":\"%s\",", rf_rows[i]);
         if (strstr(a, want)) fprintf(stderr, "    sloth-wifi wrote a %s source row\n", rf_rows[i]);
@@ -380,14 +379,20 @@ static void test_wifi_stream_keeps_gnss_health_and_no_gnss_record(void) {
     ASSERT(strstr(a, "\"name\":\"APRS decoder\"") == NULL);
     ASSERT(strstr(a, "\"name\":\"rtl_433 decoder\"") == NULL);
     ASSERT(strstr(a, "\"name\":\"Victron (sloth-va)\"") == NULL);
+    ASSERT(strstr(a, "\"name\":\"VDL2 decoder\"") == NULL);
     ASSERT(strstr(b, "\"name\":\"ADS-B decoder\"") != NULL);
     ASSERT(strstr(b, "\"name\":\"Victron (sloth-va)\"") != NULL);
+    ASSERT(strstr(b, "\"name\":\"VDL2 decoder\"") != NULL);
     ASSERT(strstr(a, "\"adsb_") == NULL);
     ASSERT(strstr(a, "\"aprs_") == NULL);
     ASSERT(strstr(a, "\"rtl433_") == NULL);
     ASSERT(strstr(a, "\"victron_") == NULL);
+    ASSERT(strstr(a, "\"vdl2_") == NULL);
     ASSERT(strstr(b, "\"adsb_state\":") != NULL);
     ASSERT(strstr(b, "\"victron_state\":") != NULL);     /* the control */
+    ASSERT(strstr(b, "\"vdl2_state\":\"live\"") != NULL);
+    ASSERT(strstr(b, "\"vdl2_msgs\":1,") != NULL);
+    ASSERT(strstr(b, "\"vdl2_stations\":1,") != NULL);
     /* Both say 2.x, and which they are. */
     char ver[64];
     snprintf(ver, sizeof(ver), "\"jsonl_version\":\"%s\"", SLOTH_JSONL_VERSION);

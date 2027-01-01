@@ -34,18 +34,26 @@
 #   --rtl433 PATH         the JSON event log a local rtl_433 writes
 #                         (rtl_433 -F json:FILE; wiki: rtl433), e.g.
 #                         --rtl433 /var/lib/rtl_433/events.jsonl
+#   --vdl2 PATH           the JSON file a local dumpvdl2 writes, one
+#                         decoded VDL Mode 2 frame per line
+#                         (dumpvdl2 --output
+#                         decoded:json:file:path=FILE; wiki: vdl2), e.g.
+#                         --vdl2 /var/lib/dumpvdl2/vdl2.json
+#                         Give dumpvdl2 no rotate= option: a rotated
+#                         file has another name each hour or day, and
+#                         this reads the one name it is given.
 #   --no-sdr-trim         start every decoder input whatever USB lists.
 #                         By default sloth-rf looks at /sys/bus/usb once
 #                         at startup and, with no SDR there, does not
 #                         start a file --adsb, --aprs (with --aprs-freq
-#                         and --aprs-silent-hours) or --rtl433: one
+#                         and --aprs-silent-hours), --rtl433 or --vdl2: one
 #                         journal line names each, and slothweb shows it
 #                         "no SDR attached" instead of down. So one file
 #                         serves a host with SDRs and one without.
 #                         --adsb sbs:// / beast://, --gps, --location and
 #                         --victron are never trimmed, nor is a decoder
 #                         file written in the last 10 min (--adsb) or
-#                         24 h (--aprs, --rtl433): something else feeds
+#                         24 h (--aprs, --rtl433, --vdl2): something else feeds
 #                         it (a sound-card TNC, readsb net-only,
 #                         rtl_tcp). With nothing left
 #                         to read it runs on idle. An SDR

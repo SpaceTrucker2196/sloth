@@ -73,16 +73,12 @@ void rf_usage(FILE *fp, const char *argv0) {
             "  --rtl433 SPEC      tail the JSON event log rtl_433 writes\n"
             "                     (rtl_433 -F json): /path/events.jsonl or\n"
             "                     file:///path, from its end at startup.\n"
-            "  --vdl2 SPEC        tail the JSON a local dumpvdl2 writes\n"
-            "                     (--output decoded:json:file:path=...):\n"
-            "                     /path/vdl2.jsonl or file:///path, from its\n"
-            "                     end at startup. sloth never opens, tunes or\n"
-            "                     runs the SDR; dumpvdl2 owns it.\n"
             "  --no-sdr-trim      start every decoder input whatever USB lists.\n"
             "                     By default, when /sys/bus/usb/devices shows\n"
             "                     no SDR at startup, a file --adsb, --aprs\n"
-            "                     (with its two qualifiers) and --rtl433 are\n"
-            "                     not started, each named on stderr, and\n"
+            "                     (with its two qualifiers), --rtl433 and\n"
+            "                     --vdl2 are not started, each named on\n"
+            "                     stderr, and\n"
             "                     their rows read not_installed. --adsb sbs://\n"
             "                     and beast://, --gps, --location and\n"
             "                     --victron are never trimmed. Read once: an\n"
@@ -93,6 +89,12 @@ void rf_usage(FILE *fp, const char *argv0) {
             "                     The file is read only: sloth-va is what\n"
             "                     connects, and this daemon opens no\n"
             "                     Bluetooth socket.\n"
+            "  --vdl2 SPEC        tail the JSON file dumpvdl2 writes (VDL Mode\n"
+            "                     2; --output decoded:json:file:path=FILE,\n"
+            "                     without rotate=): /path/vdl2.jsonl or\n"
+            "                     file:///path, from its end at startup. The\n"
+            "                     link addresses and signal figures are kept;\n"
+            "                     the message payload is not.\n"
             "  --gps SPEC         the sensor's position and the GNSS\n"
             "                     records, from a receiver:\n"
             "                       /dev/ttyXXX          NMEA 0183, opened\n"
@@ -254,10 +256,10 @@ int rf_args_parse(int argc, char **argv, rf_args_t *a) {
             a->rf.aprs_agw = (has && argv[i + 1][0] != '-') ? argv[++i] : "";
         } else if (!strcmp(argv[i], "--rtl433") && has) {
             a->rf.rtl433 = argv[++i];
-        } else if (!strcmp(argv[i], "--vdl2") && has) {
-            a->rf.vdl2 = argv[++i];
         } else if (!strcmp(argv[i], "--victron") && has) {
             a->rf.victron = argv[++i];
+        } else if (!strcmp(argv[i], "--vdl2") && has) {
+            a->rf.vdl2 = argv[++i];
         } else if (!strcmp(argv[i], "--no-sdr-trim")) {
             a->no_sdr_trim = 1;
         } else if (!strcmp(argv[i], "--aprs-freq") && has) {

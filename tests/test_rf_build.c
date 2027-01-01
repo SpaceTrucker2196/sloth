@@ -336,7 +336,7 @@ static void test_wifi_gate_patterns_have_witnesses(void) {
         { "rules_adsb_[a-z0-9_]+",    "rules_adsb_forget" },
         { "rules_gnss_[a-z0-9_]+",    "rules_gnss_forget" },
         { "jsonl_emit_(gnss|adsb|aprs|rtl433|victron)", "jsonl_emit_gnss" },
-        { "jsonl_sh_(adsb|aprs|rtl433|victron|rf)[a-z0-9_]*", "jsonl_sh_aprs_region" },
+        { "jsonl_sh_(adsb|aprs|rtl433|victron|vdl2|rf)[a-z0-9_]*", "jsonl_sh_aprs_region" },
         { "jsonl_emit_state_rf",      "jsonl_emit_state_rf" },
         { "jsonl_emit_sensor_health_rf", "jsonl_emit_sensor_health_rf" },
         { "poll_st_[a-z0-9_]+_rf",    "poll_st_health_rf" },

@@ -4,7 +4,7 @@
 
 static const char *KIND[SENSOR_KIND_COUNT] = {
     "wifi", "ble", "zigbee", "sdr", "gps", "adsb", "meshtastic", "can",
-    "aprs", "rtl433", "victron"
+    "aprs", "rtl433", "victron", "vdl2"
 };
 
 const char *sensor_kind_name(int kind) {

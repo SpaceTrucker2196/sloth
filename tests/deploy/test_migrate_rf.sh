@@ -612,6 +612,15 @@ RC=$?
 check '[ "$RC" -eq 0 ] && [ "$(args_of "$R" SLOTH_RF_ARGS)" = "--victron /var/lib/sloth-va/victron.jsonl" ]' "--victron moved: exit $RC: $(cat "$W/out")"
 check '[ "$(args_of "$S" SLOTH_ARGS)" = "--site-label test-sensor --my-ssid TestNet" ]' "--victron left in SLOTH_ARGS: $(args_of "$S" SLOTH_ARGS)"
 
+# ── --vdl2 (#301) was never the single binary's, and moves all the same:
+# sloth-wifi refuses it with the line that names this tool.
+setup vdl2 "SLOTH_ARGS=--site-label test-sensor --vdl2 /var/lib/dumpvdl2/vdl2.json --my-ssid TestNet"
+# shellcheck disable=SC2086  # TOOL_SH may be two words
+env PATH="$W/stub:$PATH" ROOT="$ROOT" STAMP="$STAMP" $TOOL_SH "$TOOL" --apply > "$W/out" 2>&1
+RC=$?
+check '[ "$RC" -eq 0 ] && [ "$(args_of "$R" SLOTH_RF_ARGS)" = "--vdl2 /var/lib/dumpvdl2/vdl2.json" ]' "--vdl2 moved: exit $RC: $(cat "$W/out")"
+check '[ "$(args_of "$S" SLOTH_ARGS)" = "--site-label test-sensor --my-ssid TestNet" ]' "--vdl2 left in SLOTH_ARGS: $(args_of "$S" SLOTH_ARGS)"
+
 # ── --help prints the header and changes nothing ─────────────────────────
 setup help "$ALL"
 h=$(tree_hash "$ROOT")

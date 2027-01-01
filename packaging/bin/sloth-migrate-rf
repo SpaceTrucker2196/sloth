@@ -25,7 +25,7 @@
 #   MOVED to SLOTH_RF_ARGS in /etc/default/sloth-rf, with their values,
 #   as "--flag value" or "--flag=value", whichever the file has:
 #     --adsb  --aprs  --aprs-freq  --aprs-silent-hours  --rtl433
-#     --victron
+#     --victron  --vdl2
 #   COPIED, so both daemons have them (both read GNSS: owner ruling of
 #   2026-11-15, ADR 0010):
 #     --gps  --gps-allow-remote  --gps-baud  --location
@@ -188,7 +188,7 @@ plan() {
         function kind(f) {
             if (f == "--adsb" || f == "--aprs" || f == "--aprs-freq" ||
                 f == "--aprs-silent-hours" || f == "--rtl433" ||
-                f == "--victron") return "move"
+                f == "--victron" || f == "--vdl2") return "move"
             if (f == "--gps" || f == "--gps-baud" || f == "--location") return "copy"
             if (f == "--gps-allow-remote") return "bool"
             return ""

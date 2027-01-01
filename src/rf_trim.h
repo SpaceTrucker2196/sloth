@@ -22,6 +22,7 @@
  *   --adsb PATH (a file; readsb's aircraft.json)
  *   --aprs PATH, with --aprs-freq and --aprs-silent-hours
  *   --rtl433 PATH
+ *   --vdl2 PATH (#301)
  * Never trimmed:
  *   --adsb sbs:// and beast://: a socket, and whatever feeds it may
  *                       take its samples from an SDR on another machine
@@ -62,8 +63,8 @@
  *             aircraft.json about once a second while it runs, empty
  *             sky or not, so a file ten minutes old has no writer; the
  *             margin covers a feeder restarted just before sloth-rf.
- *   --aprs, --rtl433   RF_TRIM_FRESH_EVENTS_S, 24 h. Dire Wolf and
- *             rtl_433 append only on a decode, and a quiet 144.39 MHz
+ *   --aprs, --rtl433, --vdl2   RF_TRIM_FRESH_EVENTS_S, 24 h. Dire Wolf,
+ *             rtl_433 and dumpvdl2 append only on a decode, and a quiet 144.39 MHz
  *             or 433 MHz channel can be silent for hours overnight; a
  *             short window would trim a working feed on a quiet night.
  *             A day is four times APRS_SILENT_S_DEFAULT (6 h, the span

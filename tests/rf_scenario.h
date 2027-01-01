@@ -22,28 +22,32 @@
 #include "aprs.h"
 #include "rtl433.h"
 #include "victron.h"
+#include "vdl2.h"
 #include "capture/adsb_reader.h"
 #include "capture/aprs_reader.h"
 #include "capture/rtl433_reader.h"
 #include "capture/victron_reader.h"
+#include "capture/vdl2_reader.h"
 
 /*
- * One canned run of the five RF inputs, for the sloth-rf tests (#213;
+ * One canned run of the six RF inputs, for the sloth-rf tests (#213;
  * Victron's added on #216's review, so that "sloth-wifi writes no
- * Victron record or row" is said of a run that has one to write).
+ * Victron record or row" is said of a run that has one to write;
+ * dumpvdl2's on #301, for the same reason).
  *
  * The inputs are the files and the stream the decoders write, built by
  * hand from each format's own documentation, as tests/test_adsb.c,
  * test_aprs.c, test_rtl433.c and test_gps.c build theirs: readsb's
  * aircraft.json (README-json.md), Dire Wolf's packet log (its User
  * Guide's "Log files" columns), rtl_433's -F json lines
- * (docs/DATA_FORMAT.md), sloth-va's victron.jsonl (docs/wiki/victron.md)
+ * (docs/DATA_FORMAT.md), sloth-va's victron.jsonl (docs/wiki/victron.md),
+ * dumpvdl2's JSON lines (src/vdl2.h cites the functions that write them)
  * and gpsd's TPV / SKY objects (gpsd_json(5)).
  * Callsigns, models, ids and addresses are invented; the position is a
  * point in the open Atlantic. No line came off a receiver and no parser
  * output is fed back in.
  *
- * They go in the way they arrive: the four files are read by the
+ * They go in the way they arrive: the five files are read by the
  * readers' own poll step (*_reader_poll_once(), the body of each
  * worker's loop, on a file under the test's temporary directory), and
  * the gpsd objects through the reader's line framer. No device, serial
@@ -136,6 +140,27 @@ static inline void rfs_replace(const char *name, const char *text) {
     "\"record\":\"battery_monitor\",\"rssi\":-71," \
     "\"values\":{\"voltage_v\":13.200,\"current_a\":-1.500,\"soc_pct\":87.500}}\n"
 
+/* dumpvdl2's file: a frame from before the start, then one S frame from
+ * an aircraft. The addresses are from D00000-DFFFFF, which no block of
+ * ICAO's allocation table covers (tests/test_vdl2.c says how that was
+ * checked). */
+#define RFS_VDL2_OLD \
+    "{\"vdl2\":{\"t\":{\"sec\":1799990000,\"usec\":0},\"freq\":136975000," \
+    "\"burst_len_octets\":14,\"sig_level\":-20.000000," \
+    "\"noise_level\":-44.000000,\"freq_skew\":0.000000," \
+    "\"avlc\":{\"src\":{\"addr\":\"D00F01\",\"type\":\"Aircraft\"," \
+    "\"status\":\"Airborne\"},\"dst\":{\"addr\":\"D0AF01\"," \
+    "\"type\":\"Ground station\"},\"cr\":\"Command\",\"frame_type\":\"S\"," \
+    "\"cmd\":\"Receive Ready\",\"pf\":false,\"rseq\":1}}}\n"
+#define RFS_VDL2_RR \
+    "{\"vdl2\":{\"t\":{\"sec\":1800000001,\"usec\":0},\"freq\":136975000," \
+    "\"burst_len_octets\":14,\"sig_level\":-18.000000," \
+    "\"noise_level\":-44.000000,\"freq_skew\":0.500000," \
+    "\"avlc\":{\"src\":{\"addr\":\"D00F02\",\"type\":\"Aircraft\"," \
+    "\"status\":\"Airborne\"},\"dst\":{\"addr\":\"D0AF01\"," \
+    "\"type\":\"Ground station\"},\"cr\":\"Command\",\"frame_type\":\"S\"," \
+    "\"cmd\":\"Receive Ready\",\"pf\":false,\"rseq\":2}}}\n"
+
 /* One ordinary aircraft; then the same with a second one squawking
  * 7700, which is ADSB_EMERGENCY. */
 #define RFS_ADSB_1 \
@@ -182,6 +207,7 @@ static inline void rfs_readers_poll(void) {
     (void)aprs_reader_poll_once(rfs_wall, rfs_mono);
     (void)rtl433_reader_poll_once(rfs_wall);
     (void)victron_reader_poll_once(rfs_wall);
+    (void)vdl2_reader_poll_once(rfs_wall);
 }
 
 static inline void rfs_tick(const poll_table_t *t, sloth_state_t *s) {
@@ -229,6 +255,7 @@ static inline void rfs_run(const poll_table_t *t, int as_rf,
     rfs_append("aprs.log", RFS_APRS_HDR RFS_APRS_OLD);
     rfs_append("events.jsonl", RFS_RTL_OLD);
     rfs_append("victron.jsonl", RFS_VIC_OLD);
+    rfs_append("vdl2.json", RFS_VDL2_OLD);
     rfs_replace("aircraft.json", RFS_ADSB_1);
 
     char spec[TEST_TMP_MAX + 64], err[200];
@@ -240,6 +267,8 @@ static inline void rfs_run(const poll_table_t *t, int as_rf,
     ASSERT_EQ(rtl433_reader_configure(spec, err, sizeof(err)), 0);
     snprintf(spec, sizeof(spec), "%s/victron.jsonl", rfs_dir);
     ASSERT_EQ(victron_reader_configure(spec, err, sizeof(err)), 0);
+    snprintf(spec, sizeof(spec), "%s/vdl2.json", rfs_dir);
+    ASSERT_EQ(vdl2_reader_configure(spec, err, sizeof(err)), 0);
     gps_location_set_gps("gpsd:127.0.0.1:2947");
     gps_lines_init(&rfs_gpsd, GPS_FEED_GPSD);
 
@@ -263,6 +292,7 @@ static inline void rfs_run(const poll_table_t *t, int as_rf,
     rfs_append("aprs.log", RFS_APRS_FIXED);
     rfs_append("events.jsonl", RFS_RTL_TPMS);
     rfs_append("victron.jsonl", RFS_VIC_BMV);
+    rfs_append("vdl2.json", RFS_VDL2_RR);
     rfs_feed_tpv(10.00000);
     rfs_readers_poll();
     rfs_tick(t, &s);
@@ -291,6 +321,7 @@ static inline void rfs_run(const poll_table_t *t, int as_rf,
     aprs_reader_stop();
     rtl433_reader_stop();
     victron_reader_stop();
+    vdl2_reader_stop();
     test_rm_tree(rfs_dir);
     sloth_reset_all();
     fake_net_reset();

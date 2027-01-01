@@ -9,6 +9,7 @@
 #include "adsb.h"
 #include "aprs.h"
 #include "rtl433.h"
+#include "vdl2.h"
 #include "sys_status.h"
 
 /* src/rf_trim.h. */
@@ -100,7 +101,7 @@ int rf_trim_apply(rf_flags_t *f, int have_gps, int no_trim, int sdr,
                   const char *sdr_desc, FILE *log) {
     rf_trim_reset();
     if (!f) return RF_TRIM_GO;
-    const int any_local = f->adsb || f->aprs || f->rtl433;
+    const int any_local = f->adsb || f->aprs || f->rtl433 || f->vdl2;
     if (no_trim) {
         if (any_local && log)
             fprintf(log, "sloth-rf: --no-sdr-trim: every decoder input is "
@@ -185,7 +186,24 @@ int rf_trim_apply(rf_flags_t *f, int have_gps, int no_trim, int sdr,
             }
         }
     }
-    if (trimmed && !f->adsb && !f->aprs && !f->rtl433 && !f->victron && !have_gps)
+    if (f->vdl2) {
+        char path[256];
+        if (vdl2_spec_parse(f->vdl2, path, sizeof(path), NULL, 0) == 0) {
+            fresh = written_recently(path, RF_TRIM_FRESH_EVENTS_S, &age, &err);
+            if (fresh != FRESH_NO) {
+                say_kept(log, "--vdl2", f->vdl2, fresh, age, err,
+                         RF_TRIM_FRESH_EVENTS_S);
+            } else {
+                if (log) fprintf(log, "sloth-rf: --vdl2 %s not started: %s\n",
+                                 f->vdl2, why);
+                mark(SYS_SRC_VDL2, f->vdl2);
+                f->vdl2 = NULL;
+                trimmed++;
+            }
+        }
+    }
+    if (trimmed && !f->adsb && !f->aprs && !f->rtl433 && !f->vdl2 &&
+        !f->victron && !have_gps)
         return RF_TRIM_NOTHING_LEFT;
     return RF_TRIM_GO;
 }

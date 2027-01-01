@@ -149,6 +149,12 @@ typedef struct {
     int      victron_configured, victron_state, victron_missing;
     int      victron_read_err_any, victron_bad_any, victron_full_any;
     int      victron_other_keys_any, victron_bad_values_any, victron_err_any;
+    /* --vdl2 (#301 slice 1): the same shape as rtl433's. Never the
+     * line, message, payload, byte or station counts, nor last_read. */
+    int      vdl2_configured, vdl2_state, vdl2_missing;
+    int      vdl2_read_err_any, vdl2_bad_any, vdl2_evicted_any;
+    int      vdl2_other_keys_any, vdl2_bad_values_any;
+    int      vdl2_err_any;
 } jsonl_sh_rf_sig_t;
 
 /* src/jsonl_core.c. The caller has zeroed `o` (the signature is hashed
@@ -176,5 +182,7 @@ void jsonl_sh_aprs_region(char *buf, int *off, const sloth_state_t *s);
 void jsonl_sh_rtl433(char *buf, int *off, const sloth_state_t *s);
 /* victron_*: only with --victron; after the rtl433 block. */
 void jsonl_sh_victron(char *buf, int *off, const sloth_state_t *s);
+/* vdl2_*: only with --vdl2; after the victron block. */
+void jsonl_sh_vdl2(char *buf, int *off, const sloth_state_t *s);
 
 #endif /* SLOTH_JSONL_INTERNAL_H */

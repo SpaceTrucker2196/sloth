@@ -1429,11 +1429,12 @@ static void test_usage_adsb_names_both_refused_schemes(void) {
     ASSERT(start != NULL && end != NULL);
     if (start && end) {
         *end = '\0';
-        /* One entry, naming all six and the daemon that takes them. */
+        /* One entry, naming all seven and the daemon that takes them. */
         const char *e = strstr(start, "\"  --adsb, --aprs, --aprs-freq, --aprs-silent-hours, --rtl433,\\n\"");
         ASSERT(e != NULL);
         if (e) {
             ASSERT(strstr(e, "--victron") != NULL);
+            ASSERT(strstr(e, "--vdl2") != NULL);
             ASSERT(strstr(e, "sloth-rf") != NULL);
             ASSERT(strstr(e, "exit 2") != NULL);
             ASSERT(strstr(e, "sloth-migrate-rf") != NULL);
@@ -1444,6 +1445,7 @@ static void test_usage_adsb_names_both_refused_schemes(void) {
         ASSERT(strstr(start, "--aprs SPEC") == NULL);
         ASSERT(strstr(start, "--rtl433 SPEC") == NULL);
         ASSERT(strstr(start, "--victron SPEC") == NULL);
+        ASSERT(strstr(start, "--vdl2 SPEC") == NULL);
         ASSERT(strstr(start, "sbs://") == NULL);
         ASSERT(strstr(start, "beast://") == NULL);
         /* The receiver's flags stay documented here. */

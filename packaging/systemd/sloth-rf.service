@@ -66,7 +66,7 @@ UMask=0077
 
 # The two paths are this deployment's, fixed here because the sandbox
 # below admits no others. $SLOTH_RF_ARGS carries the inputs (--adsb,
-# --aprs, --rtl433, --gps, --location) from /etc/default/sloth-rf; with
+# --aprs, --rtl433, --vdl2, --gps, --location) from /etc/default/sloth-rf; with
 # none of them the daemon has nothing to read.
 #
 # --data-socket is a unix: path on purpose, as for the Wi-Fi sensor:
@@ -104,7 +104,7 @@ ProtectSystem=strict
 # group (`usermod -aG GROUP sloth`, or SupplementaryGroups=GROUP in a
 # drop-in). Never a capability and never root for this: the unit holds
 # neither, on purpose.
-ReadOnlyPaths=-/run/readsb -/var/lib/direwolf -/var/lib/rtl_433 -/var/lib/sloth-va
+ReadOnlyPaths=-/run/readsb -/var/lib/direwolf -/var/lib/rtl_433 -/var/lib/sloth-va -/var/lib/dumpvdl2
 ProtectHome=true
 PrivateTmp=true
 # No device at all: the SDRs belong to the decoders. A serial GNSS

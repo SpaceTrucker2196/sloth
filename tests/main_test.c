@@ -152,6 +152,7 @@ void run_aprs_ax25_tests(void);          /* tests/test_aprs_ax25.c (#254) */
 void run_aprs_agw_reader_tests(void);    /* tests/test_aprs_agw_reader.c (#254) */
 void run_aprs_agw_source_tests(void);    /* tests/test_aprs_agw_source.c (#254 slice 3) */
 void run_rtl433_tests(void);             /* tests/test_rtl433.c (#208) */
+void run_vdl2_tests(void);               /* tests/test_vdl2.c (#301 slice 1) */
 void run_gnss_view_tests(void);          /* tests/test_gnss_view.c (2026-11-02) */
 void run_dhcp_tests(void);
 void run_rtt_tests(void);
@@ -199,7 +200,6 @@ void run_ble_scan_tests(void);            /* tests/test_ble_scan.c (sloth-ble-sc
 void run_sdrsweep_tests(void);            /* tests/test_sdrsweep.c (sloth-sdrsweep) */
 void run_va_tests(void);                  /* tests/test_va.c (sloth-va) */
 void run_victron_tests(void);             /* tests/test_victron.c (--victron) */
-void run_vdl2_tests(void);                /* tests/test_vdl2.c (--vdl2, #301) */
 void run_tmp_dir_tests(void);             /* tests/test_tmp_dir.c */
 void run_fd_guard_tests(void);            /* tests/test_fd_guard.c (#209) */
 void run_deauth_snoop_tests(void);
@@ -422,6 +422,7 @@ int main(void) {
     run_aprs_agw_reader_tests();
     run_aprs_agw_source_tests();
     run_rtl433_tests();
+    run_vdl2_tests();
     run_gnss_view_tests();
     run_dhcp_tests();
     run_rtt_tests();
@@ -644,7 +645,6 @@ int main(void) {
     run_sdrsweep_tests();
     run_va_tests();
     run_victron_tests();
-    run_vdl2_tests();
     run_tmp_dir_tests();
     run_fd_guard_tests();
 

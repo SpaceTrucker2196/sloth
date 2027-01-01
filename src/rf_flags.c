@@ -6,14 +6,14 @@
 #include "adsb.h"
 #include "aprs.h"
 #include "rtl433.h"
-#include "victron.h"
 #include "vdl2.h"
+#include "victron.h"
 #include "capture/adsb_reader.h"
 #include "capture/aprs_agw_source.h"
 #include "capture/aprs_reader.h"
 #include "capture/rtl433_reader.h"
-#include "capture/victron_reader.h"
 #include "capture/vdl2_reader.h"
+#include "capture/victron_reader.h"
 
 /* src/rf_flags.h. Moved out of src/main.c, text unchanged. */
 
@@ -173,9 +173,9 @@ int rf_flags_check(const rf_flags_t *f, int replay, int allow_active) {
             fprintf(stderr, "sloth: --victron tailing %s from its end "
                             "(read-only; sloth-va's file, no Bluetooth)\n", vpath);
     }
-    /* --vdl2 (#301): the SPEC only, as --rtl433. dumpvdl2 creates its
-     * JSON output with its first decode, so a file not there yet is a
-     * state. sloth reads the file and never the SDR. */
+    /* --vdl2 (#301 slice 1): the SPEC only, as --rtl433. dumpvdl2
+     * creates its file at start, so one not there yet is a state. sloth
+     * reads the file and never the SDR. */
     if (f->vdl2) {
         char derr[200];
         if (replay) {

@@ -12,6 +12,7 @@
 #include "capture/aprs_reader.h"
 #include "capture/rtl433_reader.h"
 #include "capture/victron_reader.h"
+#include "capture/vdl2_reader.h"
 #include "capture/gps_reader.h"
 #include "rf/rf_args.h"
 
@@ -85,6 +86,7 @@ static int run(const char *const *args, int n) {
     aprs_agw_source_stop();
     rtl433_reader_stop();
     victron_reader_stop();
+    vdl2_reader_stop();
     sloth_reset_all();
     return rc;
 }
@@ -294,6 +296,26 @@ static void test_victron(void) {
     ASSERT_STR(g_a.rf.victron, "file:///nonexistent/sloth-test/victron.jsonl");
 }
 
+/* --vdl2 (#301): an absolute file, dumpvdl2's; a missing SPEC, a
+ * relative one and a network one are each refused, the last so that
+ * the flag can never be read as "connect to dumpvdl2's --output
+ * ...:udp / zmq" (sloth-rf opens no socket for it). Seen red with the
+ * absolute-path test removed from vdl2_spec_parse(). */
+static void test_vdl2(void) {
+    REFUSED("sloth: --vdl2 relative.json: want an absolute path\n",
+            "--vdl2", "relative.json");
+    ASSERT_EQ(RUN("--vdl2", "udp://127.0.0.1:5555"), 2);
+    ASSERT_EQ(strncmp(g_text, "sloth: --vdl2 udp://127.0.0.1:5555: ", 36), 0);
+    ASSERT_EQ(RUN("--vdl2", "zmq://127.0.0.1:5555"), 2);
+    ASSERT_EQ(RUN("--vdl2", ""), 2);
+    ASSERT_EQ(RUN("--vdl2"), 2);
+    ASSERT_EQ(strncmp(g_text, "unknown argument: --vdl2\n", 25), 0);
+    ASSERT_EQ(RUN("--vdl2", "file:///nonexistent/sloth-test/vdl2.json"), -1);
+    ASSERT_STR(g_text, "sloth: --vdl2 tailing /nonexistent/sloth-test/vdl2.json "
+                       "from its end (read-only; no SDR, no network)\n");
+    ASSERT_STR(g_a.rf.vdl2, "file:///nonexistent/sloth-test/vdl2.json");
+}
+
 /* --tune and --ticks: strict, as in sloth. */
 static void test_tune_and_ticks(void) {
     REFUSED("sloth: --tune needs name=value (see --tune-list)\n", "--tune");
@@ -429,7 +451,7 @@ static void test_sinks_and_account(void) {
     ASSERT(g_a.gnss.gps == NULL && g_a.gnss.location == NULL);
     ASSERT(g_a.rf.adsb == NULL && g_a.rf.aprs == NULL &&
            g_a.rf.aprs_agw == NULL && g_a.rf.rtl433 == NULL &&
-           g_a.rf.victron == NULL);
+           g_a.rf.victron == NULL && g_a.rf.vdl2 == NULL);
     ASSERT_EQ(g_a.allow_active, 0);
 }
 
@@ -476,6 +498,7 @@ static void test_help_and_version(void) {
     ASSERT_EQ(strncmp(g_text, "usage: sloth-rf ", 16), 0);
     ASSERT(strstr(g_text, "--rtl433 SPEC") != NULL);
     ASSERT(strstr(g_text, "--victron SPEC") != NULL);
+    ASSERT(strstr(g_text, "--vdl2 SPEC") != NULL);
     ASSERT(strstr(g_text, "unix:/run/sloth-rf/sloth-rf.sock") != NULL);
     ASSERT(strstr(g_text, "--hop") == NULL);
     ASSERT_EQ(RUN("-h"), 0);
@@ -500,6 +523,7 @@ void run_rf_args_tests(void) {
     RUN_TEST(test_aprs_agw);
     RUN_TEST(test_rtl433);
     RUN_TEST(test_victron);
+    RUN_TEST(test_vdl2);
     RUN_TEST(test_tune_and_ticks);
     RUN_TEST(test_data_socket_default_is_its_own);
     RUN_TEST(test_default_refusal_is_one_text);

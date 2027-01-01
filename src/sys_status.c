@@ -498,8 +498,8 @@ static struct {
     char      cap_wireless_for[32];
     char      disk_dir[256];
     char      disk_what[8];
-    /* Per source: when its count last advanced (gnss, aprs, rtl433 and
-     * victron keep no arrival clock of their own), and what was last written. */
+    /* Per source: when its count last advanced (gnss, aprs, rtl433,
+     * victron and vdl2 keep no arrival clock of their own), and what was last written. */
     struct {
         int      tracked;
         uint64_t track_count, advance_ms;

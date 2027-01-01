@@ -179,7 +179,8 @@ static void test_version_moved_with_the_field(void) {
  *
  * Seen red (2026-11-15), every name, with the five jsonl_sh_{adsb,aprs,
  * aprs_region,rtl433,victron}() calls put back in
- * jsonl_emit_sensor_health(); the Makefile's check_wifi_no_rf refuses
+ * jsonl_emit_sensor_health() (the vdl2_ names, #301, with
+ * jsonl_sh_vdl2() called there); the Makefile's check_wifi_no_rf refuses
  * that link as well. */
 static void test_wifi_record_has_no_rf_member(void) {
     static const char *const rf_only[] = {
@@ -191,6 +192,8 @@ static void test_wifi_record_has_no_rf_member(void) {
         "\"rtl433_state\":", "\"rtl433_src\":", "\"rtl433_msgs\":",
         "\"rtl433_err\":",
         "\"victron_state\":", "\"victron_src\":", "\"victron_err\":",
+        "\"vdl2_state\":", "\"vdl2_src\":", "\"vdl2_msgs\":",
+        "\"vdl2_payloads\":", "\"vdl2_err\":",
     };
     static const char *const both[] = {
         "\"gps_state\":", "\"gps_src\":", "\"gps_sats\":",
@@ -202,6 +205,9 @@ static void test_wifi_record_has_no_rf_member(void) {
     s.victron.configured = 1;
     s.victron.state = VICTRON_LIVE;
     snprintf(s.victron.src, sizeof(s.victron.src), "file:/run/test/victron.jsonl");
+    s.vdl2.configured = 1;
+    s.vdl2.state = VDL2_LIVE;
+    snprintf(s.vdl2.src, sizeof(s.vdl2.src), "file:/run/test/vdl2.json");
     rf_profile_select();
     sink_open();
     jsonl_emit_sensor_health_rf(&s);
@@ -227,6 +233,7 @@ static void test_wifi_record_has_no_rf_member(void) {
     ASSERT(strstr(wifi, "\"aprs_") == NULL);
     ASSERT(strstr(wifi, "\"rtl433_") == NULL);
     ASSERT(strstr(wifi, "\"victron_") == NULL);
+    ASSERT(strstr(wifi, "\"vdl2_") == NULL);
     for (size_t i = 0; i < sizeof(both) / sizeof(both[0]); i++) {
         if (!strstr(wifi, both[i]))
             fprintf(stderr, "    sloth-wifi's sensor_health lost %s\n", both[i]);

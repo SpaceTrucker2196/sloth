@@ -1185,9 +1185,10 @@ static void test_victron_source_row(void) {
     done();
 }
 
-/* --vdl2 (#301, 2026-12-31): the source_status row, the same shape as
- * --victron's above (a quiet channel is not a fault; a missing file is
- * stale; a read error is down). Seen red with the row's `configured`
+/* --vdl2 (#301): the same row for dumpvdl2's file. Live is ok however
+ * quiet (a VDL2 channel can be silent for hours away from an airway); a
+ * file not there yet is stale; a read error is down; lines that would
+ * not parse are the row's errors. Seen red with the row's `configured`
  * guard removed (the row read waiting, so stale, on a run without
  * --vdl2). */
 static void test_vdl2_source_row(void) {
@@ -1197,18 +1198,21 @@ static void test_vdl2_source_row(void) {
     ASSERT_EQ(src(SYS_SRC_VDL2)->state, SYS_ST_NOT_CONFIGURED);
     ASSERT_STR(src(SYS_SRC_VDL2)->name, "vdl2");
     ASSERT_STR(src(SYS_SRC_VDL2)->flag, "--vdl2");
+    ASSERT_STR(src(SYS_SRC_VDL2)->unit, "messages");
     s.vdl2.configured = 1; s.vdl2.state = VDL2_WAITING; s.vdl2.missing = 1;
-    snprintf(s.vdl2.src, sizeof(s.vdl2.src), "file:/var/lib/dumpvdl2/vdl2.jsonl");
+    snprintf(s.vdl2.src, sizeof(s.vdl2.src), "file:/var/lib/dumpvdl2/vdl2.json");
     tick(&s, 1000);
     ASSERT_EQ(src(SYS_SRC_VDL2)->state, SYS_ST_STALE);
     ASSERT_STR(src(SYS_SRC_VDL2)->detail, "waiting (file not there yet)");
-    ASSERT_STR(src(SYS_SRC_VDL2)->endpoint, "file:/var/lib/dumpvdl2/vdl2.jsonl");
+    ASSERT_STR(src(SYS_SRC_VDL2)->endpoint, "file:/var/lib/dumpvdl2/vdl2.json");
     s.vdl2.state = VDL2_LIVE; s.vdl2.missing = 0; s.vdl2.msgs = 3;
+    s.vdl2.bad_lines = 2;
     tick(&s, 2000);
     ASSERT_EQ(src(SYS_SRC_VDL2)->state, SYS_ST_OK);
     ASSERT_EQ(src(SYS_SRC_VDL2)->count, 3u);
+    ASSERT_EQ(src(SYS_SRC_VDL2)->errors, 2u);
     tick(&s, 2000 + 3600000);
-    ASSERT_EQ(src(SYS_SRC_VDL2)->state, SYS_ST_OK);          /* quiet, still ok */
+    ASSERT_EQ(src(SYS_SRC_VDL2)->state, SYS_ST_OK);             /* quiet, still ok */
     s.vdl2.state = VDL2_ERROR; s.vdl2.read_errors = 1;
     snprintf(s.vdl2.err, sizeof(s.vdl2.err), "read: Permission denied");
     tick(&s, 2000 + 3601000);
@@ -1468,7 +1472,7 @@ static void test_poll_tick_writes_the_batch(void) {
     done();
 }
 
-/* sloth-wifi's shape (#216): the capture side and no RF side. The four
+/* sloth-wifi's shape (#216): the capture side and no RF side. The five
  * decoder rows are unnamed - not "not_configured", which would be a
  * statement about the host that sloth-rf may be contradicting - so none
  * is written, `sources` counts five, and the slots keep their persisted

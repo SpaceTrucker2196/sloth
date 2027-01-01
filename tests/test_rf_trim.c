@@ -25,6 +25,7 @@
 #include "capture/aprs_reader.h"
 #include "capture/rtl433_reader.h"
 #include "capture/victron_reader.h"
+#include "capture/vdl2_reader.h"
 #include "rf/rf_args.h"
 
 /*
@@ -392,6 +393,7 @@ static void run_end(void) {
     aprs_reader_stop();
     rtl433_reader_stop();
     victron_reader_stop();
+    vdl2_reader_stop();
     capture_side_install();
     sloth_reset_all();
     fake_net_reset();
@@ -571,6 +573,78 @@ static void test_windows(void) {
     guard_end();
 }
 
+#define VDL2_LOG "/var/lib/dumpvdl2/vdl2.json"
+
+/* --vdl2 (#301) is a local decoder's file like --rtl433: with no SDR
+ * it is trimmed, named with the reason and marked, unless the file was
+ * written inside the event window (dumpvdl2 on a receiver the USB table
+ * does not know, or a file another host's decoder writes over a mount).
+ * Alone and trimmed with no receiver, nothing is left to read. Seen red
+ * with the --vdl2 branch removed from rf_trim_apply() (the file kept,
+ * its line and its mark absent, GO where NOTHING_LEFT is due). */
+static void test_vdl2_trimmed_as_rtl433(void) {
+    guard_begin();
+    rf_flags_t f = RF_FLAGS_INIT;
+    f.vdl2 = "file://" VDL2_LOG;
+    f.victron = "/var/lib/sloth-va/victron.jsonl";
+    ASSERT_EQ(apply(&f, 0, 0, RF_SDR_ABSENT), RF_TRIM_GO);
+    ASSERT(f.vdl2 == NULL);
+    ASSERT_STR(S(f.victron), "/var/lib/sloth-va/victron.jsonl");
+    char spec[64];
+    ASSERT_EQ(rf_trim_trimmed(SYS_SRC_VDL2, spec, (int)sizeof(spec)), 1);
+    ASSERT_STR(spec, "file://" VDL2_LOG);
+    ASSERT_STR(g_log,
+        "sloth-rf: --vdl2 file://" VDL2_LOG " not started: no SDR on USB at "
+        "startup (no known SDR USB ID under /sys/bus/usb/devices); "
+        "--no-sdr-trim keeps it\n");
+    guard_end();
+
+    guard_begin();
+    rf_flags_t g = RF_FLAGS_INIT;
+    g.vdl2 = VDL2_LOG;
+    ASSERT_EQ(apply(&g, 0, 0, RF_SDR_ABSENT), RF_TRIM_NOTHING_LEFT);
+    ASSERT(g.vdl2 == NULL);
+    guard_end();
+
+    static const struct { long age; int kept; } c[] = {
+        { 300, 1 }, { RF_TRIM_FRESH_EVENTS_S, 1 }, { RF_TRIM_FRESH_EVENTS_S + 1, 0 },
+    };
+    for (size_t i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
+        guard_begin();
+        mt_put(VDL2_LOG, c[i].age);
+        rf_flags_t h = RF_FLAGS_INIT;
+        h.vdl2 = VDL2_LOG;
+        (void)apply(&h, 1, 0, RF_SDR_ABSENT);
+        ASSERT_EQ(h.vdl2 != NULL, c[i].kept);
+        ASSERT_EQ(rf_trim_trimmed(SYS_SRC_VDL2, NULL, 0), !c[i].kept);
+        if (i == 0)
+            ASSERT_STR(g_log, "sloth-rf: --vdl2 " VDL2_LOG " kept: no SDR on "
+                              "USB but its file was written 300 s ago (another "
+                              "feed writes it; trimmed when unwritten for "
+                              "86400 s)\n");
+        guard_end();
+    }
+
+    /* An SDR attached, cannot tell, or --no-sdr-trim: kept. */
+    static const int keep[] = { RF_SDR_PRESENT, RF_SDR_UNKNOWN };
+    for (size_t i = 0; i < 2; i++) {
+        guard_begin();
+        rf_flags_t k = RF_FLAGS_INIT;
+        k.vdl2 = VDL2_LOG;
+        ASSERT_EQ(apply(&k, 0, 0, keep[i]), RF_TRIM_GO);
+        ASSERT_STR(S(k.vdl2), VDL2_LOG);
+        ASSERT_EQ(rf_trim_trimmed(SYS_SRC_VDL2, NULL, 0), 0);
+        guard_end();
+    }
+    guard_begin();
+    rf_flags_t n = RF_FLAGS_INIT;
+    n.vdl2 = VDL2_LOG;
+    ASSERT_EQ(apply(&n, 0, 1, RF_SDR_ABSENT), RF_TRIM_GO);
+    ASSERT_STR(S(n.vdl2), VDL2_LOG);
+    ASSERT(strstr(g_log, "--no-sdr-trim") != NULL);
+    guard_end();
+}
+
 /* An mtime ahead of the clock (a skewed RTC, a file from a host whose
  * clock ran fast) is not proof the feed stopped: kept, and said so.
  * Seen red with the age taken as its absolute value in
@@ -726,6 +800,7 @@ void run_rf_trim_tests(void) {
     RUN_TEST(test_rows_and_source_down);
     RUN_TEST(test_fresh_aprs_kept);
     RUN_TEST(test_windows);
+    RUN_TEST(test_vdl2_trimmed_as_rtl433);
     RUN_TEST(test_future_mtime_kept);
     RUN_TEST(test_present_ignores_guard);
     RUN_TEST(test_w9fjc_still_trims);

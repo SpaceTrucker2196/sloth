@@ -4,9 +4,9 @@
 #include <stdint.h>
 
 /* The decoder flags' command-line half (#213): --adsb, --aprs,
- * --aprs-freq, --aprs-silent-hours, --rtl433, --victron (sloth-va's
- * file: not a decoder, but read and refused the way --rtl433's is) and
- * --vdl2 (#301, 2026-12-31: dumpvdl2's JSON, read the same way).
+ * --aprs-freq, --aprs-silent-hours, --rtl433, --vdl2 (#301) and
+ * --victron (sloth-va's file: not a decoder, but read and refused the
+ * way --rtl433's is).
  *
  * sloth-rf's alone since the cutover (#216, ADR 0010). For one release
  * both mains parsed these six, which is why the checks came out of
@@ -24,7 +24,7 @@ typedef struct {
                                  * NULL not given, "" bare (default host/port) */
     const char *rtl433;        /* --rtl433 SPEC */
     const char *victron;       /* --victron SPEC (2026-11-15) */
-    const char *vdl2;          /* --vdl2 SPEC (#301, 2026-12-31) */
+    const char *vdl2;          /* --vdl2 SPEC (#301 slice 1) */
     uint32_t    aprs_freq;     /* --aprs-freq HZ; 0 not given */
     int         aprs_silent_h; /* --aprs-silent-hours N; -1 not given */
 } rf_flags_t;

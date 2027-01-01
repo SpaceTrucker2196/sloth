@@ -53,7 +53,7 @@
  * stream's history — the records predate the field by many releases. A
  * `sensor_health` line with no `jsonl_version` is from a stream written
  * before this version and says nothing more than that. */
-#define SLOTH_JSONL_VERSION "2.28.0"
+#define SLOTH_JSONL_VERSION "2.29.0"
 
 #define MAX_IFACES   32
 #define MAX_CONNS    1024
@@ -2977,6 +2977,7 @@ typedef enum {
     SENSOR_APRS,              /* appended: the kind number is persisted */
     SENSOR_RTL433,            /* appended: the kind number is persisted */
     SENSOR_VICTRON,           /* appended: the kind number is persisted */
+    SENSOR_VDL2,              /* appended (#301): the kind number is persisted */
     SENSOR_KIND_COUNT
 } sensor_kind_t;
 typedef enum {
@@ -3986,109 +3987,119 @@ typedef struct {
     int      devices;
 } victron_health_t;
 
-/* ── VDL2 (VHF Data Link Mode 2) stations: --vdl2 (#301, 2026-12-31) ──
+/* ── VDL Mode 2 stations: --vdl2 (#301 slice 1, 2026-12-31) ──────────
  *
- * What a local, already-running dumpvdl2 writes to its JSON output
- * (`--output decoded:json:file:path=...`, one JSON object per decoded
- * AVLC frame), tailed by --vdl2 (docs/wiki/vdl2.md). sloth never opens,
- * tunes or runs the SDR, and uses no network: it reads a file, the same
- * shape as --aprs and --rtl433. Receive-only, as the decoder is.
+ * What a local, already-running dumpvdl2 writes to its JSON file
+ * (`--output decoded:json:file:path=...`, one object per AVLC frame),
+ * tailed by --vdl2 (docs/wiki/vdl2.md). sloth never opens, tunes or
+ * runs the SDR and uses no network: it reads a file, as --rtl433 does.
  *
- * Field names and nesting are dumpvdl2's own (szpajder/dumpvdl2):
- * src/fmtr-json.c's la_vdl2_format_json() writes one "vdl2" object with
- * "t" ("sec" / "usec"), "freq" in Hz, "sig_level" / "noise_level" in
- * dBFS, "freq_skew" in ppm, "burst_len_octets", "octets_corrected_by_fec"
- * and "idx"; src/avlc.c's avlc_format_json() nests "avlc" inside it:
- * "src" / "dst", each an object with a 6-hex-digit "addr" string and a
- * "type" string (addrtype_descr[]: "reserved", "Aircraft", "Ground
- * station", "All stations"); "src" alone also carries "status"
- * ("Airborne" or "On ground"); "cr" ("Command" or "Response");
- * "frame_type", one of 'S', 'U', 'I'; "cmd", present on S and U frames
- * only (S_cmd[], U_cmd[], or a hex placeholder for an opcode neither
- * names).
- *
- * WHAT IS NOT PARSED, by design (#301 slice 1): anything nested below
- * "avlc" — ACARS text, CPDLC, X.25 and XID contents a deeper libacars
- * layer adds for an I frame. Also not stored: "app" and "station"
- * (present on every line, identifying the decoder and its own receive
- * site, not a transmitter), "hdr_bits_fixed" (a per-burst FEC stat the
- * issue's own field list omits), and the S/U/I housekeeping bits "pf",
- * "rseq", "sseq", "poll". Every line is hostile: anyone with a VHF
- * transmitter on 136.650-136.975 MHz chooses what the decoder writes,
- * including a "cmd" placeholder string and the address "type" text. A
- * row is a hypothesis about a radio — an AVLC address, aircraft or
- * ground station — never an identification of a person or a specific
- * airframe (#94's rule: an ICAO 24-bit address is a radio's key, not a
- * registrant). */
-#define VDL2_MAX_STATIONS 256
-#define VDL2_ADDR_LEN      6     /* hex digits dumpvdl2 writes */
-#define VDL2_TYPE_MAX      20    /* "Ground station" (15) */
-#define VDL2_STATUS_MAX    12    /* "On ground" (9) */
-#define VDL2_CR_MAX        10    /* "Response" (8) */
-#define VDL2_CMD_MAX       24    /* "Receive not Ready" (18); a hex
-                                  * placeholder such as "(0x01)" fits too */
+ * Every name and word here is dumpvdl2's, cited in src/vdl2.h. The
+ * words dumpvdl2 writes for an address type, an air/ground status, a
+ * command/response bit and a frame's command come from fixed tables in
+ * its src/avlc.c, so they are kept as enums and never as the text read:
+ * no string from the file is stored at all. Radios, not people
+ * (MISSION.md §2 rule 6): a row is a 24-bit link address and what the
+ * link layer said about it. The receiving station's name, the decoder's
+ * name, and the whole payload under `avlc` (ACARS text, flight ids,
+ * registrations, X.25, XID, CPDLC, positions) are stepped over and
+ * counted, never kept (src/vdl2.h, "WHAT IS NOT STORED"). */
+#define VDL2_MAX_STATIONS 512
 
-typedef struct {
-    char addr[VDL2_ADDR_LEN + 1];   /* "" absent */
-    char type[VDL2_TYPE_MAX + 1];   /* "" absent */
-} vdl2_addr_t;
+/* avlc.c addrtype_descr[]: eight slots, four distinct words. */
+typedef enum {
+    VDL2_ADDR_NONE = 0,        /* absent */
+    VDL2_ADDR_AIRCRAFT,        /* "Aircraft" */
+    VDL2_ADDR_GROUND,          /* "Ground station" (types 4 and 5 alike) */
+    VDL2_ADDR_ALL,             /* "All stations" */
+    VDL2_ADDR_RESERVED         /* "reserved" */
+} vdl2_addr_type_t;
 
-/* The allow-listed content of one decoded AVLC frame. src and dst are
- * both required for the line to be usable (vdl2_reject_t); every other
- * field is optional and absent, never 0, when the line did not carry
- * it. */
+/* avlc.c status_ag_descr[]. */
+typedef enum {
+    VDL2_STATUS_NONE = 0, VDL2_STATUS_AIRBORNE, VDL2_STATUS_ON_GROUND
+} vdl2_status_t;
+
+/* avlc.c status_cr_descr[]. */
+typedef enum {
+    VDL2_CR_NONE = 0, VDL2_CR_COMMAND, VDL2_CR_RESPONSE
+} vdl2_cr_t;
+
+/* avlc_format_json()'s `frame_type`: one character. */
+typedef enum {
+    VDL2_FRAME_NONE = 0, VDL2_FRAME_I, VDL2_FRAME_S, VDL2_FRAME_U
+} vdl2_frame_t;
+
+/* avlc.c S_cmd[] (four) and U_cmd[] (seven names; every other slot is
+ * the literal "(0xNN)", kept as one value: an unnamed U function). An
+ * I frame has no `cmd`. */
+typedef enum {
+    VDL2_CMD_NONE = 0,
+    VDL2_CMD_RR, VDL2_CMD_RNR, VDL2_CMD_REJ, VDL2_CMD_SREJ,
+    VDL2_CMD_UI, VDL2_CMD_DM, VDL2_CMD_DISC, VDL2_CMD_UA, VDL2_CMD_FRMR,
+    VDL2_CMD_XID, VDL2_CMD_TEST,
+    VDL2_CMD_U_OTHER
+} vdl2_cmd_t;
+
+/* One parsed line: what was heard, with a flag for every optional
+ * value. A value present but out of range, or a word not on its list,
+ * leaves its field absent and is counted in bad_values, never clamped
+ * and never kept as text. */
 typedef struct {
-    vdl2_addr_t src;
-    uint8_t     has_status;      char status[VDL2_STATUS_MAX + 1]; /* src only */
-    vdl2_addr_t dst;
-    uint8_t     has_cr;          char cr[VDL2_CR_MAX + 1];
-    uint8_t     has_frame_type;  char frame_type;    /* 'S', 'U' or 'I' */
-    uint8_t     has_cmd;         char cmd[VDL2_CMD_MAX + 1];
-    uint8_t     has_freq;        int64_t freq_hz;
-    uint8_t     has_sig;         double  sig_level_dbfs;
-    uint8_t     has_noise;       double  noise_level_dbfs;
-    uint8_t     has_skew;        double  freq_skew_ppm;
-    uint8_t     has_burst_len;   int64_t burst_len_octets;
-    uint8_t     has_fec;         int64_t fec_octets;    /* octets_corrected_by_fec */
-    uint8_t     has_idx;         int64_t idx;
-    /* Keys that are on no list: counted so the gap is measured, never
-     * stored. A value present but out of range leaves its field absent
-     * and is counted in bad_values, never clamped. */
-    uint16_t    other_keys;
-    uint16_t    bad_values;
+    uint32_t src_addr;                   /* 24 bits; the key, with src_type */
+    uint32_t dst_addr;
+    uint8_t  src_type, dst_type;         /* vdl2_addr_type_t */
+    uint8_t  has_dst;
+    uint8_t  src_status;                 /* vdl2_status_t */
+    uint8_t  cr;                         /* vdl2_cr_t */
+    uint8_t  frame_type;                 /* vdl2_frame_t */
+    uint8_t  cmd;                        /* vdl2_cmd_t */
+    uint8_t  has_freq, has_sig, has_noise, has_skew, has_fec, has_burst;
+    uint32_t freq_hz;                    /* the channel, as written */
+    double   sig_dbfs, noise_dbfs;       /* dBFS */
+    double   skew_ppm;                   /* the burst's carrier skew */
+    uint32_t fec_octets;                 /* octets corrected by FEC */
+    uint32_t burst_octets;               /* burst length */
+    uint8_t  payload;                    /* a subtree stood under `avlc` */
+    uint16_t other_keys;                 /* keys on no list of this parser */
+    uint16_t bad_values;
 } vdl2_msg_t;
 
-/* One AVLC address's row, keyed by `addr`. Updated for BOTH addresses
- * of every usable frame (an address heard only as a destination is
- * still a station on the air). type and status (sticky: a value is
- * replaced only by a line that carries one) are the newest seen;
- * frame_type / cr / cmd are the FRAME's, not the station's, and are not
- * carried here. */
+/* One (address, address type) row. first_seen / last_seen are the
+ * HOST's clock at the read, never the decoder's `t` (src/vdl2.h says
+ * why). The link-layer fields are the newest line's, sticky: a value
+ * is replaced only by a line that carries one. */
 typedef struct {
-    char     addr[VDL2_ADDR_LEN + 1];   /* the key */
-    char     type[VDL2_TYPE_MAX + 1];
-    uint8_t  has_status; char status[VDL2_STATUS_MAX + 1];
-    time_t   first_seen, last_seen;     /* host clock at the read */
-    uint32_t msgs;           /* frames this address appeared in, src or dst */
-    uint32_t as_src, as_dst;
-    uint8_t  has_freq;  int64_t freq_hz;
-    uint8_t  has_sig;   double  sig_level_dbfs;
-    uint8_t  has_noise; double  noise_level_dbfs;
-    uint64_t other_keys;     /* summed over those lines */
+    uint32_t addr;                       /* the key, with type */
+    uint8_t  type;                       /* vdl2_addr_type_t */
+    uint8_t  status;                     /* vdl2_status_t, 0 never said */
+    uint8_t  cr, frame_type, cmd;        /* the newest frame's */
+    uint8_t  has_dst, dst_type;
+    uint32_t dst_addr;                   /* the newest frame's destination */
+    time_t   first_seen;
+    time_t   last_seen;                  /* the eviction order */
+    uint32_t msgs;                       /* lines merged into this row */
+    uint32_t payloads;                   /* of those, lines with a payload */
+    uint8_t  has_freq, has_sig, has_noise, has_skew, has_fec, has_burst;
+    uint32_t freq_hz;
+    double   sig_dbfs, noise_dbfs, skew_ppm;
+    uint32_t fec_octets, burst_octets;
 } vdl2_station_t;
 
-/* Why a line was refused; each its own counter. */
+/* Why a line was refused; each its own counter, as rtl433_reject_t. */
 typedef enum {
     VDL2_REJ_OVERSIZE = 0,     /* longer than VDL2_MAX_LINE */
     VDL2_REJ_NOT_OBJECT,       /* not one JSON object, or trailing bytes */
-    VDL2_REJ_MALFORMED,        /* a JSON syntax error inside the object */
-    VDL2_REJ_NO_VDL2_KEY,      /* no "vdl2" object at the top level */
-    VDL2_REJ_NO_ADDR,          /* no usable avlc.src.addr or avlc.dst.addr */
+    VDL2_REJ_MALFORMED,        /* a JSON syntax error, or nested too deep */
+    VDL2_REJ_NOT_VDL2,         /* no `vdl2` object */
+    VDL2_REJ_NO_AVLC,          /* no `avlc` object in it */
+    VDL2_REJ_NO_SRC,           /* no usable source address and type */
     VDL2_REJ_COUNT
 } vdl2_reject_t;
 
-/* The --vdl2 source's health. A quiet channel is not a fault: the
- * Common Signalling Channel can run minutes between bursts. */
+/* The --vdl2 source's health. A quiet channel is not a fault: the state
+ * says whether the file is there and readable, never whether anything
+ * was heard. */
 typedef enum {
     VDL2_NONE = 0, VDL2_WAITING, VDL2_LIVE, VDL2_ERROR
 } vdl2_state_t;
@@ -4103,11 +4114,14 @@ typedef struct {
     time_t   last_msg;         /* wall of the newest accepted line, 0 none */
     uint64_t bytes;            /* read from the file */
     uint64_t lines;            /* complete non-blank lines */
-    uint64_t msgs;             /* lines parsed into a frame */
+    uint64_t msgs;             /* lines parsed into a message */
     uint64_t bad_lines;        /* refused: the sum of rej[] */
     uint64_t rej[VDL2_REJ_COUNT];
-    uint64_t bad_values;       /* fields left absent for being out of range */
-    uint64_t other_keys;       /* allow-list misses across every line */
+    uint64_t bad_values;       /* fields left absent: out of range, or a
+                                * word on no list */
+    uint64_t other_keys;       /* keys on no list, across every line */
+    uint64_t payloads;         /* lines whose `avlc` carried a subtree,
+                                * stepped over and not kept */
     uint64_t evicted;          /* rows dropped from the station table */
     uint64_t truncations;      /* the file shrank under the offset */
     uint64_t rotations;        /* a new file at the path */
@@ -4717,9 +4731,9 @@ typedef struct {
     victron_health_t victron;
     const victron_device_t *victron_rows;
     int              victron_count;
-    /* VDL2 (#301, 2026-12-31): the --vdl2 source's health and the
-     * station table, filled by vdl2_health_poll(); NULL before the
-     * first poll. */
+    /* VDL Mode 2 (#301 slice 1, 2026-12-31): the --vdl2 file's health
+     * and the station table, filled by vdl2_health_poll(); NULL before
+     * the first poll. */
     vdl2_health_t    vdl2;
     const vdl2_station_t *vdl2_rows;
     int              vdl2_count;
