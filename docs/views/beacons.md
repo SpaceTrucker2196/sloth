@@ -426,8 +426,11 @@ Three states, no colour heat — a capability, not a finding:
 
 Three rules read the state (`docs/views/alerts.md`): `BCN_PROT_FORGED`,
 `BCN_PROT_REPLAY` and `BCN_PROT_DOWNGRADE`. `src/bcn_prot.h` says how an
-odd beacon is judged without the key. The posture line of the exposure
-report, a JSONL record and the SQLite columns are not built (#300).
+odd beacon is judged without the key. The list shows the state in the
+[`BP` column](#the-bp-column), the `beacon` JSONL record carries it as `bp`,
+and the [exposure report](../wiki/exposure-report.md) counts the access
+points of your own networks without it. An event record and the SQLite
+columns are not built (#300).
 
 ## Regulatory claims — `REG` column and `REGULATORY` block (#101)
 
@@ -501,17 +504,29 @@ every value is in the `wifi_regulatory` JSONL record
 ## View
 
 ```
- SSID                    BSSID               Sig   Ch  Enc    Pairwise   posture   AKM         WPS  Vendor     PHY       REG             Last
- home_5g                 c8:0a:a9:1b:2c:3d   -42   36  WPA3   CCMP       REQ       SAE         -    Apple      Wi-Fi 6   US/I TPC17 PC3  2s
- corp-wifi               00:11:22:33:44:55   -55    6  WPA3   CCMP       WPA2+3    SAE,PSK     -    Cisco      Wi-Fi 6   US              1s
- legacy-net              de:ad:be:ef:00:01   -60   11  WPA2   CCMP       WPA1+RSN  PSK         ON   ?          Wi-Fi 4   -               4s
- (hidden)                d8:5d:4c:5e:6f:70   -71    6  WPA2   CCMP       cap       PSK         -    ?          Wi-Fi 5   -               9s
+ SSID                    BSSID               Sig   Ch  Enc    Pairwise   posture   AKM         BP    WPS  Vendor     PHY       REG             Last
+ home_5g                 c8:0a:a9:1b:2c:3d   -42   36  WPA3   CCMP       REQ       SAE         on    -    Apple      Wi-Fi 6   US/I TPC17 PC3  2s
+ corp-wifi               00:11:22:33:44:55   -55    6  WPA3   CCMP       WPA2+3    SAE,PSK     off   -    Cisco      Wi-Fi 6   US              1s
+ legacy-net              de:ad:be:ef:00:01   -60   11  WPA2   CCMP       WPA1+RSN  PSK         off   ON   ?          Wi-Fi 4   -               4s
+ (hidden)                d8:5d:4c:5e:6f:70   -71    6  WPA2   CCMP       cap       PSK         cap   -    ?          Wi-Fi 5   -               9s
 ```
 
-Below the full width, rows are cut at the screen edge rather than wrapped (#150): at the 100-column minimum the table ends after `AKM`, so WPS, Vendor, PHY, REG and Last are not shown. A cut row ends with `›`; widen the terminal, or open the detail screen, for the hidden columns.
+Below the full width, rows are cut at the screen edge rather than wrapped (#150): at the 100-column minimum the table ends after `AKM`, so BP, WPS, Vendor, PHY, REG and Last are not shown. A cut row ends with `›`; widen the terminal, or open the detail screen, for the hidden columns.
 
 SSID names are coloured via the same hash-palette as Probe — same SSID
 gets the same colour wherever it appears.
+
+### The `BP` column
+
+Beacon protection (#300), the state the detail screen gives in full:
+
+| Shown | Meaning |
+|---|---|
+| `on` | protected: `bp.consec_mme` protected beacons in a row were heard |
+| `lost` | was protected, and its beacons are not now (heat-coloured) |
+| `mme` | protected beacons heard, too few in a row to say `on` |
+| `cap` | announced in the beacon, but no protected beacon heard |
+| `off` | not announced; most access points |
 
 ### The `posture` column
 

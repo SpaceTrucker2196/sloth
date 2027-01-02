@@ -491,6 +491,13 @@ static void test_emit_beacon_worst_case_escaping_fits(void) {
         b->neighbors[k].phy_type = -2147483647 - 1;
     }
     b->neighbor_count = MAX_AP_NEIGHBORS;
+    b->bp_state     = BP_STATE_PROTECTED;
+    b->bp_capable   = 1;
+    b->mme_mic_len  = 16;
+    b->mme_key_id   = 7;
+    b->mme_bipn_max = 281474976710655ull;
+    b->bp.since     = 4102444800;
+    b->bp.lost_ts   = 4102444801;
 
     jsonl_emit_beacons(&s);
     jsonl_close();
@@ -499,7 +506,9 @@ static void test_emit_beacon_worst_case_escaping_fits(void) {
     const char *body = slurp_big(tmp_path, &n);
     ASSERT(contains(body, "\"type\":\"beacon\""));
     ASSERT(contains(body, "\"wps_serial\":\"\\u0001"));
-    ASSERT(n >= 3 && strcmp(body + n - 3, "]}\n") == 0);
+#define BP_END "\"lost_ts\":4102444801}}\n"
+    ASSERT(n >= sizeof(BP_END) && strcmp(body + n - (sizeof(BP_END) - 1), BP_END) == 0);
+#undef BP_END
 }
 
 /* Same exposure on the PNL record: any client's probe requests fill

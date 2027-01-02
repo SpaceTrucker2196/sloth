@@ -9,6 +9,7 @@
 #include "views/beacon.h"
 #include "wifi_assess.h"
 #include "beacon_snoop.h"
+#include "bcn_prot.h"    /* BP column (#300) */
 /* ../ is required: src/views/alerts.h is the view header and would
  * shadow the rules header on a bare "alerts.h" from this directory.
  * Same form src/views/twins.c already uses. Needed for the
@@ -265,7 +266,7 @@ static void draw_detail_stack_measures(const beacon_ap_t *ap) {
  * takes what the terminal has left after them, between a floor that
  * still shows a country and its environment ("US/I") and a ceiling past
  * which the tokens run out. REG_COL_FIXED is the rest of the row: the
- * leading space, the eleven columns before REG with their separators,
+ * leading space, the twelve columns before REG with their separators,
  * REG's own separator, and "  Last"; the distance cell, when drawn, adds
  * its width and separator. Below the floor the column is not
  * drawn at all (width 0, separator included): forcing it in would wrap
@@ -274,7 +275,7 @@ static void draw_detail_stack_measures(const beacon_ap_t *ap) {
 #define REG_COL_MIN    4
 #define REG_COL_MAX   28
 #define REG_COL_ANSI  14
-#define REG_COL_FIXED (1 + 122 + 2 + 6)
+#define REG_COL_FIXED (1 + 128 + 2 + 6)
 
 /* The distance cell (2026-10-26) sits after Sig, and is drawn only
  * where it leaves AKM whole on screen: the row through AKM is
@@ -792,6 +793,18 @@ static void draw_beacon_detail(const sloth_state_t *s) {
     tui_normal();
 }
 
+/* The BP cell of the list, four characters at most. */
+static const char *bp_column(bp_view_t v) {
+    switch (v) {
+    case BP_V_PROTECTED: return "on";
+    case BP_V_LOST:      return "lost";
+    case BP_V_LEARNING:  return "mme";
+    case BP_V_CAPABLE:   return "cap";
+    case BP_V_OFF:       break;
+    }
+    return "off";
+}
+
 void view_beacon_draw(const sloth_state_t *s) {
     if (s->beacon_detail) { draw_beacon_detail(s); return; }
 
@@ -819,15 +832,15 @@ void view_beacon_draw(const sloth_state_t *s) {
     TPRINT(" %-22s  %-17s  %4s", "SSID", "BSSID", "Sig");
     if (dist_w)
         TPRINT("  %-*s", dist_w, dist_w >= RF_CELL_FULL ? "Dist (est)" : "~Dist");
-    TPRINT("  %-7s  %-5s  %-9s  %-8s  %-10s  %-3s  %-9s  %-8s",
-           "Ch", "Enc", "Pairwise", "posture", "AKM", "WPS", "Vendor", "PHY");
+    TPRINT("  %-7s  %-5s  %-9s  %-8s  %-10s  %-4s  %-3s  %-9s  %-8s",
+           "Ch", "Enc", "Pairwise", "posture", "AKM", "BP", "WPS", "Vendor", "PHY");
     if (reg_w) TPRINT("  %-*s", reg_w, "REG");
     TPRINT("  %4s\n", "Last");
     TPRINT(" %-22s  %-17s  %4s", "----------------------", "-----------------", "----");
     if (dist_w) TPRINT("  %.*s", dist_w, "------------");
-    TPRINT("  %-7s  %-5s  %-9s  %-8s  %-10s  %-3s  %-9s  %-8s",
+    TPRINT("  %-7s  %-5s  %-9s  %-8s  %-10s  %-4s  %-3s  %-9s  %-8s",
            "-------", "-----", "---------", "--------",
-           "----------", "---", "---------", "--------");
+           "----------", "----", "---", "---------", "--------");
     if (reg_w) TPRINT("  %-*s", reg_w, reg_rule);
     TPRINT("  %4s\n", "----");
     tui_normal();
@@ -943,6 +956,8 @@ void view_beacon_draw(const sloth_state_t *s) {
                           : (ap->mfp == 1) ? "cap" : "-";
         const char *pw    = ap->pairwise[0] ? ap->pairwise : "-";
         const char *akm   = ap->akm[0]      ? ap->akm      : "-";
+        const bp_view_t bpv = bcn_prot_view(ap);
+        const char *bp_s  = bp_column(bpv);
         const char *wps_s = ap->has_wps ? "ON" : "-";
         const char *vend  = ap->vendor[0] ? ap->vendor : "-";
         const char *phy_s = ap->phy[0]    ? ap->phy    : "-";
@@ -964,8 +979,8 @@ void view_beacon_draw(const sloth_state_t *s) {
             tui_sel();
             TPRINT(" %-22.22s  %-17.17s  %4s", ssid, bssid_str(ap->bssid), sig_buf);
             if (dist_w) TPRINT("  %s", dist);
-            TPRINT("  %-7s  %-5.5s  %-9.9s  %-8s  %-10.10s  %-3s  %-9.9s  %-8.8s",
-                   ch_buf, ap->enc, pw, mfp_s, akm, wps_s, vend, phy_s);
+            TPRINT("  %-7s  %-5.5s  %-9.9s  %-8s  %-10.10s  %-4s  %-3s  %-9.9s  %-8.8s",
+                   ch_buf, ap->enc, pw, mfp_s, akm, bp_s, wps_s, vend, phy_s);
             if (reg_w) TPRINT("  %-*s", reg_w, reg_buf);
             TPRINT("  %s\n", age_buf);
             tui_reset();
@@ -1016,6 +1031,14 @@ void view_beacon_draw(const sloth_state_t *s) {
 
             tui_normal();
             TPRINT("  %-10.10s", akm);
+
+            /* Beacon protection (#300): heat only for a loss. "off" is
+             * what nearly every AP is, so it is not a finding here. */
+            if (bpv == BP_V_LOST)           tui_heat(0.7);
+            else if (bpv == BP_V_PROTECTED) tui_bright();
+            else if (bpv == BP_V_OFF)       tui_dim();
+            else                            tui_normal();
+            TPRINT("  %-4s", bp_s);
 
             /* WPS — on = heat-coloured smell (PixieDust / PIN-attack
              * vector). off = dim. */

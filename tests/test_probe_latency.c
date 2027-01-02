@@ -492,7 +492,7 @@ static void test_jsonl_beacon_carries_probe_lat(void) {
     ASSERT(strstr(body,
         ",\"probe_lat\":{\"src\":\"tsft\",\"n_dir\":10,\"med_dir_us\":5000,"
         "\"p10_dir_us\":1000,\"p90_dir_us\":9000,\"min_dir_us\":1000,"
-        "\"n_wild\":1,\"med_wild_us\":700}}\n") != NULL);
+        "\"n_wild\":1,\"med_wild_us\":700},\"bp\":{") != NULL);
 }
 
 /* The pcap clock is named as such. */
@@ -584,13 +584,22 @@ static void test_jsonl_probe_lat_fits_the_worst_case_beacon(void) {
         b->neighbors[k].phy_type = -2147483647 - 1;
     }
     b->neighbor_count = MAX_AP_NEIGHBORS;
+    b->bp_state     = BP_STATE_PROTECTED;
+    b->bp_capable   = 1;
+    b->mme_mic_len  = 16;
+    b->mme_key_id   = 7;
+    b->mme_bipn_max = 281474976710655ull;
+    b->bp.since     = 4102444800;
+    b->bp.lost_ts   = 4102444801;
     jsonl_fresh();
     jsonl_emit_beacons(&s);
     size_t n = 0;
     const char *body = jsonl_take(&n);
     ASSERT(n > 0 && n < 8192);
-    ASSERT(strstr(body, "\"med_wild_us\":0}}\n") != NULL);
-    ASSERT(n >= 3 && strcmp(body + n - 3, "}}\n") == 0);
+    ASSERT(strstr(body, "\"med_wild_us\":0},\"bp\":{") != NULL);
+#define BP_END "\"lost_ts\":4102444801}}\n"
+    ASSERT(n >= sizeof(BP_END) && strcmp(body + n - (sizeof(BP_END) - 1), BP_END) == 0);
+#undef BP_END
 }
 
 /* The capture thread writes while the poll thread reads. Seen red under

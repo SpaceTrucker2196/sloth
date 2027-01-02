@@ -4,11 +4,13 @@
 #include <string.h>
 #include "exposure.h"
 #include "alert_key.h"
+#include "bcn_prot.h"
 #include "ownership.h"
 #include "rule_coverage_live.h"
 #include "jsonl.h"
 #include "jsonl_internal.h"
 #include "sloth_clock.h"
+#include "wifi_snapshot.h"
 
 /* ── The table ────────────────────────────────────────────────────── */
 
@@ -346,6 +348,74 @@ static void md_statement(FILE *out, const exp_group_sum_t *gs) {
     }
 }
 
+void exp_beacon_protection(const sloth_state_t *s, exp_bp_t *out) {
+    memset(out, 0, sizeof(*out));
+    if (!s) return;
+    for (int i = 0; i < s->beacon_count && i < MAX_BEACON_APS; i++) {
+        const beacon_ap_t *ap = &s->beacon_aps[i];
+        if (!mac_is_site(s, ap->bssid)) continue;
+        bp_view_t v = bcn_prot_view(ap);
+        int undecided   = v == BP_V_LEARNING;
+        int unprotected = !undecided && v != BP_V_PROTECTED;
+        out->aps++;
+        out->unprotected += unprotected;
+        out->undecided   += undecided;
+
+        int r = 0;
+        while (r < out->nrows && strcmp(out->row[r].ssid, ap->ssid) != 0) r++;
+        if (r == EXP_BP_ROWS) { out->more = 1; continue; }
+        exp_bp_row_t *row = &out->row[r];
+        if (r == out->nrows) {
+            snprintf(row->ssid, sizeof(row->ssid), "%s", ap->ssid);
+            out->nrows++;
+        }
+        row->aps++;
+        row->unprotected += unprotected;
+        row->undecided   += undecided;
+        row->capable     += v == BP_V_CAPABLE;
+        row->lost        += v == BP_V_LOST;
+    }
+}
+
+static void md_beacon_protection(FILE *out, const sloth_state_t *s) {
+    exp_bp_t b;
+    exp_beacon_protection(s, &b);
+    fprintf(out, "### Beacon protection of your access points\n\n");
+    if (b.aps == 0) {
+        fprintf(out, "Not assessed: no access point of the site is in the "
+                     "beacon table.\n\n");
+        return;
+    }
+    if (b.unprotected)
+        fprintf(out, "Beacon protection off on %d of %d access point%s. Forged "
+                     "channel-switch beacons can disconnect clients.",
+                b.unprotected, b.aps, b.aps == 1 ? "" : "s");
+    else if (b.undecided == 0)
+        fprintf(out, "Beacon protection on at all access points heard (%d).", b.aps);
+    else
+        fprintf(out, "No access point heard without beacon protection (%d heard).",
+                b.aps);
+    if (b.undecided)
+        fprintf(out, " Undecided, too few beacons heard: %d.", b.undecided);
+    fprintf(out, "\n\n");
+    if (!b.unprotected) return;
+    for (int i = 0; i < b.nrows; i++) {
+        const exp_bp_row_t *r = &b.row[i];
+        if (!r->unprotected) continue;
+        char ss[32 * 4 + 1];
+        wifi_snapshot_escape_md(r->ssid, ss, sizeof(ss));
+        fprintf(out, "- `%s`: off on %d of %d", r->ssid[0] ? ss : "(hidden)",
+                r->unprotected, r->aps);
+        if (r->capable) fprintf(out, "; %d announce%s it but sent no protected beacon",
+                                r->capable, r->capable == 1 ? "s" : "");
+        if (r->lost)    fprintf(out, "; %d had it before", r->lost);
+        fprintf(out, "\n");
+    }
+    if (b.more) fprintf(out, "- more SSIDs, in the counts above only\n");
+    fprintf(out, "\nFix: Turn beacon protection on at the AP. It needs management "
+                 "frame protection, and clients that support it.\n\n");
+}
+
 static void md_coverage(FILE *out, const exp_group_sum_t *gs) {
     if (!gs->assessed) {
         fprintf(out, " Rules: %d, not assessed.", gs->rules);
@@ -400,6 +470,7 @@ void exp_report_md(FILE *out, const sloth_state_t *s) {
                          "not listed._\n\n",
                     gs->outside, gs->outside == 1 ? "" : "s");
     }
+    md_beacon_protection(out, s);
 }
 
 static void json_str(FILE *out, const char *v) {
@@ -407,6 +478,23 @@ static void json_str(FILE *out, const char *v) {
     int off = 0;
     jsonl_escape(v ? v : "", buf, (int)sizeof(buf), &off);
     fprintf(out, "\"%s\"", buf);
+}
+
+static void json_beacon_protection(FILE *out, const sloth_state_t *s) {
+    exp_bp_t b;
+    exp_beacon_protection(s, &b);
+    fprintf(out, "\"beacon_protection\":{\"aps\":%d,\"unprotected\":%d,"
+                 "\"undecided\":%d,\"truncated\":%s,\"ssids\":[",
+            b.aps, b.unprotected, b.undecided, b.more ? "true" : "false");
+    for (int i = 0; i < b.nrows; i++) {
+        const exp_bp_row_t *r = &b.row[i];
+        fprintf(out, "%s{\"ssid\":", i ? "," : "");
+        json_str(out, r->ssid);
+        fprintf(out, ",\"aps\":%d,\"unprotected\":%d,\"capable\":%d,"
+                     "\"lost\":%d,\"undecided\":%d}",
+                r->aps, r->unprotected, r->capable, r->lost, r->undecided);
+    }
+    fprintf(out, "]}");
 }
 
 void exp_report_json(FILE *out, const sloth_state_t *s) {
@@ -451,7 +539,9 @@ void exp_report_json(FILE *out, const sloth_state_t *s) {
         }
         fprintf(out, "]}");
     }
-    fprintf(out, "]},\n");
+    fprintf(out, "],");
+    json_beacon_protection(out, s);
+    fprintf(out, "},\n");
 }
 
 /* ── The stream ───────────────────────────────────────────────────── */

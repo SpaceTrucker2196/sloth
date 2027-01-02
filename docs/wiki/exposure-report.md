@@ -10,7 +10,7 @@ type: reference
 
 **Sources**: issue #243 (from #241 item 6); FM 2-0 (2004) 1-30 (a commander lists the information to protect) and 1-111 (counterintelligence finds how an observer could collect it); `include/sloth_exposure.def` (the table); `src/exposure.c`; `docs/wiki/alert-remediation.md` (each line's fix); `tests/test_exposure.c`.
 
-**Last updated**: 2026-11-25 (#244: § 1, the grouped kinds are site question Q5's indicators), 2026-11-24 (#243 review: § 2 and § 6, a twin beaconing a designated SSID is not the site once BSSIDs are designated, a raw SSID is matched only where `SAE_PSK_REGRESSION` writes it, a camera is tied by its alert's `match_ip`; § 3's example is the test's sensor, not sensor B; § 4, the evidence fallback), 2026-11-24 (#243: first version)
+**Last updated**: 2027-01-02 (#300: § 4, beacon protection of the site's access points), 2026-11-25 (#244: § 1, the grouped kinds are site question Q5's indicators), 2026-11-24 (#243 review: § 2 and § 6, a twin beaconing a designated SSID is not the site once BSSIDs are designated, a raw SSID is matched only where `SAE_PSK_REGRESSION` writes it, a camera is tied by its alert's `match_ip`; § 3's example is the test's sensor, not sensor B; § 4, the evidence fallback), 2026-11-24 (#243: first version)
 
 ## 1. The groups
 
@@ -65,6 +65,20 @@ So an empty group is never silent: "nothing found" always comes with whether the
 The finding count is incidents (distinct alert keys) in scope; the evidence count is their `observations` summed (a finding with none recorded counts its `count`, at least 1); first and last seen are the earliest and newest sighting. The fix is the first **Fix** step of the kind's section of [[alert-remediation]], compiled in from `include/sloth_exposure.def`: `tests/test_exposure.c :: test_remedy_is_the_pages_first_fix_step` reads the page and fails, printing the page's current text, when the two differ. The section names kinds only, not the addresses or user names behind them; the report's own "Cleartext credential exposures" table is where those are.
 
 **`--report-json`**: the member `exposure`, after `risky_devices` and before `findings` (`coverage` stays last): `{"designated":false,"needs":[...]}`, or `{"designated":true,"ssids","bssids","rostered","groups":[...]}` with, per group, `group`, `title`, `state`, `findings`, `evidence`, `outside`, `assessed`, `rules`, the coverage counts and `why` when assessed, and `lines` (`kind`, `findings`, `evidence`, `first_seen`, `last_seen`, `remedy`).
+
+**Beacon protection of your access points** (#300), the section's last part, is a posture read off the beacon table and not a group of alerts: nearly every access point is without it, so an alert for each would say nothing. It counts the access points the table holds at the time of the report whose BSSID is the site's (§ 2, AIR), and gives one line per SSID that has one without protection:
+
+```
+### Beacon protection of your access points
+
+Beacon protection off on 2 of 3 access points. Forged channel-switch beacons can disconnect clients.
+
+- `HomeNet`: off on 2 of 3; 1 announces it but sent no protected beacon
+
+Fix: Turn beacon protection on at the AP. It needs management frame protection, and clients that support it.
+```
+
+An access point with protected beacons, but fewer than `bp.consec_mme` in a row, is counted as undecided, not as off. With none of the site's access points heard the part reads `Not assessed`. The source is Vanhoef, Adhikari and Poepper, WiSec 2020 (`research/papers/beacon-protection-wisec2020.md`); the states are `src/bcn_prot.h`'s. In `--report-json` it is the `exposure` object's `beacon_protection`: `aps`, `unprotected`, `undecided`, `truncated` and `ssids` (at most 32: `ssid`, `aps`, `unprotected`, `capable`, `lost`, `undecided`). `exposure_summary` does not carry it; the `beacon` record has each BSSID's state as `bp`.
 
 ## 5. On the stream
 

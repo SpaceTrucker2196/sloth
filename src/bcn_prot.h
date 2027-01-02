@@ -70,4 +70,18 @@ void bcn_prot_merge(beacon_ap_t *ap, const beacon_rsn_t *rsn,
 
 const char *bcn_prot_why(int why);
 
+/* What the sensor can say about an AP's beacon protection, from the
+ * state above: the one reading behind the [b] list, the exposure report
+ * and the beacon record's `bp`. */
+typedef enum {
+    BP_V_OFF = 0,     /* not announced in its newest beacon */
+    BP_V_CAPABLE,     /* announced (Ext Cap bit 84), no usable MME */
+    BP_V_LEARNING,    /* MMEs heard, fewer than bp.consec_mme in a row */
+    BP_V_LOST,        /* was protected, and its beacons are not now */
+    BP_V_PROTECTED
+} bp_view_t;
+bp_view_t bcn_prot_view(const beacon_ap_t *ap);
+/* "off", "capable", "learning", "lost", "protected". */
+const char *bcn_prot_view_name(bp_view_t v);
+
 #endif

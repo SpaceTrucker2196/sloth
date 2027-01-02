@@ -17,6 +17,7 @@
 #include "db.h"
 #include "posture.h"
 #include "exposure.h"
+#include "bcn_prot.h"
 #include "alerts.h"
 
 /*
@@ -959,6 +960,94 @@ static void test_record_undesignated(void) {
     end();
 }
 
+/* ── beacon protection of the site's APs (#300) ────────────────────── */
+
+static beacon_ap_t *bp_ap(int last, const char *ssid, bp_view_t v) {
+    beacon_ap_t *a = &g_s.beacon_aps[g_s.beacon_count++];
+    memset(a, 0, sizeof(*a));
+    a->bssid[0] = 0x02;
+    a->bssid[5] = (uint8_t)last;
+    snprintf(a->ssid, sizeof(a->ssid), "%s", ssid);
+    a->bp_capable = v != BP_V_OFF;
+    if (v == BP_V_LEARNING) a->bp_consec_mme = 2;
+    if (v == BP_V_PROTECTED || v == BP_V_LOST) a->bp_state = BP_STATE_PROTECTED;
+    if (v == BP_V_LOST) a->bp.lost_ts = 1800000000;
+    return a;
+}
+
+#define BP_HEAD "### Beacon protection of your access points\n\n"
+
+static void test_beacon_protection_lines(void) {
+    begin();
+    ASSERT(ownership_add_ssid("HomeNet"));
+    ASSERT(ownership_add_ssid("Io`T"));
+    ASSERT(contains(md(), BP_HEAD "Not assessed: no access point of the site is "
+                                  "in the beacon table.\n\n"));
+    bp_ap(1, "HomeNet", BP_V_PROTECTED);
+    /* A neighbour without it is not the site's business. */
+    bp_ap(9, "Neighbour", BP_V_OFF);
+    ASSERT(contains(md(), BP_HEAD "Beacon protection on at all access points "
+                                  "heard (1).\n\n"));
+    bp_ap(2, "HomeNet", BP_V_LEARNING);
+    ASSERT(contains(md(), BP_HEAD "No access point heard without beacon protection "
+                                  "(2 heard). Undecided, too few beacons heard: 1.\n\n"));
+    ASSERT(!contains(g_buf, "Fix: Turn beacon protection on"));
+
+    bp_ap(3, "Io`T", BP_V_OFF);
+    bp_ap(4, "HomeNet", BP_V_CAPABLE);
+    bp_ap(5, "HomeNet", BP_V_LOST);
+    ASSERT(contains(md(), BP_HEAD
+        "Beacon protection off on 3 of 5 access points. Forged channel-switch "
+        "beacons can disconnect clients. Undecided, too few beacons heard: 1.\n\n"
+        "- `HomeNet`: off on 2 of 4; 1 announces it but sent no protected beacon; "
+        "1 had it before\n"
+        /* The name's backtick would end the code span. */
+        "- `Io\\x60T`: off on 1 of 1\n\n"
+        "Fix: Turn beacon protection on at the AP."));
+    ASSERT(!contains(g_buf, "Neighbour"));
+    ASSERT(contains(json(),
+        "],\"beacon_protection\":{\"aps\":5,\"unprotected\":3,\"undecided\":1,"
+        "\"truncated\":false,\"ssids\":["
+        "{\"ssid\":\"HomeNet\",\"aps\":4,\"unprotected\":2,\"capable\":1,"
+        "\"lost\":1,\"undecided\":1},"
+        "{\"ssid\":\"Io`T\",\"aps\":1,\"unprotected\":1,\"capable\":0,"
+        "\"lost\":0,\"undecided\":0}]}},\n"));
+
+    /* Once a BSSID is designated, a twin that beacons the name is not
+     * the site's AP; a hidden one that is designated is. */
+    ASSERT(ownership_add_bssid("02:00:00:00:00:01"));
+    ASSERT(ownership_add_bssid("02:00:00:00:00:06"));
+    bp_ap(6, "", BP_V_OFF);
+    ASSERT(contains(md(), "off on 1 of 2 access points."));
+    ASSERT(contains(g_buf, "\n- `(hidden)`: off on 1 of 1\n"));
+    ASSERT(!contains(g_buf, "- `HomeNet`"));
+    end();
+}
+
+/* More SSIDs than rows: every AP stays in the totals. */
+static void test_beacon_protection_row_limit(void) {
+    begin();
+    for (int i = 0; i < EXP_BP_ROWS + 2; i++) {
+        char mac[18], ss[16];
+        snprintf(mac, sizeof(mac), "02:00:00:00:00:%02x", i + 1);
+        snprintf(ss, sizeof(ss), "net%d", i);
+        bp_ap(i + 1, ss, BP_V_OFF);
+        (void)ownership_add_ssid(ss);
+        (void)ownership_add_bssid(mac);
+        (void)ownership_add_known_mac(mac);
+    }
+    exp_bp_t b;
+    exp_beacon_protection(&g_s, &b);
+    ASSERT_EQ(b.aps, EXP_BP_ROWS + 2);
+    ASSERT_EQ(b.unprotected, EXP_BP_ROWS + 2);
+    ASSERT_EQ(b.nrows, EXP_BP_ROWS);
+    ASSERT_EQ(b.more, 1);
+    ASSERT_EQ(b.row[EXP_BP_ROWS - 1].aps, 1);
+    ASSERT(contains(md(), "- more SSIDs, in the counts above only\n"));
+    ASSERT(contains(json(), "\"truncated\":true"));
+    end();
+}
+
 void run_exposure_tests(void) {
     TEST_SUITE("exposure report (#243)");
     RUN_TEST(test_def_matches_alert_list);
@@ -977,4 +1066,6 @@ void run_exposure_tests(void) {
     RUN_TEST(test_not_assessed_before_a_sample);
     RUN_TEST(test_record);
     RUN_TEST(test_record_undesignated);
+    RUN_TEST(test_beacon_protection_lines);
+    RUN_TEST(test_beacon_protection_row_limit);
 }
