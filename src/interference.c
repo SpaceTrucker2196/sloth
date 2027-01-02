@@ -26,23 +26,6 @@ static const char *sev_word(int s) {
     return s >= ALERT_SEV_CRIT ? "CRIT" : s == ALERT_SEV_WARN ? "WARN" : "INFO";
 }
 
-/* An SSID for Markdown: the snapshot file's lossless escape, and then
- * each byte Markdown would act on as \xHH, so a name heard on the air
- * cannot format the report. */
-static void md_ssid(const char *in, char *out, size_t cap) {
-    char esc[32 * 4 + 1];
-    wifi_snapshot_escape(in ? in : "", esc, sizeof(esc));
-    size_t o = 0;
-    for (const char *p = esc; *p && o + 5 < cap; p++) {
-        if (strchr("`|<>*_[]#!~&", *p)) {
-            o += (size_t)snprintf(out + o, cap - o, "\\x%02x", (unsigned char)*p);
-        } else {
-            out[o++] = *p;
-        }
-    }
-    out[o] = '\0';
-}
-
 /* coverage_interval figures over a window. */
 typedef struct {
     int       rows;
@@ -244,7 +227,7 @@ static void aps_lines(FILE *out, const site_db_t *d, time_t f, time_t l,
         n++;
         if (n > IFR_MAX_APS) continue;
         char ss[32 * 4 * 4 + 1];
-        md_ssid((const char *)sqlite3_column_text(st, 1), ss, sizeof(ss));
+        wifi_snapshot_escape_md((const char *)sqlite3_column_text(st, 1), ss, sizeof(ss));
         fprintf(out, "  - %s \"%s\", %d client%s",
                 sqlite3_column_text(st, 0) ? (const char *)sqlite3_column_text(st, 0) : "-",
                 ss, sqlite3_column_int(st, 4),

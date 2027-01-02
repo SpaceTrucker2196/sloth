@@ -110,6 +110,24 @@ void exp_summarise(const sloth_state_t *s, exp_group_sum_t out[EXP_G_COUNT]);
 /* Comma-joined reason words of a `why` mask, in cov_reason_t order. */
 int exp_why_str(unsigned why, char *out, size_t sz);
 
+/* Beacon protection of the site's own access points (#300): those the
+ * beacon table holds now whose BSSID is the site's (the AIR scope's
+ * test), one row per SSID in table order. A posture read off the table,
+ * not an alert: nearly every AP is without it. `unprotected` counts the
+ * off, capable and lost ones; `undecided` those with too few protected
+ * beacons heard to say. */
+typedef struct {
+    char ssid[33];      /* "" when hidden */
+    int  aps, unprotected, capable, lost, undecided;
+} exp_bp_row_t;
+#define EXP_BP_ROWS 32
+typedef struct {
+    int          aps, unprotected, undecided;
+    int          nrows, more;         /* SSIDs past EXP_BP_ROWS: counted only */
+    exp_bp_row_t row[EXP_BP_ROWS];
+} exp_bp_t;
+void exp_beacon_protection(const sloth_state_t *s, exp_bp_t *out);
+
 /* The posture report's section (src/posture.c): Markdown `## What this
  * site reveals`; JSON the member `  "exposure": {...}`, a comma and a
  * newline. */

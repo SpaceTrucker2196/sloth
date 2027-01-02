@@ -25,6 +25,7 @@
 #include "wired_attach.h"
 #include "secure_file.h"
 #include "beacon_snoop.h"
+#include "bcn_prot.h"          /* beacon.bp (JSONL 2.31.0, #300) */
 #include "captive_portal.h"
 #include "sensors.h"
 #include "bandwidth.h"
@@ -493,6 +494,26 @@ static void emit_probe_lat(char *buf, int *off, const uint8_t bssid[6]) {
             (unsigned)w->n, (unsigned)w->med_us);
 }
 
+/* beacon.bp (JSONL 2.31.0, #300): the beacon protection this sensor
+ * learned for the BSSID (bcn_prot.h). The MME members are present only
+ * once one was heard, `since` and `lost_ts` only when they are known.
+ * bipn is raw and moves with every beacon: like probe_lat, it stays out
+ * of a change-only signature should the record gain one. */
+static void emit_bp(char *buf, int *off, const beacon_ap_t *e) {
+    appendf(buf, LINEBUF, off, ",\"bp\":{\"state\":\"%s\",\"capable\":%d",
+            bcn_prot_view_name(bcn_prot_view(e)), e->bp_capable ? 1 : 0);
+    if (e->mme_mic_len)
+        appendf(buf, LINEBUF, off,
+                ",\"mic_len\":%u,\"key_id\":%u,\"bipn\":%llu",
+                (unsigned)e->mme_mic_len, (unsigned)e->mme_key_id,
+                (unsigned long long)e->mme_bipn_max);
+    if (e->bp.since)
+        appendf(buf, LINEBUF, off, ",\"since\":%lld", (long long)e->bp.since);
+    if (e->bp.lost_ts)
+        appendf(buf, LINEBUF, off, ",\"lost_ts\":%lld", (long long)e->bp.lost_ts);
+    appendf(buf, LINEBUF, off, "}");
+}
+
 void jsonl_emit_beacons(const sloth_state_t *s) {
     if (!any_sink() || !s) return;
     time_t now = sloth_wall();
@@ -620,6 +641,7 @@ void jsonl_emit_beacons(const sloth_state_t *s) {
             if (hp >= 0)
                 kv_int(buf, LINEBUF, &off, "harvest_posture", hp);
         }
+        emit_bp(buf, &off, e);
         end_obj(buf, LINEBUF, &off);
         emit_line(buf);
     }

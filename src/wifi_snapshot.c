@@ -222,6 +222,20 @@ void wifi_snapshot_escape(const char *in, char *out, size_t cap) {
     field_escape(in, out, cap);
 }
 
+void wifi_snapshot_escape_md(const char *in, char *out, size_t cap) {
+    char esc[32 * 4 + 1];
+    wifi_snapshot_escape(in ? in : "", esc, sizeof(esc));
+    size_t o = 0;
+    for (const char *p = esc; *p && o + 5 < cap; p++) {
+        if (strchr("`|<>*_[]#!~&", *p)) {
+            o += (size_t)snprintf(out + o, cap - o, "\\x%02x", (unsigned char)*p);
+        } else {
+            out[o++] = *p;
+        }
+    }
+    out[o] = '\0';
+}
+
 void wifi_snapshot_row(FILE *f, const char *bssid, const char *ssid,
                        const char *enc, int channel, const char *akm,
                        int mfp, const char *vendor) {

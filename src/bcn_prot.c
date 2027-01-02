@@ -60,6 +60,24 @@ void bcn_prot_note_element(beacon_rsn_t *rsn, const uint8_t *ie, int tln) {
     rsn->bp_pl[c] = h ? h : 1u;
 }
 
+bp_view_t bcn_prot_view(const beacon_ap_t *ap) {
+    if (ap->bp_state == BP_STATE_PROTECTED)
+        return ap->bp.lost_ts ? BP_V_LOST : BP_V_PROTECTED;
+    if (ap->bp_consec_mme > 0) return BP_V_LEARNING;
+    return ap->bp_capable ? BP_V_CAPABLE : BP_V_OFF;
+}
+
+const char *bcn_prot_view_name(bp_view_t v) {
+    switch (v) {
+    case BP_V_CAPABLE:   return "capable";
+    case BP_V_LEARNING:  return "learning";
+    case BP_V_LOST:      return "lost";
+    case BP_V_PROTECTED: return "protected";
+    case BP_V_OFF:       break;
+    }
+    return "off";
+}
+
 const char *bcn_prot_why(int why) {
     switch (why) {
     case BP_WHY_NO_MME:   return "no MIC element";

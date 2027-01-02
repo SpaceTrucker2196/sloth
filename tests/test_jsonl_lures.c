@@ -281,13 +281,48 @@ static void test_beacon_carries_the_harvest_posture(void) {
     const char *b = lure_read();
     harvest_clear();
     ASSERT_EQ(count_of(b, "\"type\":\"beacon\""), 3);
-    ASSERT_EQ(count_of(b, ",\"harvest_posture\":1}\n"), 1);
-    ASSERT_EQ(count_of(b, ",\"harvest_posture\":0}\n"), 1);
+    ASSERT_EQ(count_of(b, ",\"harvest_posture\":1,\"bp\":{"), 1);
+    ASSERT_EQ(count_of(b, ",\"harvest_posture\":0,\"bp\":{"), 1);
     ASSERT_EQ(count_of(b, "harvest_posture"), 2);
     const char *line = strstr(b, "\"ssid\":\"net0\"");
     const char *nl = line ? strchr(line, '\n') : NULL;
-    const char *hp = line ? strstr(line, "\"harvest_posture\":1}") : NULL;
+    const char *hp = line ? strstr(line, "\"harvest_posture\":1,") : NULL;
     ASSERT(hp != NULL && nl != NULL && hp < nl);
+}
+
+/* beacon.bp (JSONL 2.31.0, #300): last in the record, always there; the
+ * MME members only once one was heard, `since` only for a protected
+ * BSSID and `lost_ts` only for a loss. */
+static void test_beacon_carries_the_protection_state(void) {
+    lure_open();
+    for (int i = 0; i < 4; i++) {
+        beacon_ap_t *a = &g_ls.beacon_aps[i];
+        a->bssid[5] = (uint8_t)(i + 1);
+        snprintf(a->ssid, sizeof(a->ssid), "net%d", i);
+    }
+    g_ls.beacon_aps[1].bp_capable = 1;
+    for (int i = 2; i < 4; i++) {
+        beacon_ap_t *a = &g_ls.beacon_aps[i];
+        a->bp_state     = BP_STATE_PROTECTED;
+        a->bp_capable   = i == 2;
+        a->mme_mic_len  = 16;
+        a->mme_key_id   = 6;
+        a->mme_bipn_max = 281474976710655ull;    /* 48 bits, all set */
+        a->bp.since     = 1800000000;
+    }
+    g_ls.beacon_aps[3].bp.lost_ts = 1800000100;
+    g_ls.beacon_count = 4;
+    jsonl_emit_beacons(&g_ls);
+    const char *b = lure_read();
+    ASSERT_EQ(count_of(b, "\"bp\":{"), 4);
+    ASSERT_EQ(count_of(b, ",\"bp\":{\"state\":\"off\",\"capable\":0}}\n"), 1);
+    ASSERT_EQ(count_of(b, ",\"bp\":{\"state\":\"capable\",\"capable\":1}}\n"), 1);
+    ASSERT_EQ(count_of(b, ",\"bp\":{\"state\":\"protected\",\"capable\":1,"
+                          "\"mic_len\":16,\"key_id\":6,\"bipn\":281474976710655,"
+                          "\"since\":1800000000}}\n"), 1);
+    ASSERT_EQ(count_of(b, ",\"bp\":{\"state\":\"lost\",\"capable\":0,"
+                          "\"mic_len\":16,\"key_id\":6,\"bipn\":281474976710655,"
+                          "\"since\":1800000000,\"lost_ts\":1800000100}}\n"), 1);
 }
 
 /* No sink: no work and nothing remembered, so a row seen while nobody
@@ -318,6 +353,7 @@ void run_jsonl_lures_tests(void) {
     RUN_TEST(test_harvest_qevict_is_a_change);
     RUN_TEST(test_eapol_record_carries_the_cluster);
     RUN_TEST(test_beacon_carries_the_harvest_posture);
+    RUN_TEST(test_beacon_carries_the_protection_state);
     RUN_TEST(test_lures_change_only);
     RUN_TEST(test_lures_gone);
     RUN_TEST(test_station_gone_when_answered);

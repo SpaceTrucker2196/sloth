@@ -80,4 +80,9 @@ void wifi_snapshot_row(FILE *f, const char *bssid, const char *ssid,
                        const char *enc, int channel, const char *akm,
                        int mfp, const char *vendor);
 
+/* An SSID for a Markdown report: the lossless escape above, and then
+ * each byte Markdown would act on as \xHH, so a name heard on the air
+ * cannot format the report. */
+void wifi_snapshot_escape_md(const char *in, char *out, size_t cap);
+
 #endif /* WIFI_SNAPSHOT_H */

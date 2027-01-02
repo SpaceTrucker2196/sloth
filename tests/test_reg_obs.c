@@ -310,27 +310,28 @@ static void test_list_reg_column_flexes_with_width(void) {
     ASSERT_SCREEN_HAS("US/O TPC17 PC3");
     ASSERT(list_row_on_one_line());
 
-    /* 159 columns leave 159 - 146 = 13 for REG: room for two tokens.
-     * (146: the row before REG gained the 14-cell distance column.) */
-    draw_at(40, 159);
+    /* 165 columns leave 165 - 152 = 13 for REG: room for two tokens.
+     * (152: the row before REG gained the 14-cell distance column, and
+     * the 6 of BP.) */
+    draw_at(40, 165);
     ASSERT_SCREEN_HAS("US/O TPC17");
     ASSERT_SCREEN_LACKS("PC3");
     ASSERT(list_row_on_one_line());
 
-    /* 150 is the narrowest that fits the 4-cell floor on one line. */
-    draw_at(40, 150);
+    /* 156 is the narrowest that fits the 4-cell floor on one line. */
+    draw_at(40, 156);
     ASSERT_SCREEN_HAS("US/O");
     ASSERT(list_row_on_one_line());
 
     /* Below it the column is dropped, not forced in: rows that fit
-     * without REG (143-149 columns) must not start wrapping because of
+     * without REG (149-155 columns) must not start wrapping because of
      * it. Seen to fail with the floor clamped up (REG drawn at 4 cells)
      * instead of dropped. */
-    draw_at(40, 149);
+    draw_at(40, 155);
     ASSERT_SCREEN_LACKS("US/O");
     ASSERT_SCREEN_LACKS("REG");
     ASSERT(list_row_on_one_line());
-    draw_at(40, 144);
+    draw_at(40, 150);
     ASSERT_SCREEN_LACKS("US/O");
     ASSERT(list_row_on_one_line());
 
