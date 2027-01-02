@@ -978,6 +978,7 @@ int beacon_parse_ies(const uint8_t *ies, int ies_len, int privacy,
          * yesterday. It is still a fault, so the tally sees it. */
         sh_parse_fault_note(SH_PF_IE_OVERRUN);
         if (rsn_out && it.len - it.off >= 2) rsn_out->ie_overruns++;
+        if (rsn_out) rsn_out->ies_cut = 1;
     }
 
     if (rsn_out) {
@@ -1007,7 +1008,6 @@ int beacon_parse_ies(const uint8_t *ies, int ies_len, int privacy,
         }
     }
 
-    if (rsn_out) rsn_out->body_hash = bcn_prot_body_hash(ies, ies_len);
     if (rsn_out) rsn_out->reg = reg;
     if (rsn_out) rsn_out->reg6g = reg6g;
     if (reg_out) *reg_out = reg;
@@ -1120,6 +1120,7 @@ int beacon_parse_frame(const dot11_frame_t *f, int8_t signal,
         rsn_out->tsf       = tsf;
         rsn_out->has_tsf   = 1;
         rsn_out->tsf_bi_tu = (uint16_t)bi_tu;
+        rsn_out->body_hash = bcn_prot_body_hash(dot11 + hdr + 8, len - hdr - 8);
     }
     return ok;
 }

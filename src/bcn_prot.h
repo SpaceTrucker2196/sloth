@@ -23,7 +23,8 @@
  * finding only when the AP's own stream goes on after it: same Key ID,
  * same MIC length, a higher BIPN. Two transmitters are then using the
  * BSSID. A new stream that stays for bp.consec_mme beacons replaces the
- * one followed and drops what was pending.
+ * one followed and drops what was pending, and a late beacon from
+ * before its start is not judged against it.
  *
  * Not seen: a forgery while the AP itself is not heard (it is a loss of
  * protection then, BCN_PROT_DOWNGRADE), and a single frame with a BIPN
@@ -42,8 +43,12 @@
  * differ by the delivery delay of their drivers. Above that, below one
  * replayed by hand. Not measured. */
 #define BP_SLACK_US      250000
-/* The AP's stream must go on at least this long after the odd frame. */
+/* The AP's stream must go on at least this long after the odd frame.
+ * Pending frames are also kept apart by this much. */
 #define BP_CONFIRM_US    50000
+/* A capture time this far before the stream's start is the host's clock
+ * set back, not a late frame. */
+#define BP_STEP_US       10000000
 /* No protected beacon for this long before protection counts as lost:
  * a forger sending faster than the AP fits many beacons between two
  * real ones, and a hopping radio hears the AP in short visits. */
@@ -54,9 +59,9 @@
 /* One element of a beacon, into rsn->bp_pl[]. ie is the element header. */
 void bcn_prot_note_element(beacon_rsn_t *rsn, const uint8_t *ie, int tln);
 
-/* Hash of the whole element list. The Timestamp is outside it, as it is
- * outside the MIC: the sender's radio writes it. */
-uint64_t bcn_prot_body_hash(const uint8_t *ies, int len);
+/* Hash of the frame body from the Beacon Interval on. The Timestamp is
+ * outside it, as it is outside the MIC: the sender's radio writes it. */
+uint64_t bcn_prot_body_hash(const uint8_t *body, int len);
 
 /* Learn and judge one beacon of `ap`. Caller holds the beacon table's
  * lock. event_id cites the frame (0: not retained). */

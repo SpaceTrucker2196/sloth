@@ -17,10 +17,11 @@ researched: 2027-01-02
 `BP_STATE_PROTECTED`: `bp.consec_mme` (5) beacons in a row with Extended
 Capabilities bit 84 set and a Management MIC Element (MME) as the last
 element. A beacon is held as pending when it has no MME, elements follow
-the MME, the MIC has another length, or the Key ID is another one. It
+the MME, the MIC has another length, the Key ID is another one, or the
+newest packet number comes again with another body. It
 becomes a finding when a beacon of the AP's own stream (same Key ID, same
 MIC length, a higher packet number) was captured more than 50 ms after
-it. The newest packet number with another body is a finding at once.
+it. A beacon captured before the stream began is not judged.
 
 `rule_bcn_prot_forged()` reports a finding for 60 s after its newest
 frame, under the key `bpforge:<bssid>`.

@@ -25,7 +25,8 @@ static time_t   bt_wall(void) { return (time_t)(g_us / 1000000); }
 static uint64_t bt_mono(void) { return (uint64_t)(g_us / 1000); }
 static sloth_state_t g_s;
 
-enum { NO_MME = 1, NO_BIT = 2, TAIL = 4, MIC16 = 8, TAIL4 = 16 };
+enum { NO_MME = 1, NO_BIT = 2, TAIL = 4, MIC16 = 8, TAIL4 = 16,
+       ODD1 = 32 };
 
 typedef struct {
     int      flags;
@@ -34,6 +35,7 @@ typedef struct {
     const uint8_t *extra; int extra_n;   /* whole elements, after the SSID */
     uint8_t  body;                       /* one octet that tells bodies apart */
     int      snapped;
+    uint8_t  tu;                         /* beacon interval, 0 = 100 TU */
     uint64_t ev;
 } bcn_t;
 
@@ -43,7 +45,7 @@ static int build(uint8_t *f, const bcn_t *b) {
     memset(f + 4, 0xff, 6);
     memcpy(f + 10, AP, 6);
     memcpy(f + 16, AP, 6);
-    f[32] = 100;                          /* 100 TU */
+    f[32] = b->tu ? b->tu : 100;
     f[34] = 0x11;                         /* ESS, Privacy */
     int n = 36;
     f[n++] = 0; f[n++] = 3; f[n++] = 'L'; f[n++] = 'a'; f[n++] = 'b';
@@ -63,6 +65,7 @@ static int build(uint8_t *f, const bcn_t *b) {
     }
     if (b->flags & TAIL)  { f[n++] = 221; f[n++] = 3; f[n++] = 0; f[n++] = 1; f[n++] = 2; }
     if (b->flags & TAIL4) { f[n++] = 200; f[n++] = 2; f[n++] = 0; f[n++] = 0; }
+    if (b->flags & ODD1)  f[n++] = 221;
     return n;
 }
 
@@ -180,14 +183,36 @@ static void test_each_wrong_mme(void) {
     }
 }
 
-/* One packet number on two bodies needs no second opinion. */
+/* One packet number on two bodies. The second case is a copy of the
+ * frame, captured beside it, with only the Beacon Interval changed. */
 static void test_newest_number_twice_with_another_body(void) {
+    for (int k = 0; k < 2; k++) {
+        start();
+        uint64_t pn = ap_sends(10, 6, 100);
+        bcn_t b = { .key = 6, .bipn = 109, .body = k ? 109 : 0xee,
+                    .tu = k ? 200 : 100 };
+        hear_at(&b, g_us + 900);
+        ASSERT(silent());
+        ap_sends(1, 6, pn);
+        const alert_t *a = alert_of(ALERT_TYPE_BCN_PROT_FORGED);
+        ASSERT(a != NULL);
+        if (a) ASSERT(strstr(a->detail, "packet number used twice") != NULL);
+        done();
+    }
+}
+
+/* An AP that restarts right after it was learned comes back to its
+ * newest number with a new key, so with another body. */
+static void test_restart_back_to_the_newest_number(void) {
     start();
-    ap_sends(10, 6, 100);
-    between((bcn_t){ .key = 6, .bipn = 109, .body = 0xee });
-    const alert_t *a = alert_of(ALERT_TYPE_BCN_PROT_FORGED);
-    ASSERT(a != NULL);
-    if (a) ASSERT(strstr(a->detail, "packet number used twice") != NULL);
+    ap_sends(5, 6, 1);
+    g_us += 2000000;
+    for (int i = 1; i <= 9; i++) {
+        g_us += TBTT_US;
+        bcn_t b = { .key = 6, .bipn = (uint64_t)i, .body = (uint8_t)(100 + i) };
+        hear(&b);
+        ASSERT(silent());
+    }
     done();
 }
 
@@ -258,6 +283,155 @@ static void test_restart_and_rotation_are_silent(void) {
     ASSERT_EQ((int)g_s.beacon_aps[0].mme_key_id, 7);
     ASSERT_EQ((long long)g_s.beacon_aps[0].mme_bipn_max, 30);
     (void)pn;
+    done();
+}
+
+/* A second radio hands over the old key's last beacons after the
+ * rotation was followed. */
+static void test_late_frame_from_before_a_rotation(void) {
+    start();
+    uint64_t old = ap_sends(10, 6, 100);
+    int64_t at = g_us + 1000;
+    uint64_t pn = ap_sends(6, 7, 1);
+    for (int i = 0; i < 2; i++) {
+        bcn_t b = { .key = 6, .bipn = old, .flags = i ? NO_MME : 0 };
+        hear_at(&b, at);
+    }
+    ap_sends(2, 7, pn);
+    ASSERT(silent());
+    done();
+}
+
+/* The same across a restart that kept the Key ID: the old number is the
+ * higher one and must not become the stream's. */
+static void test_late_frame_from_before_a_restart(void) {
+    start();
+    uint64_t old = ap_sends(10, 6, 5000);
+    int64_t at = g_us + 1000;
+    uint64_t pn = ap_sends(6, 6, 1);
+    bcn_t b = { .key = 6, .bipn = old };
+    hear_at(&b, at);
+    ap_sends(1, 6, pn);
+    ASSERT(silent());
+    ASSERT_EQ((long long)g_s.beacon_aps[0].mme_bipn_max, (long long)pn);
+    done();
+}
+
+/* The host's clock goes back an hour: judging goes on. */
+static void test_clock_set_back(void) {
+    start();
+    uint64_t pn = ap_sends(10, 6, 100);
+    g_us -= 3600 * 1000000LL;
+    pn = ap_sends(5, 6, pn);
+    between((bcn_t){ .flags = NO_MME });
+    ap_sends(1, 6, pn);
+    beacon_snapshot(&g_s);
+    ASSERT_EQ((int)g_s.beacon_aps[0].bp.forged.n, 1);
+    done();
+}
+
+/* Delivered late, the AP's beacon settles the frame before it on the
+ * air, not the one after it. */
+static void test_late_beacon_settles_only_what_came_before(void) {
+    start();
+    uint64_t pn = ap_sends(10, 6, 100);
+    int64_t t = g_us;
+    bcn_t a1 = { .flags = NO_MME };
+    bcn_t a2 = { .flags = NO_MME, .extra = CSA13, .extra_n = 5 };
+    hear_at(&a1, t + 20000);
+    hear_at(&a2, t + 2 * TBTT_US);
+    pn = ap_sends(1, 6, pn);
+    const alert_t *a = alert_of(ALERT_TYPE_BCN_PROT_FORGED);
+    ASSERT(a != NULL);
+    if (a) {
+        ASSERT(strstr(a->detail, ", 1 forged") != NULL);
+        ASSERT(strstr(a->detail, "carries") == NULL);
+    }
+    ap_sends(2, 6, pn);
+    a = alert_of(ALERT_TYPE_BCN_PROT_FORGED);
+    ASSERT(a != NULL);
+    if (a) {
+        ASSERT(strstr(a->detail, ", 2 forged") != NULL);
+        ASSERT(strstr(a->detail, "carries channel switch to 13") != NULL);
+    }
+    done();
+}
+
+/* More separate frames than there are slots: none is lost. */
+static void test_many_frames_while_the_ap_is_not_heard(void) {
+    start();
+    uint64_t pn = ap_sends(10, 6, 100);
+    for (int i = 0; i < 6; i++) {
+        g_us += TBTT_US;
+        bcn_t b = { .flags = NO_MME, .extra = i ? NULL : CSA13,
+                    .extra_n = i ? 0 : 5 };
+        hear(&b);
+    }
+    ap_sends(2, 6, pn + 6);
+    const alert_t *a = alert_of(ALERT_TYPE_BCN_PROT_FORGED);
+    ASSERT(a != NULL);
+    if (a) {
+        ASSERT(strstr(a->detail, ", 6 forged") != NULL);
+        ASSERT(strstr(a->detail, "carries channel switch to 13") != NULL);
+    }
+    done();
+}
+
+/* Two frames close together wait for the later one's 50 ms, and both are
+ * cited, with what each carried, when they settle. */
+static void test_what_a_settled_group_says(void) {
+    static const uint8_t own[5] = { 37, 3, 1, 36, 9 };
+    start();
+    ap_sends(10, 6, 100);
+    bcn_t o = { .key = 6, .bipn = 110, .extra = own, .extra_n = 5 };
+    g_us += TBTT_US;
+    hear(&o);
+    bcn_t a1 = { .flags = NO_MME, .extra = CSA13, .extra_n = 5, .ev = 71 };
+    bcn_t a2 = { .flags = NO_MME, .extra = own, .extra_n = 5, .ev = 72 };
+    hear_at(&a1, g_us + 30000);
+    hear_at(&a2, g_us + 70000);
+    o.bipn = 111; g_us += TBTT_US; hear(&o);
+    ASSERT(silent());
+    /* A third, in a group of its own, settles with them. */
+    bcn_t a3 = { .flags = NO_MME, .ev = 73 };
+    hear_at(&a3, g_us + 45000);
+    o.bipn = 112; o.ev = 99; g_us += TBTT_US; hear(&o);
+    const alert_t *a = alert_of(ALERT_TYPE_BCN_PROT_FORGED);
+    ASSERT(a != NULL);
+    if (a) {
+        ASSERT(strstr(a->detail, ", 3 forged") != NULL);
+        ASSERT(strstr(a->detail, "carries channel switch to 13") != NULL);
+        int seen = 0;
+        for (int i = 0; i < 4; i++) {
+            if (a->evidence_ids[i] == 71) seen |= 1;
+            if (a->evidence_ids[i] == 72) seen |= 2;
+            if (a->evidence_ids[i] == 73) seen |= 4;
+            if (a->evidence_ids[i] == 99) seen |= 8;
+        }
+        ASSERT_EQ(seen, 15);
+    }
+    /* One more within the minute does not take the switch away. */
+    between((bcn_t){ .flags = NO_MME });
+    o.bipn = 113; g_us += TBTT_US; hear(&o);
+    a = alert_of(ALERT_TYPE_BCN_PROT_FORGED);
+    ASSERT(a != NULL);
+    if (a) {
+        ASSERT(strstr(a->detail, ", 4 forged") != NULL);
+        ASSERT(strstr(a->detail, "carries channel switch to 13") != NULL);
+    }
+    done();
+}
+
+/* Every beacon arrives twice, as with two radios on one channel. */
+static void test_second_radios_copies_are_silent(void) {
+    start();
+    for (uint64_t pn = 100; pn < 120; pn++) {
+        bcn_t b = { .key = 6, .bipn = pn, .body = (uint8_t)pn };
+        g_us += TBTT_US;
+        hear(&b);
+        hear_at(&b, g_us + 700);
+    }
+    ASSERT(silent());
     done();
 }
 
@@ -341,8 +515,10 @@ static void test_capture_faults_are_not_judged(void) {
     static const bcn_t c[] = {
         { .flags = NO_MME, .snapped = 1 },
         { .flags = TAIL4, .key = 6, .bipn = 110 },
+        /* one octet where an element should be: the list was cut */
+        { .flags = NO_MME | ODD1 },
     };
-    for (size_t i = 0; i < 2; i++) {
+    for (size_t i = 0; i < 3; i++) {
         start();
         uint64_t pn = ap_sends(10, 6, 100);
         between(c[i]);
@@ -379,15 +555,52 @@ static void test_payload_is_against_the_aps_own(void) {
     const alert_t *a = alert_of(ALERT_TYPE_BCN_PROT_FORGED);
     ASSERT(a != NULL);
     if (a) ASSERT(strstr(a->detail, "carries") == NULL);
+    /* A switch to another channel than the AP's is the forger's. */
+    o.bipn = 112;
+    g_us += TBTT_US;
+    hear(&o);
+    between((bcn_t){ .flags = NO_MME, .extra = CSA13, .extra_n = 5 });
+    ap_sends(1, 6, 113);
+    a = alert_of(ALERT_TYPE_BCN_PROT_FORGED);
+    ASSERT(a != NULL);
+    if (a) {
+        ASSERT_EQ(a->sev, ALERT_SEV_CRIT);
+        ASSERT(strstr(a->detail, "carries channel switch to 13") != NULL);
+    }
+    done();
+    start();
+    ap_sends(10, 6, 100);
     between((bcn_t){ .flags = NO_MME, .extra = wmm, .extra_n = 11 });
-    ap_sends(1, 6, 112);
+    ap_sends(1, 6, 110);
     a = alert_of(ALERT_TYPE_BCN_PROT_FORGED);
     ASSERT(a != NULL);
     if (a) {
         ASSERT(strstr(a->detail, "carries EDCA") != NULL);
-        ASSERT(strstr(a->detail, ", 2 forged") != NULL);
+        ASSERT(strstr(a->detail, ", 1 forged") != NULL);
     }
     done();
+}
+
+/* The countdown of each element that has one is not a change. */
+static void test_countdown_is_not_a_payload(void) {
+    static const struct { int n, at; uint8_t ie[9]; } c[] = {
+        { 5, 4, { 37, 3, 1, 36, 9 } },
+        { 6, 5, { 60, 4, 1, 115, 36, 9 } },
+        { 8, 2, { 40, 6, 9, 1, 50, 0, 0, 0 } },
+        { 9, 3, { 198, 7, 0, 9, 1, 50, 0, 0, 0 } },
+    };
+    for (size_t i = 0; i < sizeof(c) / sizeof(c[0]); i++)
+        for (int at = 2; at < c[i].n; at++) {
+            uint8_t ie[9];
+            beacon_rsn_t a, b;
+            memset(&a, 0, sizeof(a)); memset(&b, 0, sizeof(b));
+            memcpy(ie, c[i].ie, sizeof(ie));
+            bcn_prot_note_element(&a, ie, c[i].n - 2);
+            ie[at]++;
+            bcn_prot_note_element(&b, ie, c[i].n - 2);
+            ASSERT_EQ(memcmp(a.bp_pl, b.bp_pl, sizeof(a.bp_pl)) == 0,
+                      at == c[i].at);
+        }
 }
 
 static void unprotected(int n) {
@@ -491,6 +704,30 @@ static void test_downgrade_is_critical_after_an_attack(void) {
     }
 }
 
+/* Forged beacons count within five minutes of the loss, before or
+ * after it. */
+static void test_downgrade_escalates_only_near_the_loss(void) {
+    static const struct { int off, crit; } c[] = {
+        { -301, 0 }, { -300, 1 }, { 300, 1 }, { 301, 0 } };
+    for (size_t i = 0; i < 4; i++) {
+        start();
+        held(3600);
+        unprotected(120);
+        beacon_snapshot(&g_s);
+        bcn_prot_t *b = &g_s.beacon_aps[0].bp;
+        b->forged.n  = 1;
+        b->forged.ts = b->lost_ts + c[i].off;
+        alerts_update(&g_s);
+        const alert_t *a = NULL;
+        for (int k = 0; k < g_s.alert_count; k++)
+            if (g_s.alerts[k].type == ALERT_TYPE_BCN_PROT_DOWNGRADE)
+                a = &g_s.alerts[k];
+        ASSERT(a != NULL);
+        if (a) ASSERT_EQ(a->sev == ALERT_SEV_CRIT, c[i].crit);
+        done();
+    }
+}
+
 static void test_protection_that_returns_ends_the_loss(void) {
     start();
     held(3600);
@@ -519,6 +756,16 @@ void run_bcn_prot_tests(void) {
     RUN_TEST(test_severity_without_a_payload);
     RUN_TEST(test_each_wrong_mme);
     RUN_TEST(test_newest_number_twice_with_another_body);
+    RUN_TEST(test_restart_back_to_the_newest_number);
+    RUN_TEST(test_late_frame_from_before_a_rotation);
+    RUN_TEST(test_late_frame_from_before_a_restart);
+    RUN_TEST(test_clock_set_back);
+    RUN_TEST(test_what_a_settled_group_says);
+    RUN_TEST(test_second_radios_copies_are_silent);
+    RUN_TEST(test_late_beacon_settles_only_what_came_before);
+    RUN_TEST(test_many_frames_while_the_ap_is_not_heard);
+    RUN_TEST(test_countdown_is_not_a_payload);
+    RUN_TEST(test_downgrade_escalates_only_near_the_loss);
     RUN_TEST(test_old_number_with_a_new_body_is_a_replay);
     RUN_TEST(test_exact_copy_is_judged_by_its_capture_time);
     RUN_TEST(test_late_frame_of_a_second_radio);

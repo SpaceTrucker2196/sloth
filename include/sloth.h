@@ -1650,6 +1650,7 @@ typedef struct {
  * from the moment its bp_state is PROTECTED. */
 #define BP_HEARD_N        10
 #define BP_EVENT_EV       4
+#define BP_PEND_N         3
 /* bp_event_t.payload: what the frame changed against the protected
  * beacons beside it, also the index of beacon_rsn_t.bp_pl[]. */
 #define BP_PL_CSA         0
@@ -1659,7 +1660,7 @@ typedef struct {
 #define BP_PL_OPER        4
 #define BP_PL_COUNT       5
 typedef struct {
-    int64_t  us;             /* capture time of the first frame; 0 none */
+    int64_t  us, us_last;    /* capture time of the first and last frame */
     time_t   ts;             /* when the finding was made */
     uint32_t n;              /* frames */
     uint8_t  why;            /* BP_WHY_* (src/bcn_prot.h) */
@@ -1684,9 +1685,12 @@ typedef struct {
     uint8_t    alt_mic;
     uint8_t    heard_n, heard_head;
     uint64_t   alt_bipn;
+    int64_t    alt_us;       /* capture time of its first beacon */
+    int64_t    stream_us;    /* the same, of the stream followed now */
     uint32_t   base[BP_PL_COUNT];
     bp_heard_t heard[BP_HEARD_N];
-    bp_event_t pend_forged, pend_replay;  /* not yet confirmed */
+    /* Not yet confirmed, by capture time. */
+    bp_event_t pend_forged[BP_PEND_N], pend_replay[BP_PEND_N];
     bp_event_t forged, replay;
 } bcn_prot_t;
 

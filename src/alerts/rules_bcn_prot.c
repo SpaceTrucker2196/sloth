@@ -18,7 +18,7 @@
 #define BP_ESCALATE_WIN_S 300
 
 static int recent(const bp_event_t *e, time_t now, int win) {
-    return e->n && now - e->ts <= win;
+    return e->n && now - e->ts <= win && e->ts - now <= win;
 }
 
 /* " - carries channel switch to 13, EDCA" into out, "" for none. */
