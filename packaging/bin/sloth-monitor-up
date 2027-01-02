@@ -3,7 +3,10 @@
 #
 # sloth itself must never change link state (MISSION.md §2) — preparing the
 # radio is an operator action, which is why it lives here and not in sloth.
-# Idempotent: exits 0 immediately if the interface is already in monitor mode.
+# Idempotent: an interface that is already in monitor mode and up is left alone.
+# One that is in monitor mode but down is only set up: switching Wi-Fi off and
+# on in a desktop takes monitor interfaces down and does not bring them back,
+# and sloth does not open a radio that is down.
 # Added 2026-09-26 for sloth-sensor.service.
 set -e
 IF="${1:?usage: sloth-monitor-up <iface>}"
@@ -14,7 +17,17 @@ if [ ! -e "/sys/class/net/$IF" ]; then
 fi
 
 if [ "$(cat "/sys/class/net/$IF/type")" = "803" ]; then
-    echo "sloth-monitor-up: $IF is already in monitor mode (803), leaving it alone"
+    # IFF_UP is bit 0. operstate reads "unknown" for a monitor interface.
+    if [ $(( $(cat "/sys/class/net/$IF/flags") & 1 )) -eq 1 ]; then
+        echo "sloth-monitor-up: $IF is already in monitor mode (803), leaving it alone"
+        exit 0
+    fi
+    echo "sloth-monitor-up: $IF is in monitor mode (803) but down, setting it up"
+    /usr/sbin/ip link set "$IF" up
+    if [ $(( $(cat "/sys/class/net/$IF/flags") & 1 )) -ne 1 ]; then
+        echo "sloth-monitor-up: $IF did NOT come up" >&2
+        exit 1
+    fi
     exit 0
 fi
 
