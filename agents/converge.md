@@ -11,6 +11,17 @@ Run the dark-factory converge loop on GitHub issue #$ARGUMENTS.
    If the issue lacks acceptance criteria, comment asking for them and
    stop.
 
+   **Then look for an open pull request that covers it** (owner,
+   2027-01-02). List them (`gh api
+   'repos/SpaceTrucker2196/sloth/pulls?state=open&per_page=100'`) and
+   read the titles, bodies and branches. If another session's pull
+   request covers the issue, in whole or in part, do not implement the
+   issue: name the pull request in your report and, in a triage run, go
+   to the next issue. If you cannot list the pull requests, do not
+   implement any issue in this run. On 2026-12-31 a daily triage run
+   pushed a second VDL2 reader for #301 to `main` while PR #302 was
+   open, and the two had to be compared and merged by hand.
+
    **Then re-verify the body against the tree.** Issue bodies here are
    written once and age for months while the code moves under them, so
    an unchecked body is a description of a tree that no longer exists.
@@ -162,7 +173,8 @@ Run the dark-factory converge loop on GitHub issue #$ARGUMENTS.
    score (§4.2). Enforcing mode (`agents/risk_enforce` present)
    at/above threshold: stop — do not ship — and surface the breakdown
    on the issue for human review.
-7. **Ship.** Commit with an imperative subject ending in
+7. **Ship.** List the open pull requests again, as in step 1, and do
+   not push if one now covers the issue. Commit with an imperative subject ending in
    `(closes #$ARGUMENTS)`, Co-Authored-By trailer, `git add` specific
    files only, push to `main`. CI + the AI code-review and docs-drift
    workflows act as post-hoc judges.

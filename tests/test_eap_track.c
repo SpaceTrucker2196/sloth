@@ -636,6 +636,52 @@ static void test_fragmented_ap_certificate_reaches_eap_session(void) {
     ASSERT_STR(es.subject_cn, "radius.example");
 }
 
+/* #273: PEAP_NO_SERVER_CERT withdrawn when the session assembler
+ * confirms a certificate tls_scan_handshake() missed. A split of 6
+ * (just past the TLS record header, one byte into the Certificate
+ * handshake header) leaves fragment 1 too short for
+ * tls_scan_handshake()'s "h + 4 <= use" header check to find the
+ * Certificate type byte's length field, and fragment 2 starts
+ * mid-header with no record ContentType byte at all — so the scan
+ * that feeds eap_session_t.certificate sees cert=0 on both calls,
+ * while the reassembler (keyed the same way, fed the same bytes)
+ * still decodes the whole flight. This is exactly the gap
+ * test_fragmented_ap_certificate_reaches_eap_session names. */
+static void test_fragmented_certificate_withdraws_nocert(void) {
+    eap_track_clear();
+    uint8_t cert[512];
+    size_t clen = et_build_cert("Test Root CA", "radius.example", cert);
+    const uint8_t *certs[1] = { cert };
+    int lens[1] = { (int)clen };
+    uint8_t rec[600];
+    int rn = tls_cert_record(rec, 0, certs, lens, 1);
+    int split = 6;
+
+    uint8_t f1[700];
+    int n1 = tls_req_frag(f1, EAP_TYPE_PEAP, EAP_TLS_FLAG_MORE, rec, split);
+    eap_track_observe(BSSID, STA, 1, f1, n1, 1000);
+
+    uint8_t f2[700];
+    int n2 = tls_req_frag(f2, EAP_TYPE_PEAP, 0, rec + split, rn - split);
+    eap_track_observe(BSSID, STA, 1, f2, n2, 1001);
+
+    /* The reassembler did decode the certificate (same claim the
+     * fragmented test above makes) -- confirms the fragment split
+     * actually exercises reassembly, not a no-op. */
+    sloth_eap_session_t es;
+    ASSERT_EQ(eap_track_eap_session(BSSID, STA, &es), 1);
+    ASSERT_EQ(es.have_cert, 1);
+
+    uint8_t f3[16];
+    eap_track_observe(BSSID, STA, 1, f3, eap_success(f3), 1002);
+
+    sloth_state_t s; memset(&s, 0, sizeof(s));
+    eap_track_snapshot(&s);
+    ASSERT_EQ(s.rogue_radius_count, 1);
+    ASSERT_EQ(s.rogue_radius[0].nocert_sessions, 0);
+    ASSERT_EQ(s.rogue_radius[0].nocert_no_hello, 0);
+}
+
 /* A Certificate travelling STA->AP is the client authenticating, same
  * reason the CVE-2023-52160 tracking above excludes it — it must not
  * reach the session's cert fields either. */
@@ -834,6 +880,7 @@ void run_eap_track_tests(void) {
     RUN_TEST(test_no_row_for_a_never_seen_pair);
     RUN_TEST(test_ap_certificate_reaches_eap_session);
     RUN_TEST(test_fragmented_ap_certificate_reaches_eap_session);
+    RUN_TEST(test_fragmented_certificate_withdraws_nocert);
     RUN_TEST(test_client_certificate_bytes_do_not_reach_eap_session);
     TEST_SUITE("JSONL eap_session record (#273 week 5, JSONL 2.27.0)");
     RUN_TEST(test_eap_session_record_empty_table_writes_nothing);

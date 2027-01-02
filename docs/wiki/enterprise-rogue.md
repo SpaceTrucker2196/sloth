@@ -93,14 +93,15 @@ Three constraints worth stating because each is a way to get this wrong:
 
 ## The honest limit: fragmentation
 
-sloth does **not** reassemble EAP-TLS fragments, and this bounds what
-the two flags mean.
+The single-packet scan this rule itself runs
+(`tls_scan_handshake`) does **not** reassemble EAP-TLS fragments, and
+on its own that bounds what the two flags mean.
 
 A ServerHello is the first server handshake message and is small, so it
 lands in the first server fragment and is reliably visible. A
 Certificate usually shares that record — the server flight routinely
 packs them together — but a long certificate chain can push it past a
-fragment boundary sloth does not follow.
+fragment boundary this scan does not follow.
 
 So the two halves carry different confidence, and the alert says which:
 
@@ -115,6 +116,22 @@ sounds: reading mid-certificate DER bytes as a record header invents
 handshake types out of certificate data, which for this detector
 produces a **false negative dressed as evidence** — it would look like
 the parser checked and found nothing.
+
+**Narrowed for the certificate half, since #273 (2027-01-01 daily
+triage).** A sibling module, [[eap-tls-reassembly]], reassembles the
+same AP-sourced fragments into a whole flight for the `EAP_CERT_*`
+rules' benefit, and can decode a Certificate this scan missed across a
+fragment boundary. `eap_track_observe()`'s EAP-Success handler now
+checks that module's `have_cert` for the session too, before counting
+it as certless — and because a Certificate message is only ever sent
+as part of a flight that began with a ServerHello, a certificate
+confirmed this way withdraws the finding for the same session
+outright, not just the certificate half of it. What this does **not**
+close: a session where the Certificate decode itself fails (bad DER,
+an unsupported chain shape) or the reassembler never ran (`sta` was
+NULL, or the flight exceeded the reassembler's own bounds) still
+depends on the single-packet scan alone, so the fragmentation risk
+above is real whenever that module has nothing to offer.
 
 ## Severity
 
@@ -171,11 +188,15 @@ comparison needed) and `EAP_CERT_DEFAULT` (the leaf's Subject CN or
 Issuer CN matches a documented default-shipped CA/server string,
 `src/eap_cert_default.c` — baseline-free, no SSID or beacon needed
 either) are both built; see [[eap-cert-verdict]] and
-`research/cve/2023-52160.md`. Not built yet (#273 stays open): a
-JSONL record, `sloth --preflight --learn-eap` to populate a baseline
-from a supervised legitimate connection instead of a hand-written
-row, and withdrawing `PEAP_NO_SERVER_CERT` once a cert was seen for
-the same session.
+`research/cve/2023-52160.md`. The `eap_session` JSONL record (#273
+week 5, `jsonl_emit_eap_sessions()` — observed facts only, no
+baseline comparison and no `EAP_CERT_*` name) and withdrawing
+`PEAP_NO_SERVER_CERT` once a cert was seen for the same session (see
+"The honest limit: fragmentation" above) are both built too. Not
+built yet (#273 stays open): `sloth --preflight --learn-eap` to
+populate a baseline from a supervised legitimate connection instead
+of a hand-written row, and the slothweb/site-handoff UI surface the
+issue's own "UI surface" section names.
 
 ## Export
 
