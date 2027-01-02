@@ -10,7 +10,7 @@ by `web/tools/alertkb.c`, never copied by hand).
 step's basis; each section names its own), `docs/wiki/alerts.md` and
 `docs/views/alerts.md` (what each rule fires on).
 
-**Last updated**: 2026-12-27 (#273 week 4, fourth rule: EAP_OUTER_IDENTITY_LEAK, a section of its own; T1040 same as CLEARTEXT_CRED). 2026-12-27 (#291: ISO_PORT_STEAL, EAP_CERT_CN_MISMATCH, EAP_CERT_SELF_SIGNED and EAP_CERT_DEFAULT, a section each; the suite now holds every type to one). 2026-12-14 (#256 step 2: SENSOR_RELOCATED, a section of its own). 2026-12-14 (#264: SSID_WATCH, a section of its own; sloth-mesh's knowledge base needs one for every type). 2026-12-14 (#220: NR_POISON, its investigate and fix steps from research/tools/responder.md). 2026-12-01 (#263: DHCP_OPT121_VPN_DECLOAK, the TunnelVision DHCP option 121 route shapes, CVE-2024-3661). 2026-11-24 (SENSOR_SUPPRESSED cites pages the sloth contract ships, `alerts.md` and `jsonl-schema.md`, so sloth-mesh's knowledge base can hold it to them; [[coverage-assessment]] stays the reference). 2026-11-23 (#242 item 4 review: SENSOR_SUPPRESSED on the own-state list). 2026-11-23 (#242 item 4: SENSOR_SUPPRESSED). 2026-11-11 (SENSOR_UNDERVOLT, SENSOR_SOURCE_DOWN). 2026-11-11 (#172: PMKID_HARVEST, HANDSHAKE_HARVEST). 2026-11-11 (#187 S2: KARMA_PROBE_FORGE). 2026-11-08 (#186: ADSB_EMERGENCY). 2026-11-03 (#173: FRAG_PLAINTEXT reads the station pair from the view; PM_FORGE's 900 s report window). 2026-11-03 (the four GNSS types). 2026-10-26 (the last two unconditioned "locate and
+**Last updated**: 2027-01-02 (#300: BCN_PROT_FORGED, BCN_PROT_REPLAY and BCN_PROT_DOWNGRADE, a section each). 2026-12-27 (#273 week 4, fourth rule: EAP_OUTER_IDENTITY_LEAK, a section of its own; T1040 same as CLEARTEXT_CRED). 2026-12-27 (#291: ISO_PORT_STEAL, EAP_CERT_CN_MISMATCH, EAP_CERT_SELF_SIGNED and EAP_CERT_DEFAULT, a section each; the suite now holds every type to one). 2026-12-14 (#256 step 2: SENSOR_RELOCATED, a section of its own). 2026-12-14 (#264: SSID_WATCH, a section of its own; sloth-mesh's knowledge base needs one for every type). 2026-12-14 (#220: NR_POISON, its investigate and fix steps from research/tools/responder.md). 2026-12-01 (#263: DHCP_OPT121_VPN_DECLOAK, the TunnelVision DHCP option 121 route shapes, CVE-2024-3661). 2026-11-24 (SENSOR_SUPPRESSED cites pages the sloth contract ships, `alerts.md` and `jsonl-schema.md`, so sloth-mesh's knowledge base can hold it to them; [[coverage-assessment]] stays the reference). 2026-11-23 (#242 item 4 review: SENSOR_SUPPRESSED on the own-state list). 2026-11-23 (#242 item 4: SENSOR_SUPPRESSED). 2026-11-11 (SENSOR_UNDERVOLT, SENSOR_SOURCE_DOWN). 2026-11-11 (#172: PMKID_HARVEST, HANDSHAKE_HARVEST). 2026-11-11 (#187 S2: KARMA_PROBE_FORGE). 2026-11-08 (#186: ADSB_EMERGENCY). 2026-11-03 (#173: FRAG_PLAINTEXT reads the station pair from the view; PM_FORGE's 900 s report window). 2026-11-03 (the four GNSS types). 2026-10-26 (the last two unconditioned "locate and
 remove" steps made conditional on the premises, as the rest are;
 review: WEAK_TLS aimed at the client
 that offered the old version; every on-device step conditional on the
@@ -2366,6 +2366,71 @@ Sources: `research/cve/2023-52160.md`
 convention is a supplicant configuration choice, not a patch.
 
 Sources: `research/mitre/T1040.md`
+
+## `BCN_PROT_FORGED`
+
+**Investigate**
+
+1. Note the BSSID, what was wrong with the beacon and what it carries.
+   A channel switch or other channel width elements are made to move or
+   cut off clients.
+2. Open the cited frames. The last one is the AP's own beacon: compare
+   the signal level, which shows if the two come from one place.
+3. Look for a deauth flood or an evil twin of the same network at the
+   same time.
+
+**Fix**
+
+1. If the BSSID is the operator's, set the clients to require management
+   frame protection and use clients that support beacon protection: they
+   ignore the forged beacon.
+2. If the transmitter is on premises the operator controls, locate it
+   and remove it. Otherwise report it to whoever runs the site. Do not
+   join or probe it.
+
+**Vendor fix:** none named by the source.
+
+Sources: `research/papers/beacon-protection-wisec2020.md`
+
+## `BCN_PROT_REPLAY`
+
+**Investigate**
+
+1. Note the BSSID and the Key ID. A second transmitter sends beacons
+   that the AP sent before.
+2. Open the cited frames and compare their signal level with the AP's.
+3. Check that the sensor's clock did not step at that time.
+
+**Fix**
+
+1. Clients that support beacon protection drop the old beacons. Update
+   the clients that do not.
+2. If the transmitter is on premises the operator controls, locate it
+   and remove it. Otherwise report it to whoever runs the site.
+
+**Vendor fix:** none named by the source.
+
+Sources: `research/papers/beacon-protection-wisec2020.md`
+
+## `BCN_PROT_DOWNGRADE`
+
+**Investigate**
+
+1. Ask if the AP was changed: new firmware, a reset, another security
+   mode or a replacement unit.
+2. If nobody changed it, compare the vendor elements and the signal level
+   with those from before. A clone that covers the real AP looks like
+   this.
+
+**Fix**
+
+1. Turn beacon protection on again at the AP. It needs management frame
+   protection.
+2. If the beacons are not the AP's, treat it as an evil twin.
+
+**Vendor fix:** none named by the source.
+
+Sources: `research/papers/beacon-protection-wisec2020.md`
 
 ## Related pages
 

@@ -3582,9 +3582,8 @@ static const reg_ie_t *reg_of(const uint8_t *bssid) {
 }
 
 /* ── Beacon Protection (#300 slice 1): Ext Cap bit 84 + MME parse,
- * and the per-BSSID bp_state promotion this slice ships. No rule
- * reads bp_state yet (the FORGED/REPLAY/DOWNGRADE rules are a later
- * slice), so these tests stop at the state the next slice will read. */
+ * and the per-BSSID bp_state promotion. The rules over it
+ * are tested in test_bcn_prot.c. */
 
 static int bp_ext_cap_ie(uint8_t *buf, int off, int bit84, int elem_len) {
     uint8_t body[11] = {0};

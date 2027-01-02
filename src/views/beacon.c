@@ -569,17 +569,14 @@ static void draw_beacon_detail(const sloth_state_t *s) {
     else if (ap->mfp == 1)  { tui_normal(); TPRINT("capable"); }
     else                    { tui_heat(0.7); TPRINT("off (deauth-attackable)"); }
     TPRINT("\n");
-    /* Beacon Protection (BIGTK/MME, #300 slice 1 state, slice 2 surface).
-     * Only the learned per-BSSID state — no rule reads it yet, so no
-     * heat colour here: this line reports a capability, not a finding.
-     * PROTECTED is sticky (never demoted by the parser; see bp_state_merge
-     * in beacon_snoop.c), so a BSSID that reaches it stays reported as
-     * such even through a later beacon that drops the bit — that gap is
-     * exactly what the still-unbuilt DOWNGRADE rule exists to name. */
+    /* Beacon Protection (#300): the learned state, no heat - a capability,
+     * not a finding. PROTECTED is sticky (src/bcn_prot.c); a loss is said
+     * beside it, and BCN_PROT_DOWNGRADE is the finding. */
     tui_dim(); TPRINT("  Beacon prot: ");
     if (ap->bp_state == BP_STATE_PROTECTED) {
         tui_bright(); TPRINT("PROTECTED");
         tui_dim(); TPRINT("  (BIGTK/MME, MIC-%u)", (unsigned)ap->mme_mic_len);
+        if (ap->bp.lost_ts) { tui_normal(); TPRINT(" - not in its beacons now"); }
     } else if (ap->bp_capable) {
         tui_normal(); TPRINT("capable");
         tui_dim(); TPRINT("  (%u/%u consecutive beacons)",

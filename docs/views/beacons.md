@@ -420,17 +420,14 @@ Three states, no colour heat — a capability, not a finding:
 - `PROTECTED  (BIGTK/MME, MIC-8|16)` — reached the threshold. **Sticky**:
   once a BSSID reaches `PROTECTED` it is never demoted back to `off` or
   `capable` by this line, even if a later beacon drops the bit or the
-  MME — demoting here would erase the very baseline a forged-beacon
-  detector needs to compare a stripped beacon against. A real
-  configuration change showing as a stale `PROTECTED` read is exactly
-  the gap the still-unbuilt `BCN_PROT_DOWNGRADE` rule exists to close.
+  MME — demoting here would erase the very baseline a stripped beacon is
+  compared with. `- not in its beacons now` follows when the protection
+  was lost (no protected beacon for 10 s).
 
-This line is pure surface over already-learned state: no alert rule
-reads `bp_state` yet (`BCN_PROT_FORGED` / `REPLAY` / `DOWNGRADE`, the
-posture/exposure-report line, the JSONL record and SQLite persistence
-are unbuilt follow-ups — see #300). Detection design, CVE/MITRE
-references and the full field list are in the issue; there is no
-alert-assessment page yet because there is no alert.
+Three rules read the state (`docs/views/alerts.md`): `BCN_PROT_FORGED`,
+`BCN_PROT_REPLAY` and `BCN_PROT_DOWNGRADE`. `src/bcn_prot.h` says how an
+odd beacon is judged without the key. The posture line of the exposure
+report, a JSONL record and the SQLite columns are not built (#300).
 
 ## Regulatory claims — `REG` column and `REGULATORY` block (#101)
 

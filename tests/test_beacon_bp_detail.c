@@ -12,7 +12,7 @@
 /* [b] detail screen: the "Beacon prot" line (#300 slice 2). Slice 1
  * (src/beacon_snoop.c) already learns bp_capable / bp_state / bp_consec_mme
  * / mme_mic_len per BSSID from the beacon's own Extended Capabilities bit
- * 84 and Management MIC Element; no rule reads them yet, so this slice is
+ * 84 and Management MIC Element; the rules over them are bcn_prot.c's, so this is
  * pure surface over state slice 1 already computed — seeded by hand here,
  * same as the STACK MEASUREMENTS block's own tests (test_beacon_stack_detail.c)
  * seed beacon_ap_t directly rather than going through the parser. */
@@ -92,10 +92,24 @@ static void test_bp_protected_is_sticky_even_if_capable_bit_now_clear(void) {
     ASSERT(strstr(g_out, "Beacon prot: off") == NULL);
 }
 
+/* A loss is said beside the sticky state, not in place of it (#300). */
+static void test_bp_loss_is_said_beside_the_state(void) {
+    for (int lost = 0; lost < 2; lost++) {
+        seed(&g_s);
+        g_s.beacon_aps[0].bp_state    = BP_STATE_PROTECTED;
+        g_s.beacon_aps[0].mme_mic_len = 8;
+        g_s.beacon_aps[0].bp.lost_ts  = lost ? fixed_wall() - 20 : 0;
+        draw(&g_s, g_out, sizeof(g_out));
+        ASSERT(strstr(g_out, "Beacon prot: PROTECTED") != NULL);
+        ASSERT_EQ(strstr(g_out, "MIC-8) - not in its beacons now") != NULL, lost);
+    }
+}
+
 void run_beacon_bp_detail_tests(void) {
     TEST_SUITE("[b] detail beacon protection state (#300 slice 2)");
     RUN_TEST(test_bp_off_by_default);
     RUN_TEST(test_bp_capable_but_not_yet_promoted);
     RUN_TEST(test_bp_protected_shows_mic_length);
     RUN_TEST(test_bp_protected_is_sticky_even_if_capable_bit_now_clear);
+    RUN_TEST(test_bp_loss_is_said_beside_the_state);
 }

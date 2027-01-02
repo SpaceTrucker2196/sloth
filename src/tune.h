@@ -245,8 +245,12 @@ typedef enum {
     TUNE_SITE_MOVE_M,
     /* #300 slice 1: consecutive beacons with Ext Cap bit 84 set and a
        valid, last-element MME before a BSSID's bp_state promotes to
-       PROTECTED (src/beacon_snoop.c). No rule reads bp_state yet. */
+       PROTECTED, and of another stream before it replaces the one
+       being followed (src/bcn_prot.c). */
     TUNE_BP_CONSEC_MME,
+    /* #300: how long a BSSID must have protected its beacons before
+       their loss is BCN_PROT_DOWNGRADE. */
+    TUNE_BP_MIN_HOLD_S,
     TUNE_COUNT
 } tune_id_t;
 

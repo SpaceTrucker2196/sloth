@@ -725,6 +725,11 @@ static void on_radio_frame(int radio, const struct pcap_pkthdr *hdr,
         beacon_rsn_t rsn;
         if (beacon_parse_frame(&fr, signal, ssid, bssid, &channel,
                                enc, &bms, &rsn)) {
+            /* Beacon protection (#300) judges only whole frames, in
+             * the order they were on the air: with two radios the
+             * order they arrive here is not that order. */
+            rsn.cap_us  = (int64_t)fv.ts_sec * 1000000 + (int64_t)fv.ts_usec;
+            rsn.snapped = (uint32_t)fv.caplen < fv.origlen;
             beacon_record_ev(bssid, ssid, signal, channel, enc, bms, &rsn, ev);
             /* Drone Remote ID in a Vendor Specific element (#265). The
              * header and fixed fields fit: beacon_parse_frame() said so. */

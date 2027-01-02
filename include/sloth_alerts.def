@@ -471,3 +471,11 @@ X(EAP_CERT_DEFAULT, "T1557.004") /* AiTM — EAP-TLS server certificate commonNa
  * for the SSID: not checked, same fail-closed rule its three siblings
  * use. --preflight --learn-eap remains unbuilt (#273 stays open). */
 X(EAP_OUTER_IDENTITY_LEAK, "T1040") /* Network Sniffing — EAP outer identity violates the SSID's learned anonymity policy */
+/* #300: beacons of a BSS with Beacon Protection on (802.11-2020 BIGTK),
+ * judged without the key (src/bcn_prot.h). FORGED: a beacon without the
+ * right Management MIC Element, between the AP's own. REPLAY: a packet
+ * number the AP had passed. DOWNGRADE: the AP protected its beacons and
+ * stopped, the same lowered posture SAE_PSK_REGRESSION names. */
+X(BCN_PROT_FORGED, "T1557") /* AiTM — forged beacons steer or degrade the AP's clients */
+X(BCN_PROT_REPLAY, "T1557") /* AiTM — a second transmitter on a protected BSSID */
+X(BCN_PROT_DOWNGRADE, "T1562.004") /* Impair Defenses — the AP no longer protects its beacons */

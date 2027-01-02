@@ -1815,6 +1815,47 @@ static void test_bad_fcs_frames_still_feed_rf_quality_and_evidence(void) {
     evidence_ring_shutdown();
 }
 
+/* Beacon protection (#300) is judged on whole frames in capture order:
+ * on_probe_frame() stamps both. Six protected beacons a second apart,
+ * one with no MME, and the AP's next. `cut`: the capture kept less of
+ * the odd one than was on the air, so the MME may be in the lost part. */
+static void bp_path(int cut) {
+    static uint8_t f[8][160];
+    static const uint8_t bc[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+    static const uint8_t cap[11] = { 0,0,0,0,0,0,0,0,0,0, 0x10 };
+    const uint8_t *fs[8]; int ls[8], os[8]; uint32_t ts[8];
+    for (int i = 0; i < 8; i++) {
+        uint8_t mme[16] = { 6, 0, (uint8_t)(i + 1) };
+        fb_t b; fb_init(&b, f[i], sizeof f[i]);
+        fb_rt_t rt; memset(&rt, 0, sizeof rt);
+        fb_radiotap(&b, &rt);
+        fb_mgmt(&b, 8, 0, bc, RT_AP, RT_AP, 0x0010, 0);
+        fb_beacon_fixed(&b, 0, 100, 0x0011);
+        fb_ssid(&b, "rt-test-net");
+        fb_ie(&b, 127, cap, 11);
+        if (i != 6) fb_ie(&b, 76, mme, 16);
+        ASSERT(fb_ok(&b));
+        fs[i] = f[i]; ls[i] = b.len; os[i] = b.len;
+        ts[i] = 1700000000u + (uint32_t)i;
+    }
+    if (cut) os[6] += 18;
+    memset(&g_s, 0, sizeof(g_s)); probe_clear(); beacon_clear();
+    ASSERT_EQ(probe_test_dispatch(&g_s, fs, ls, os, ts, 8), 8);
+    const beacon_ap_t *ap = rt_find_ap();
+    ASSERT(ap != NULL);
+    if (ap) {
+        ASSERT_EQ((int)ap->bp_state, BP_STATE_PROTECTED);
+        ASSERT_EQ((int)ap->bp.forged.n, cut ? 0 : 1);
+        ASSERT_EQ((long long)ap->bp.forged.us,
+                  cut ? 0LL : 1700000006LL * 1000000 + 6000);
+    }
+    beacon_clear();
+}
+static void test_beacon_protection_gets_capture_time_and_length(void) {
+    bp_path(0);
+    bp_path(1);
+}
+
 static void test_bad_fcs_beacon_does_not_reach_beacon_table(void) {
     /* #178: a beacon radiotap marked FCS-failed must not reach
        beacon_parse_frame(). A bit error in a weak frame can read as a
@@ -4063,6 +4104,7 @@ void run_capture_path_tests(void) {
     RUN_TEST(test_a_caplen_past_the_snaplen_is_refused_at_both_edges);
     RUN_TEST(test_bad_fcs_frames_still_feed_rf_quality_and_evidence);
     RUN_TEST(test_bad_fcs_beacon_does_not_reach_beacon_table);
+    RUN_TEST(test_beacon_protection_gets_capture_time_and_length);
     RUN_TEST(test_monitor_seam_rejects_frames_below_the_guards);
     RUN_TEST(test_monitor_seam_mixes_admitted_and_rejected);
     RUN_TEST(test_monitor_seam_carries_per_frame_timestamps);

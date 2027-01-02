@@ -1646,6 +1646,50 @@ typedef struct {
     int     phy_type;     /* IEEE 802.11 PHY type code */
 } ap_neighbor_t;
 
+/* Beacon Protection findings on one BSSID (#300), kept by src/bcn_prot.c
+ * from the moment its bp_state is PROTECTED. */
+#define BP_HEARD_N        10
+#define BP_EVENT_EV       4
+/* bp_event_t.payload: what the frame changed against the protected
+ * beacons beside it, also the index of beacon_rsn_t.bp_pl[]. */
+#define BP_PL_CSA         0
+#define BP_PL_QUIET       1
+#define BP_PL_POWER       2
+#define BP_PL_EDCA        3
+#define BP_PL_OPER        4
+#define BP_PL_COUNT       5
+typedef struct {
+    int64_t  us;             /* capture time of the first frame; 0 none */
+    time_t   ts;             /* when the finding was made */
+    uint32_t n;              /* frames */
+    uint8_t  why;            /* BP_WHY_* (src/bcn_prot.h) */
+    uint8_t  payload;        /* 1u << BP_PL_* */
+    uint8_t  csa_channel;    /* 0 when it announced no switch */
+    uint8_t  ev_n;
+    uint16_t key_id;
+    uint64_t bipn, bipn_max; /* the frame's, and the stream's then */
+    uint64_t ev[BP_EVENT_EV];
+} bp_event_t;
+typedef struct {
+    uint64_t bipn, body_hash;
+    int64_t  us;
+} bp_heard_t;
+typedef struct {
+    time_t     since;        /* PROTECTED reached */
+    time_t     last_good;    /* newest beacon that continued the stream */
+    time_t     lost_ts;      /* protection gone since; 0 = not lost */
+    uint16_t   lost_n;       /* unprotected beacons since last_good */
+    uint16_t   alt_n;        /* consecutive beacons of another stream */
+    uint16_t   alt_key;
+    uint8_t    alt_mic;
+    uint8_t    heard_n, heard_head;
+    uint64_t   alt_bipn;
+    uint32_t   base[BP_PL_COUNT];
+    bp_heard_t heard[BP_HEARD_N];
+    bp_event_t pend_forged, pend_replay;  /* not yet confirmed */
+    bp_event_t forged, replay;
+} bcn_prot_t;
+
 typedef struct {
     char     ssid[33];        /* "" = hidden/broadcast network */
     uint8_t  bssid[6];
@@ -1885,23 +1929,22 @@ typedef struct {
     /* Beacon Protection state (#300 slice 1): Extended Capabilities bit
      * 84 and the Management MIC Element, IEEE 802.11-2020 Table 9-153 /
      * §9.4.2.90. Learned per BSSID by beacon_record_ev() in
-     * src/beacon_snoop.c; no rule reads this yet (next slice).
+     * src/beacon_snoop.c; the BCN_PROT_* rules read it.
      *
      *   bp_capable    Ext Cap bit 84 set on the most recent beacon.
      *   bp_state      BP_STATE_UNKNOWN until bp_consec_mme reaches
      *                 bp.consec_mme consecutive beacons with the bit
      *                 set and a valid, last-element MME; then sticky
-     *                 BP_STATE_PROTECTED. Never set to UNPROTECTED by
-     *                 this slice — that is the future DOWNGRADE rule's
-     *                 job, and demoting here would erase the baseline
-     *                 FORGED needs to compare a stripped beacon against.
+     *                 BP_STATE_PROTECTED. Never set to UNPROTECTED: a
+     *                 loss is bp.lost_ts, and demoting here would erase
+     *                 the baseline a stripped beacon is compared with.
      *   bp_consec_mme frozen once PROTECTED is reached (see above); while
      *                 UNKNOWN it counts consecutive qualifying beacons
      *                 and resets to 0 on one that does not qualify.
      *   mme_key_id, mme_bipn_max, mme_mic_len
-     *                 the latest valid MME's fields, tracked whenever a
-     *                 valid last-element MME is parsed regardless of
-     *                 bp_state — the baseline a later REPLAY rule needs.
+     *                 until PROTECTED the latest valid MME's fields;
+     *                 from then on the stream being followed: its Key
+     *                 ID, its highest BIPN and its MIC length.
      */
 #define BP_STATE_UNKNOWN    0
 #define BP_STATE_PROTECTED  1
@@ -1912,6 +1955,7 @@ typedef struct {
     uint16_t mme_key_id;
     uint64_t mme_bipn_max;   /* 48 bits used */
     uint8_t  mme_mic_len;    /* 8 or 16; 0 = never seen */
+    bcn_prot_t bp;           /* what was judged against it (src/bcn_prot.h) */
 } beacon_ap_t;
 
 /* True when `ap` names `bssid` in its 802.11k Neighbor Report list. */
