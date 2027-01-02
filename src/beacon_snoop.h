@@ -182,6 +182,17 @@ typedef struct {
     uint16_t mme_key_id;
     uint64_t mme_bipn;        /* 48 bits used */
     uint8_t  mme_mic_len;
+    /* What src/bcn_prot.c compares (#300). bp_pl[] is one hash per
+     * BP_PL_* element family, 0 when the beacon carries none of it;
+     * body_hash covers the body after the Timestamp; ies_cut is any walk
+     * that stopped early, ie_overruns' uncounted case too. cap_us and snapped are
+     * the capture path's, stamped after beacon_parse_frame(). */
+    int      mme_tail;        /* octets that follow the MME */
+    int      ies_cut;
+    uint32_t bp_pl[BP_PL_COUNT];
+    uint64_t body_hash;
+    int64_t  cap_us;          /* capture time, microseconds; 0 unknown */
+    int      snapped;         /* the capture cut the frame short */
 } beacon_rsn_t;
 
 /* RSN_SUITE_BIT, the RSN_AKM_* families and RSN_CIPHER_* live in

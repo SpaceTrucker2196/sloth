@@ -126,6 +126,7 @@ CORE_BASE_SRCS = \
        src/reg_6g.c          \
        src/reg_obs.c         \
        src/beacon_snoop.c    \
+       src/bcn_prot.c        \
        src/views/beacon.c    \
        src/deauth_snoop.c    \
        src/flood_window.c    \
@@ -197,6 +198,7 @@ CORE_BASE_SRCS = \
        src/alerts/rules_mle.c \
        src/alerts/rules_enterprise.c \
        src/alerts/rules_eap_cert.c \
+       src/alerts/rules_bcn_prot.c \
        src/alerts/rules_wired.c \
        src/alerts/rules_wifi_mgmt.c \
        src/alerts/rules_twin.c \

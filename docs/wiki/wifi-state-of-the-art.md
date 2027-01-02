@@ -17,7 +17,7 @@ the art in WiFi tech in this repo" page.
 research corpus under `research/` (`research/papers/`, `research/cve/`).
 Web-sourced items carry a date and a link.
 
-**Last updated**: 2026-12-29.
+**Last updated**: 2027-01-02.
 
 ---
 
@@ -135,7 +135,8 @@ surface, and sloth adapts to each:
   the per-BSSID BIGTK/MME state passively from the beacon's own
   cleartext Extended Capabilities bit and Management MIC Element
   (`docs/views/beacons.md` "Beacon Protection (BIGTK/MME) state", #300);
-  the forged/replay/downgrade detectors that read it are not built yet.
+  `BCN_PROT_FORGED`, `BCN_PROT_REPLAY` and `BCN_PROT_DOWNGRADE` judge
+  the beacons of a BSS that has it on ([[alerts]]).
 - **RCM / randomised & changing MAC** and per-network MACs continue to
   tighten across OS releases.
 

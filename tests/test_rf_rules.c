@@ -147,8 +147,9 @@ static void test_gnss_and_adsb_rules_are_the_rf_tables_alone(void) {
      * rule_ssid_watch (#264), rule_sensor_relocated (#256 step 2),
      * rule_iso_port_steal (#277), rule_eap_cert_cn_mismatch,
      * rule_eap_cert_self_signed, rule_eap_cert_default and
-     * rule_eap_outer_identity_leak (#273 week 4). */
-    ASSERT_EQ(g_alert_table_wifi.count, 98);
+     * rule_eap_outer_identity_leak (#273 week 4), and the three
+     * rule_bcn_prot_* (#300). */
+    ASSERT_EQ(g_alert_table_wifi.count, 101);
     /* Neither table drops the other's history. */
     for (int i = 0; i < g_alert_table_wifi.forget_count; i++)
         ASSERT(g_alert_table_wifi.forget[i] != rules_gnss_forget &&

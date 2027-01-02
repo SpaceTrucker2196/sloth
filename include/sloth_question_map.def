@@ -133,6 +133,9 @@ X(EAP_CERT_CN_MISMATCH,              QM(Q1) | QM(Q3),  "")
 X(EAP_CERT_SELF_SIGNED,              QM(Q1) | QM(Q3),  "")
 X(EAP_CERT_DEFAULT,                  QM(Q1) | QM(Q3),  "")
 X(EAP_OUTER_IDENTITY_LEAK,           QM(Q3) | QM(Q5),  "")
+X(BCN_PROT_FORGED,                 QM(Q1) | QM(Q6),  "")
+X(BCN_PROT_REPLAY,                 QM(Q1) | QM(Q6),  "")
+X(BCN_PROT_DOWNGRADE,              QM(Q1) | QM(Q6),  "")
 #undef Q_LAN_HOST
 #undef Q_LAN_SVC
 #undef Q_HYGIENE

@@ -7,6 +7,7 @@
 #include "sloth.h"
 #include "sloth_clock.h"
 #include "beacon_snoop.h"
+#include "bcn_prot.h"
 #include "dot11_frame.h"
 #include "sensor_health.h"
 #include "bytes.h"
@@ -448,6 +449,7 @@ int beacon_parse_ies(const uint8_t *ies, int ies_len, int privacy,
         const uint8_t  tag = (uint8_t)etag;
         const uint8_t  tln = (uint8_t)elen;
         const uint8_t *ie  = ebody - 2;
+        if (rsn_out) bcn_prot_note_element(rsn_out, ie, tln);
         /* RSN IE present (tag 48) but too short to hold even the version
          * + group-cipher selector — truncated / crafted. The full RSN
          * decoder below requires tln >= 8, so this would otherwise be
@@ -832,6 +834,7 @@ int beacon_parse_ies(const uint8_t *ies, int ies_len, int privacy,
              * region, i.e. the iterator has nothing left after it. */
             rsn_out->mme_present = 1;
             rsn_out->mme_is_last = (it.off == it.len);
+            rsn_out->mme_tail    = (int)(it.len - it.off);
             if (tln == 16 || tln == 24) {
                 rsn_out->mme_key_id = (uint16_t)(ie[2] | ((uint16_t)ie[3] << 8));
                 uint64_t bipn = 0;
@@ -975,6 +978,7 @@ int beacon_parse_ies(const uint8_t *ies, int ies_len, int privacy,
          * yesterday. It is still a fault, so the tally sees it. */
         sh_parse_fault_note(SH_PF_IE_OVERRUN);
         if (rsn_out && it.len - it.off >= 2) rsn_out->ie_overruns++;
+        if (rsn_out) rsn_out->ies_cut = 1;
     }
 
     if (rsn_out) {
@@ -1116,6 +1120,7 @@ int beacon_parse_frame(const dot11_frame_t *f, int8_t signal,
         rsn_out->tsf       = tsf;
         rsn_out->has_tsf   = 1;
         rsn_out->tsf_bi_tu = (uint16_t)bi_tu;
+        rsn_out->body_hash = bcn_prot_body_hash(dot11 + hdr + 8, len - hdr - 8);
     }
     return ok;
 }
@@ -1365,41 +1370,6 @@ int wps_lock_dropped(const beacon_ap_t *ap) {
     return ap->wps_lock_n - have;
 }
 
-/* Beacon Protection state merge (#300 slice 1). Called from both the
- * update and the new-entry paths of beacon_record_ev() below, against
- * `ap` already zeroed (new entry) or already holding prior state
- * (update) — the same contract every other sticky field in this
- * function follows.
- *
- * Once bp_state reaches PROTECTED it is frozen here: a BSSID is never
- * demoted by this function, only by a future DOWNGRADE rule that gets
- * to decide what "held it for a while, then stopped" means. Freezing
- * bp_consec_mme at the same time is what keeps a single forged,
- * MME-less beacon from erasing the very baseline a future FORGED rule
- * needs it to compare against. */
-static void bp_state_merge(beacon_ap_t *ap, const beacon_rsn_t *rsn) {
-    ap->bp_capable = (uint8_t)(rsn->bp_ext_cap84 != 0);
-    int qualifies = rsn->bp_ext_cap84 && rsn->mme_present &&
-                    rsn->mme_is_last && rsn->mme_valid;
-    if (ap->bp_state != BP_STATE_PROTECTED) {
-        if (qualifies) {
-            if (ap->bp_consec_mme < 0xffffu) ap->bp_consec_mme++;
-            if (ap->bp_consec_mme >= (uint16_t)tune_val(TUNE_BP_CONSEC_MME))
-                ap->bp_state = BP_STATE_PROTECTED;
-        } else {
-            ap->bp_consec_mme = 0;
-        }
-    }
-    /* The MME baseline tracks the latest valid element regardless of
-     * bp_state — REPLAY (not built yet) needs it from the first valid
-     * MME, not only once PROTECTED is reached. */
-    if (rsn->mme_valid) {
-        ap->mme_key_id   = rsn->mme_key_id;
-        ap->mme_bipn_max = rsn->mme_bipn;
-        ap->mme_mic_len  = rsn->mme_mic_len;
-    }
-}
-
 void beacon_record(const uint8_t *bssid, const char *ssid,
                    int8_t signal, int channel,
                    const char *enc, uint16_t beacon_ms,
@@ -1602,7 +1572,7 @@ void beacon_record_ev(const uint8_t *bssid, const char *ssid,
                 /* TBTT jitter (#77) — one residual per beacon that
                  * carried a timestamp. NOP on the managed-mode path. */
                 tbtt_push(&g_aps[i].tbtt, rsn);
-                bp_state_merge(&g_aps[i], rsn);
+                bcn_prot_merge(&g_aps[i], rsn, event_id, now);
             }
             if (renamed)
                 g_aps[i].arrival = recall_arrival(&g_aps[i], sloth_mono_ms());
@@ -1731,7 +1701,7 @@ void beacon_record_ev(const uint8_t *bssid, const char *ssid,
         /* Establishes the jitter baseline; the first beacon from a
          * BSSID is never itself a sample (#77). */
         tbtt_push(&g_aps[slot].tbtt, rsn);
-        bp_state_merge(&g_aps[slot], rsn);
+        bcn_prot_merge(&g_aps[slot], rsn, event_id, now);
     }
     /* fp.oui mirrors bssid[0..2] — set unconditionally (independent
      * of whether the parser populated rsn). */
