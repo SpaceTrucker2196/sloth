@@ -2013,6 +2013,7 @@ DEPLOY_SCRIPTS = packaging/bin/sloth-migrate-sensor packaging/bin/sloth-monitor-
                  tools/lab/lab_capture.sh tools/lab/expect.sh \
                  tools/update_intel.sh \
                  tests/deploy/test_lab_tools.sh \
+                 tests/deploy/test_monitor_up.sh \
                  tools/contract.sh tests/contract/check.sh \
                  tests/deploy/test_three_repos.sh
 
@@ -2036,3 +2037,4 @@ deploy-test:
 	sh tests/deploy/test_wiki_sync.sh
 	sh tests/deploy/test_install_service.sh
 	sh tests/deploy/test_lab_tools.sh
+	sh tests/deploy/test_monitor_up.sh
