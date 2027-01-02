@@ -39,7 +39,7 @@ and `packaging/default/slothweb`, `packaging/bin/sloth-migrate-sensor`,
 `packaging/systemd/sloth-rf.service`, `packaging/systemd/sloth-rf.service.d/gps.conf`, `packaging/default/sloth-rf`,
 `packaging/bin/sloth-migrate-rf`, `tests/deploy/test_migrate_rf.sh`, [ADR 0010](adr/0010-wifi-rf-daemons.md).
 
-**Last updated**: 2026-12-31 (#301 slice 1 review, §11.4: seven refused flags, and `--vdl2`'s own wording of the line), 2026-12-31 (#301 slice 1, §11: `--vdl2` in `/etc/default/sloth-rf`, `-/var/lib/dumpvdl2` among the unit's read-only paths, trimmed at startup as `--rtl433` is, and moved by `sloth-migrate-rf` when found in `/etc/default/sloth`; [[vdl2]]), 2026-11-28 (#261, §6: `After=tailscaled.service`, ordering only, and slothweb's own wait of up to 90 s for a bind address not on the host yet; the `Restart=on-failure` row corrected, a refused start is restarted every 5 s and does not stop), 2026-11-19 (#236, Stage 5: §12, one host with three
+**Last updated**: 2027-01-02 (§3.2: `sloth-monitor-up` also sets up a radio that is in monitor mode but down), 2026-12-31 (#301 slice 1 review, §11.4: seven refused flags, and `--vdl2`'s own wording of the line), 2026-12-31 (#301 slice 1, §11: `--vdl2` in `/etc/default/sloth-rf`, `-/var/lib/dumpvdl2` among the unit's read-only paths, trimmed at startup as `--rtl433` is, and moved by `sloth-migrate-rf` when found in `/etc/default/sloth`; [[vdl2]]), 2026-11-28 (#261, §6: `After=tailscaled.service`, ordering only, and slothweb's own wait of up to 90 s for a bind address not on the host yet; the `Restart=on-failure` row corrected, a refused start is restarted every 5 s and does not stop), 2026-11-19 (#236, Stage 5: §12, one host with three
 packages, one account, each running alone, `tests/deploy/test_three_repos.sh`
 and CI's `three-repos` job; §12.1 the migration note: nothing renamed,
 where each piece now comes from), 2026-11-19 (#235: slothweb, `slothweb.service` and
@@ -225,8 +225,11 @@ ExecStart=/usr/local/bin/sloth-wifi \
   prepares the radio ([[monitor-mode]], `MISSION.md` §2) — which is
   exactly why it is a separate script and a separate privilege level.
   The helper is idempotent: if `/sys/class/net/$IF/type` is already
-  `803` it exits 0 without touching the link, so a restart does not flap
-  the radio.
+  `803` and the link is up it exits 0 without touching it, so a restart
+  does not flap the radio. A radio that is `803` but down is only set up
+  (2027-01-02): turning Wi-Fi off and on in a desktop takes monitor
+  interfaces down and does not bring them back, and sloth does not open
+  a radio that is down.
 - **`--monitor-iface ${SLOTH_IFACE}`** Open exactly the radio the
   helper just prepared. Without it sloth takes the first type-803
   interface in `/sys/class/net` readdir order, and a second radio in
